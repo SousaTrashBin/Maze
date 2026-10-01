@@ -3,7 +3,6 @@ import json
 import os
 import re
 from abc import abstractmethod
-from collections import defaultdict
 import networkx as nx
 
 from orchestrator.core.base_validator import BaseValidator
@@ -18,15 +17,6 @@ class GraphAnalysisValidator(BaseValidator):
     """
 
     _graph_cache = {}
-
-    FEIGN_TARGET_REGEX = re.compile(r'@FeignClient\([^"]*"([^"]+)"')
-    REST_TARGET_REGEX = re.compile(r'"http://([^/"]+)')
-    QUARKUS_CONFIGKEY_REGEX = re.compile(
-        r'@RegisterRestClient\(.*configKey\s*=\s*"([^"]+)"', re.DOTALL
-    )
-    QUARKUS_BASEURI_REGEX = re.compile(
-        r'@RegisterRestClient\(.*baseUri\s*=\s*"http://([^/"]+)', re.DOTALL
-    )
 
     @property
     def name(self) -> str:
@@ -122,45 +112,15 @@ class GraphAnalysisValidator(BaseValidator):
 
                 for issue in semgrep_results.get("results", []):
                     filepath = issue["path"]
-                    start_line = issue["start"]["line"]
-                    end_line = issue.get("end", {}).get("line", start_line)
-
-                    line_content = ""
-                    try:
-                        with open(os.path.join(target_dir, filepath), "r", encoding="utf-8") as f:
-                            lines = f.readlines()
-                            if start_line <= len(lines):
-                                max_line = min(end_line, len(lines))
-                                line_content = "".join(lines[start_line - 1 : max_line])
-                    except Exception:
-                        line_content = issue.get("extra", {}).get("lines", "")
-
+                    message = issue.get("extra", {}).get("message", "")
+                    
                     target_service = None
-                    metavars = issue.get("extra", {}).get("metavariables", {})
-                    if "$TARGET" in metavars:
-                        target_obj = metavars["$TARGET"]
-                        if isinstance(target_obj, dict):
-                            target_service = target_obj.get("abstract_content", target_obj.get("propagated_value", {}).get("svalue", ""))
-                        else:
-                            target_service = str(target_obj)
+                    if message.startswith("TARGET="):
+                        target_service = message.split("TARGET=")[1].strip()
                         target_service = target_service.strip("\"'")
 
                     if not target_service:
-                        feign_match = cls.FEIGN_TARGET_REGEX.search(line_content)
-                        if feign_match:
-                            target_service = feign_match.group(1)
-                        else:
-                            quarkus_key = cls.QUARKUS_CONFIGKEY_REGEX.search(line_content)
-                            if quarkus_key:
-                                target_service = quarkus_key.group(1)
-                            else:
-                                quarkus_uri = cls.QUARKUS_BASEURI_REGEX.search(line_content)
-                                if quarkus_uri:
-                                    target_service = quarkus_uri.group(1)
-                                else:
-                                    rest_match = cls.REST_TARGET_REGEX.search(line_content)
-                                    if rest_match:
-                                        target_service = rest_match.group(1)
+                        continue
 
                     rel_path = os.path.relpath(filepath, target_dir)
                     source_service = rel_path.split(os.sep)[0]
