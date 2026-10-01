@@ -1,5 +1,5 @@
 import os
-import xml.etree.ElementTree as ET
+import xmltodict
 
 from orchestrator.logical_analysis.contract_analysis.base_contract import (
     ContractAnalysisValidator,
@@ -17,10 +17,6 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Ensures that all web-facing microservices self-document their REST contracts via OpenAPI/Swagger."
 
-    def _strip_ns(self, tag: str) -> str:
-        """Strips XML namespaces from element tags."""
-        return tag.split("}")[-1] if "}" in tag else tag
-
     async def validate(self, target_dir: str) -> dict:
         violations = []
 
@@ -36,60 +32,59 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
                 service_name = os.path.relpath(root_dir, target_dir).split(os.sep)[0]
 
                 try:
-                    tree = ET.parse(pom_path)
-                    root = tree.getroot()
+                    with open(pom_path, "r", encoding="utf-8") as f:
+                        # xmltodict safely maps XML directly to a Python dictionary, dropping namespace hassle
+                        pom = xmltodict.parse(f.read(), process_namespaces=True)
 
+                    # When stripping namespaces via process_namespaces=True, they become URLs unless we strip them fully
+                    # A safer way without process_namespaces is to just search blindly or let xmltodict parse it normally 
+                    # and we can just use recursive searches, but for maven POMs, it's easier to just read it normally:
+                    with open(pom_path, "r", encoding="utf-8") as f:
+                        pom = xmltodict.parse(f.read())
+                    
+                    project = pom.get("project", {})
+                    
                     is_web_service = False
                     has_openapi = False
 
-                    for elem in root:
-                        if self._strip_ns(elem.tag) == "dependencies":
-                            for dep in elem:
-                                if self._strip_ns(dep.tag) == "dependency":
-                                    dep_artifact_id = None
-                                    dep_scope = None
-                                    for child in dep:
-                                        child_tag = self._strip_ns(child.tag)
-                                        if child_tag == "artifactId":
-                                            dep_artifact_id = child.text
-                                        elif child_tag == "scope":
-                                            dep_scope = child.text
+                    dependencies_block = project.get("dependencies") or {}
+                    deps = dependencies_block.get("dependency", [])
+                    if isinstance(deps, dict):
+                        deps = [deps]
+                        
+                    for dep in deps:
+                        if not isinstance(dep, dict):
+                            continue
+                        artifact_id = dep.get("artifactId", "")
+                        if not artifact_id:
+                            continue
+                        
+                        scope = dep.get("scope", "")
+                        
+                        if scope != "test":
+                            if any(web_dep in artifact_id for web_dep in ["spring-boot-starter-web", "quarkus-resteasy", "quarkus-rest"]) and "client" not in artifact_id:
+                                is_web_service = True
+                            elif any(api_dep in artifact_id for api_dep in ["springdoc-openapi", "springfox", "quarkus-smallrye-openapi"]):
+                                has_openapi = True
 
-                                    if dep_artifact_id and dep_scope != "test":
-                                        if (
-                                            "spring-boot-starter-web" in dep_artifact_id
-                                            or "quarkus-resteasy" in dep_artifact_id
-                                            and "client" not in dep_artifact_id
-                                            or "quarkus-rest" in dep_artifact_id
-                                            and "client" not in dep_artifact_id
-                                        ):
-                                            is_web_service = True
-                                        elif (
-                                            "springdoc-openapi" in dep_artifact_id
-                                            or "springfox" in dep_artifact_id
-                                            or "quarkus-smallrye-openapi"
-                                            in dep_artifact_id
-                                        ):
-                                            has_openapi = True
-
-                    for elem in root.iter():
-                        if self._strip_ns(elem.tag) == "plugin":
-                            plugin_artifact_id = None
-                            for child in elem:
-                                if self._strip_ns(child.tag) == "artifactId":
-                                    plugin_artifact_id = child.text
-                            if plugin_artifact_id and plugin_artifact_id.strip():
-                                if (
-                                    "openapi" in plugin_artifact_id.lower()
-                                    or "swagger" in plugin_artifact_id.lower()
-                                ):
-                                    has_openapi = True
+                    build_block = project.get("build") or {}
+                    plugins_block = build_block.get("plugins") or {}
+                    plugins = plugins_block.get("plugin", [])
+                    if isinstance(plugins, dict):
+                        plugins = [plugins]
+                        
+                    for plugin in plugins:
+                        if not isinstance(plugin, dict):
+                            continue
+                        artifact_id = plugin.get("artifactId", "").lower()
+                        if "openapi" in artifact_id or "swagger" in artifact_id:
+                            has_openapi = True
 
                     if is_web_service and not has_openapi:
                         violations.append(
                             {
                                 "severity": "WARNING",
-                                "file": "pom.xml / build.gradle",
+                                "file": "pom.xml",
                                 "line_number": 0,
                                 "line_content": f"Service: {service_name}",
                                 "issue": f"Undocumented Contract Smell: '{service_name}' exposes HTTP APIs but does not include OpenAPI/Swagger generation. API Schema is missing.",

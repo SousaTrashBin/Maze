@@ -4,6 +4,8 @@ import os
 import re
 from collections import defaultdict
 
+from sqlalchemy.engine.url import make_url
+
 from orchestrator.logical_analysis.infra_analysis.base_infra import (
     InfraAnalysisValidator,
 )
@@ -66,7 +68,7 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
 
                     line_content = ""
                     try:
-                        with open(filepath, "r", encoding="utf-8") as f:
+                        with open(os.path.join(target_dir, filepath), "r", encoding="utf-8") as f:
                             for i, line in enumerate(f, start=1):
                                 if i == line_num:
                                     line_content = line.strip()
@@ -78,11 +80,26 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
                     if not match:
                         continue
 
-                    db_url = match.group(0)
+                    raw_url = match.group(0)
 
-                    db_url = db_url.split("?")[0]
+                    # Strip jdbc prefix to make it compatible with sqlalchemy parser
+                    clean_url_str = raw_url.replace("jdbc:", "")
+                    if clean_url_str.startswith("postgresql://"):
+                        clean_url_str = clean_url_str.replace("postgresql://", "postgresql+psycopg2://")
 
-                    if "$" in db_url:
+                    try:
+                        # Use SQLAlchemy to safely parse the URL instead of regex / string splitting
+                        parsed_url = make_url(clean_url_str)
+                        host = parsed_url.host or "localhost"
+                        database = parsed_url.database or ""
+                        
+                        # Reconstruct a clean unique identifier for the database schema (ignoring query params/passwords)
+                        normalized_db_id = f"{host}/{database}"
+                    except Exception:
+                        # Fallback for unrecognized formats
+                        normalized_db_id = raw_url.split("?")[0]
+
+                    if "$" in normalized_db_id:
                         continue
 
                     local_indicators = [
@@ -92,7 +109,7 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
                         "127.0.0.1",
                         "0.0.0.0",
                     ]
-                    if any(ind in db_url.lower() for ind in local_indicators):
+                    if any(ind in normalized_db_id.lower() for ind in local_indicators):
                         continue
 
                     rel_path = os.path.relpath(filepath, target_dir)
@@ -114,10 +131,12 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
                     }
                     if service_dir.lower() in IGNORE_DIRS:
                         continue
+                        
+                    service_dir = service_dir.replace("spring-petclinic-", "")
 
-                    db_connections[db_url].add(service_dir)
+                    db_connections[normalized_db_id].add(service_dir)
 
-                for db_url, services in db_connections.items():
+                for db_id, services in db_connections.items():
                     if len(services) > 1:
                         violations.append(
                             {
@@ -125,7 +144,7 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
                                 "file": "Multiple Services",
                                 "line_number": 0,
                                 "line_content": f"Shared by: {', '.join(services)}",
-                                "issue": f"Shared Persistency Smell: The database '{db_url}' is coupled to {len(services)} different microservices.",
+                                "issue": f"Shared Persistency Smell: The database '{db_id}' is coupled to {len(services)} different microservices.",
                             }
                         )
 
