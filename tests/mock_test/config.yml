@@ -1,0 +1,14 @@
+
+server:
+  url: http://localhost:8080
+  
+another:
+  host: "192.168.1.2"
+  
+nested:
+  key: localhost
+  
+with_env:
+  url: http://${HOST:localhost}:8080
+  
+# should not catch openapi urls without false positives if it's not a generic file
