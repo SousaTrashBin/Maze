@@ -1,0 +1,15 @@
+rules:
+  - id: extract-feign-client-dependency
+    message: "Service dependency detected via FeignClient."
+    languages:
+      - java
+    severity: INFO
+    patterns:
+      - pattern-either:
+          - pattern: '@FeignClient(name = "$TARGET", ...)'
+          - pattern: '@FeignClient(value = "$TARGET", ...)'
+          - pattern: '@FeignClient("$TARGET")'
+          - pattern-regex: '(?i)(getForObject|getForEntity|postForObject|postForEntity|exchange)\(\s*"http://([^/"]+)'
+          - pattern: '@RegisterRestClient(..., configKey = "$TARGET", ...)'
+          - pattern: '@RegisterRestClient(..., baseUri = "http://$TARGET/...", ...)'
+          - pattern: '@RegisterRestClient(...)'
