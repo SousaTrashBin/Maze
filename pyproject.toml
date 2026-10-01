@@ -6,5 +6,6 @@ dependencies = [
     "semgrep",
     "networkx",
     "xmltodict",
-    "sqlalchemy"
+    "sqlalchemy",
+    "deepdiff"
 ]

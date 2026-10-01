@@ -68,6 +68,12 @@ async def main():
     parser.add_argument(
         "--no-color", action="store_true", help="Disable colored output"
     )
+    parser.add_argument(
+        "--baseline", "-b", help="Path to the baseline directory containing previous OpenAPI specs for contract diffing"
+    )
+    parser.add_argument(
+        "--generate-openapi", action="store_true", help="Attempt to automatically run Maven to generate OpenAPI specs"
+    )
     args = parser.parse_args()
 
     if args.no_color or not sys.stdout.isatty():
@@ -98,6 +104,9 @@ async def main():
         validators.append(GrpcSchemaValidator())
         validators.append(JsonSchemaValidator())
         validators.append(CrudyServiceValidator())
+        
+        from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
+        validators.append(OpenApiDiffValidator(baseline_dir=args.baseline, generate_specs=args.generate_openapi))
 
     if args.graph or args.all:
         validators.append(CyclicDependencyValidator())
