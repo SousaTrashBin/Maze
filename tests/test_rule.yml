@@ -1,0 +1,31 @@
+rules:
+  - id: method-level-unversioned
+    message: match
+    languages: [java]
+    severity: ERROR
+    patterns:
+      - pattern-either:
+          - pattern: |
+              @$METHOD_ANN("$METHOD_URL")
+              $TYPE $METHOD(...) { ... }
+          - pattern: |
+              @$METHOD_ANN(value = "$METHOD_URL", ...)
+              $TYPE $METHOD(...) { ... }
+          - pattern: |
+              @$METHOD_ANN(path = "$METHOD_URL", ...)
+              $TYPE $METHOD(...) { ... }
+      - metavariable-regex:
+          metavariable: $METHOD_ANN
+          regex: "(.*Mapping|Path)"
+      - metavariable-regex:
+          metavariable: $METHOD_URL
+          regex: '^(?!.*(v[0-9]+|error|actuator)).*'
+      - pattern-not-inside: |
+          @$CLASS_ANN("=~/.*v[0-9]+.*/")
+          class $CLASS { ... }
+      - pattern-not-inside: |
+          @$CLASS_ANN(value = "=~/.*v[0-9]+.*/", ...)
+          class $CLASS { ... }
+      - pattern-not-inside: |
+          @$CLASS_ANN(path = "=~/.*v[0-9]+.*/", ...)
+          class $CLASS { ... }
