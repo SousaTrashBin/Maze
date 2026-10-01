@@ -1,0 +1,62 @@
+rules:
+  - id: hardcoded-ip-or-localhost-java
+    message: "Hardcoded IP/localhost in Java code."
+    languages:
+      - java
+    paths:
+      exclude:
+        - "*Properties.java"
+        - "*Utils.java"
+        - "*Const.java"
+    severity: WARNING
+    patterns:
+      - pattern: '"$STR"'
+      - metavariable-regex:
+          metavariable: $STR
+          regex: ".*(localhost|\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b).*"
+      - pattern-not-regex: ".*0\\.0\\.0\\.0.*"
+      - pattern-not-inside: 'System.getenv(...)'
+      - pattern-not-inside: 'System.getProperty(...)'
+      - pattern-not-inside: 'Objects.requireNonNullElse(...)'
+      - pattern-not-inside: 'StringUtils.defaultIfEmpty(...)'
+      - pattern-not-inside: 'StringUtils.defaultIfBlank(...)'
+      - pattern-not-regex: ".*\\$\\{.*\\}.*"
+      - pattern-not-inside: '@ConfigProperty(...)'
+      - pattern-not-inside: '@Server(...)'
+      - pattern-not-inside: '@Operation(...)'
+      - pattern-not-inside: '@APIResponse(...)'
+      - pattern-not-inside: '@Info(...)'
+      - pattern-not-inside: '@OpenAPIDefinition(...)'
+
+  - id: hardcoded-ip-python
+    message: "Hardcoded IP/localhost in Python code."
+    languages:
+      - python
+    severity: WARNING
+    patterns:
+      - pattern: '"$STR"'
+      - metavariable-regex:
+          metavariable: $STR
+          regex: ".*(localhost|\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b).*"
+      - pattern-not-regex: ".*0\\.0\\.0\\.0.*"
+      - pattern-not-inside: 'os.environ.get(...)'
+      - pattern-not-inside: 'os.getenv(...)'
+
+  - id: hardcoded-properties
+    message: "Hardcoded IP/localhost in properties/env file."
+    languages:
+      - generic
+    paths:
+      include:
+        - "*.properties"
+        - "*.env"
+        - "*.ini"
+        - "*.yml"
+        - "*.yaml"
+        - "*.xml"
+    severity: WARNING
+    patterns:
+      - pattern-regex: "^.*?[:=][ \\t]*.*?(localhost|\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b).*$"
+      - pattern-not-regex: ".*\\$\\{.*\\}.*"
+      - pattern-not-regex: ".*defaultValue=.*"
+      - pattern-not-regex: "(?i).*(exporter.*localhost|localhost.*exporter).*"

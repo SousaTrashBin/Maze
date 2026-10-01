@@ -1,0 +1,15 @@
+rules:
+  - id: extract-db-connection-string
+    message: "Database connection string detected."
+    languages:
+      - generic
+    paths:
+      include:
+        - "*.properties"
+        - "*.yml"
+        - "*.yaml"
+        - "*.xml"
+    severity: INFO
+    patterns:
+      # Match standard connection strings (JDBC, MongoDB, PostgreSQL, etc.)
+      - pattern-regex: "(jdbc:[^\\s\"']+)|(mongodb(?:\\+srv)?://[^\\s\"']+)|(postgres(?:ql)?://[^\\s\"']+)"
