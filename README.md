@@ -48,7 +48,17 @@ Supported dependency extraction patterns: `@FeignClient`, Spring `RestTemplate`,
 
 ### Not Yet Implemented
 
-- **Static Energy Estimation** — inferring energy consumption from AST and API usage patterns without execution. This is the next major phase of the thesis.
+The architecture defines three top-level analysis pillars. Only **Logical Analysis** is currently implemented.
+
+| Pillar | Status |
+|---|---|
+| Logical Analysis (Graph, Contract, Infra) | Implemented — see validators above |
+| Energy Analysis | Not yet implemented |
+| Security Analysis | Not yet implemented |
+
+**Energy Analysis** — The thesis objective of statically estimating energy consumption from AST and API usage patterns without execution. Planned to infer energy cost changes directly from call graphs and Android/Java API usage profiles.
+
+**Security Analysis** — Static detection of security flaws in microservice source code, analogous to the MobSF approach but targeting cross-service interactions.
 
 ---
 
