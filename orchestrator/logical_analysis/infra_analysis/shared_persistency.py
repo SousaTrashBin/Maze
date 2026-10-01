@@ -2,6 +2,8 @@ import asyncio
 import json
 import os
 import re
+import shutil
+import sys
 from collections import defaultdict
 
 from sqlalchemy.engine.url import make_url
@@ -35,7 +37,7 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
         )
 
         cmd = [
-            "/path/to/Library/Python/3.9/bin/semgrep",
+            shutil.which("semgrep") or "semgrep",
             "scan",
             "--config",
             rules_path,
@@ -44,17 +46,20 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
             target_dir,
         ]
 
-        env = os.environ.copy()
-        env["PATH"] = f"/path/to/Library/Python/3.9/bin:{env.get('PATH', '')}"
-
         process = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=env,
         )
 
         stdout, stderr = await process.communicate()
+
+        if process.returncode != 0:
+            print(
+                f"[SharedPersistencyValidator] semgrep exited with code {process.returncode}: "
+                f"{stderr.decode(errors='replace').strip()}",
+                file=sys.stderr,
+            )
 
         if stdout:
             try:
@@ -119,20 +124,12 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
                         continue
 
                     IGNORE_DIRS = {
-                        "config",
-                        "docs",
-                        "scripts",
-                        "docker",
-                        "k8s",
-                        "deploy",
-                        "kubernetes",
-                        "test",
-                        "tests",
+                        "config", "docs", "scripts", "docker", "k8s", "deploy",
+                        "kubernetes", "test", "tests", "infra", "helm", "ci",
+                        "pipeline", "charts", "manifests",
                     }
                     if service_dir.lower() in IGNORE_DIRS:
                         continue
-                        
-                    service_dir = service_dir.replace("spring-petclinic-", "")
 
                     db_connections[normalized_db_id].add(service_dir)
 

@@ -13,7 +13,7 @@ rules:
               class $CLASS { ... }
       - metavariable-regex:
           metavariable: $ANNOTATION
-          regex: (RestController|Controller|Path)
+          regex: ^(RestController|Controller|Path)$
       - pattern: $TYPE $NAME;
       - metavariable-regex:
           metavariable: $TYPE
@@ -33,7 +33,7 @@ rules:
               class $CLASS { ... }
       - metavariable-regex:
           metavariable: $ANNOTATION
-          regex: (RestController|Controller|Path)
+          regex: ^(RestController|Controller|Path)$
       - pattern: $TYPE $NAME;
       - metavariable-regex:
           metavariable: $TYPE

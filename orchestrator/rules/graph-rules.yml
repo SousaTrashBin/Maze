@@ -8,6 +8,7 @@ rules:
       - pattern-either:
           - pattern: '@FeignClient(name = "$TARGET", ...)'
           - pattern: '@FeignClient(value = "$TARGET", ...)'
+          - pattern: '@FeignClient(url = "$TARGET", ...)'
           - pattern: '@FeignClient("$TARGET")'
           - pattern: '@RegisterRestClient(..., configKey = "$TARGET", ...)'
 

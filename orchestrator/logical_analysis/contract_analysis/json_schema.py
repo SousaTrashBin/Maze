@@ -1,6 +1,8 @@
 import asyncio
 import json
 import os
+import shutil
+import sys
 
 from orchestrator.logical_analysis.contract_analysis.base_contract import (
     ContractAnalysisValidator,
@@ -27,26 +29,27 @@ class JsonSchemaValidator(ContractAnalysisValidator):
         )
 
         cmd = [
-            "/path/to/Library/Python/3.9/bin/semgrep",
+            shutil.which("semgrep") or "semgrep",
             "scan",
             "--config",
             rules_path,
             "--json",
             "--quiet",
+            "--exclude",
+            "src/test",
             target_dir,
         ]
-
-        env = os.environ.copy()
-        env["PATH"] = f"/path/to/Library/Python/3.9/bin:{env.get('PATH', '')}"
 
         process = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=env,
         )
 
         stdout, stderr = await process.communicate()
+
+        if process.returncode != 0:
+            print(f"[WARN] semgrep exited with code {process.returncode}", file=sys.stderr)
 
         if stdout:
             try:

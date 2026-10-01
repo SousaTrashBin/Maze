@@ -29,16 +29,11 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
 
             if "pom.xml" in files and root_dir != target_dir:
                 pom_path = os.path.join(root_dir, "pom.xml")
-                service_name = os.path.relpath(root_dir, target_dir).split(os.sep)[0]
+                rel_path = os.path.relpath(root_dir, target_dir)
+                rel_parts = rel_path.split(os.sep)
+                service_name = rel_parts[0] if len(rel_parts) == 1 else os.path.basename(root_dir)
 
                 try:
-                    with open(pom_path, "r", encoding="utf-8") as f:
-                        # xmltodict safely maps XML directly to a Python dictionary, dropping namespace hassle
-                        pom = xmltodict.parse(f.read(), process_namespaces=True)
-
-                    # When stripping namespaces via process_namespaces=True, they become URLs unless we strip them fully
-                    # A safer way without process_namespaces is to just search blindly or let xmltodict parse it normally 
-                    # and we can just use recursive searches, but for maven POMs, it's easier to just read it normally:
                     with open(pom_path, "r", encoding="utf-8") as f:
                         pom = xmltodict.parse(f.read())
                     
@@ -62,9 +57,9 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
                         scope = dep.get("scope", "")
                         
                         if scope != "test":
-                            if any(web_dep in artifact_id for web_dep in ["spring-boot-starter-web", "quarkus-resteasy", "quarkus-rest"]) and "client" not in artifact_id:
+                            if any(web_dep in artifact_id for web_dep in ["spring-boot-starter-web", "quarkus-resteasy", "quarkus-resteasy-reactive", "quarkus-rest"]) and "client" not in artifact_id:
                                 is_web_service = True
-                            elif any(api_dep in artifact_id for api_dep in ["springdoc-openapi", "springfox", "quarkus-smallrye-openapi"]):
+                            elif any(api_dep in artifact_id for api_dep in ["springdoc-openapi", "springfox", "quarkus-smallrye-openapi", "quarkus-resteasy-reactive"]):
                                 has_openapi = True
 
                     build_block = project.get("build") or {}

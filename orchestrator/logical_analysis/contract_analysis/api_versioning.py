@@ -1,6 +1,10 @@
 import asyncio
 import json
 import os
+import shutil
+import sys
+
+import yaml
 
 from orchestrator.logical_analysis.contract_analysis.base_contract import (
     ContractAnalysisValidator,
@@ -57,37 +61,22 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                                         break
 
                             if file.endswith((".yml", ".yaml")):
-                                lines = content.splitlines()
-                                stack = []
-                                for line in lines:
-                                    if line.strip().startswith("#") or not line.strip():
-                                        continue
-                                    indent = len(line) - len(line.lstrip(" "))
-                                    if line.lstrip(" ").startswith("-"):
-                                        continue
+                                def flatten(d, prefix=""):
+                                    for k, v in (d.items() if isinstance(d, dict) else []):
+                                        full_key = f"{prefix}.{k}" if prefix else k
+                                        if isinstance(v, dict):
+                                            yield from flatten(v, full_key)
+                                        elif v is not None:
+                                            yield full_key, str(v)
 
-                                    key_val = line.lstrip(" ").split(":", 1)
-                                    if len(key_val) > 0:
-                                        key = key_val[0].strip()
-                                        if not key:
-                                            continue
-
-                                        while stack and stack[-1][1] >= indent:
-                                            stack.pop()
-                                        stack.append((key, indent))
-
-                                        if len(key_val) == 2 and key_val[1].strip():
-                                            full_path = ".".join([k for k, _ in stack])
-                                            val = key_val[1].strip()
-
-                                            if (
-                                                full_path in properties_to_check
-                                                and re.search(r"/v[0-9]+", val)
-                                            ):
-                                                global_versioned = True
-                                                break
-                                    if global_versioned:
-                                        break
+                                try:
+                                    data = yaml.safe_load(content)
+                                    for key, val in flatten(data):
+                                        if key in properties_to_check and re.search(r"/v[0-9]+", val):
+                                            global_versioned = True
+                                            break
+                                except yaml.YAMLError:
+                                    pass
                     except Exception:
                         pass
                 if global_versioned:
@@ -108,7 +97,7 @@ class ApiVersioningValidator(ContractAnalysisValidator):
         )
 
         cmd = [
-            "/path/to/Library/Python/3.9/bin/semgrep",
+            shutil.which("semgrep") or "semgrep",
             "scan",
             "--config",
             rules_path,
@@ -117,17 +106,16 @@ class ApiVersioningValidator(ContractAnalysisValidator):
             target_dir,
         ]
 
-        env = os.environ.copy()
-        env["PATH"] = f"/path/to/Library/Python/3.9/bin:{env.get('PATH', '')}"
-
         process = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=env,
         )
 
         stdout, stderr = await process.communicate()
+
+        if process.returncode != 0:
+            print(f"[WARN] semgrep exited with code {process.returncode}", file=sys.stderr)
 
         if stdout:
             try:

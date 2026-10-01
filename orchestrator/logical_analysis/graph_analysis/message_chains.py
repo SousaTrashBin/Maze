@@ -11,7 +11,7 @@ class MessageChainsValidator(GraphAnalysisValidator):
     Uses NetworkX to find simple paths that exceed a safe threshold length.
     """
 
-    MAX_CHAIN_LENGTH = 3
+    MAX_CHAIN_LENGTH = 4
 
     @property
     def specificity_name(self) -> str:
@@ -32,7 +32,7 @@ class MessageChainsValidator(GraphAnalysisValidator):
             for target in nodes:
                 if source != target:
                     try:
-                        paths = list(nx.all_simple_paths(G, source, target))
+                        paths = list(nx.all_simple_paths(G, source, target, cutoff=self.MAX_CHAIN_LENGTH + 2))
                         for path in paths:
                             if len(path) >= self.MAX_CHAIN_LENGTH:
                                 unique_chains.append(path)

@@ -1,5 +1,5 @@
 import os
-import xml.etree.ElementTree as ET
+import xmltodict
 from collections import defaultdict
 
 from orchestrator.logical_analysis.infra_analysis.base_infra import (
@@ -18,10 +18,6 @@ class SharedLibrariesValidator(InfraAnalysisValidator):
     def description(self) -> str:
         return "Parses build files to ensure microservices do not heavily couple via internal shared libraries."
 
-    def _strip_ns(self, tag: str) -> str:
-        """Strips XML namespaces from tags."""
-        return tag.split("}")[-1] if "}" in tag else tag
-
     async def validate(self, target_dir: str) -> dict:
         violations = []
         root_pom = os.path.join(target_dir, "pom.xml")
@@ -30,33 +26,27 @@ class SharedLibrariesValidator(InfraAnalysisValidator):
 
         if os.path.exists(root_pom):
             try:
-                tree = ET.parse(root_pom)
-                root = tree.getroot()
+                with open(root_pom, "rb") as f:
+                    pom = xmltodict.parse(f.read())
                 ignored_prefixes = (
                     "org.springframework.boot",
                     "org.springframework.cloud",
                     "io.quarkus",
                 )
-                for elem in root:
-                    tag = self._strip_ns(elem.tag)
-                    if tag == "groupId":
-                        group_id = elem.text.strip() if elem.text else None
-                        if group_id and not group_id.startswith(ignored_prefixes):
-                            internal_group_ids.add(group_id)
+                project = pom.get("project", {})
+                group_id = project.get("groupId")
+                if group_id:
+                    group_id = group_id.strip()
+                    if not group_id.startswith(ignored_prefixes):
+                        internal_group_ids.add(group_id)
 
                 if not internal_group_ids:
-                    for elem in root:
-                        tag = self._strip_ns(elem.tag)
-                        if tag == "parent":
-                            for child in elem:
-                                if self._strip_ns(child.tag) == "groupId":
-                                    group_id = (
-                                        child.text.strip() if child.text else None
-                                    )
-                                    if group_id and not group_id.startswith(
-                                        ignored_prefixes
-                                    ):
-                                        internal_group_ids.add(group_id)
+                    parent = project.get("parent", {})
+                    parent_group_id = parent.get("groupId") if parent else None
+                    if parent_group_id:
+                        parent_group_id = parent_group_id.strip()
+                        if not parent_group_id.startswith(ignored_prefixes):
+                            internal_group_ids.add(parent_group_id)
             except Exception:
                 pass
 
@@ -74,35 +64,24 @@ class SharedLibrariesValidator(InfraAnalysisValidator):
                 service_name = os.path.relpath(root_dir, target_dir).split(os.sep)[0]
 
                 try:
-                    tree = ET.parse(pom_path)
-                    root = tree.getroot()
+                    with open(pom_path, "rb") as f:
+                        pom = xmltodict.parse(f.read())
 
-                    for elem in root:
-                        if self._strip_ns(elem.tag) == "dependencies":
-                            for dep in elem:
-                                if self._strip_ns(dep.tag) == "dependency":
-                                    dep_group_id = None
-                                    dep_artifact_id = None
-                                    for child in dep:
-                                        child_tag = self._strip_ns(child.tag)
-                                        if child_tag == "groupId":
-                                            dep_group_id = (
-                                                child.text.strip()
-                                                if child.text
-                                                else None
-                                            )
-                                        elif child_tag == "artifactId":
-                                            dep_artifact_id = (
-                                                child.text.strip()
-                                                if child.text
-                                                else None
-                                            )
+                    project = pom.get("project", {})
+                    deps = (project.get("dependencies") or {}).get("dependency")
+                    if deps is not None:
+                        if isinstance(deps, dict):
+                            deps = [deps]
+                        for dep in deps:
+                            dep_group_id = dep.get("groupId")
+                            dep_artifact_id = dep.get("artifactId")
+                            if dep_group_id:
+                                dep_group_id = dep_group_id.strip()
+                            if dep_artifact_id:
+                                dep_artifact_id = dep_artifact_id.strip()
 
-                                    if (
-                                        dep_group_id
-                                        and dep_group_id in internal_group_ids
-                                    ):
-                                        internal_deps[dep_artifact_id].add(service_name)
+                            if dep_group_id and dep_group_id in internal_group_ids:
+                                internal_deps[dep_artifact_id].add(service_name)
 
                 except Exception:
                     continue
