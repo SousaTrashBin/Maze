@@ -1,5 +1,11 @@
 import abc
 import os
+from pathlib import Path
+from typing import Iterable
+
+from orchestrator.core.models import ValidationResult, Violation
+
+type TargetPath = str | Path
 
 
 class BaseValidator(abc.ABC):
@@ -28,3 +34,6 @@ class BaseValidator(abc.ABC):
                 if file.endswith(extensions):
                     matched_files.append(os.path.join(root, file))
         return matched_files
+
+    def result(self, violations: Iterable[Violation] = (), *, notes: Iterable[str] = ()) -> ValidationResult:
+        return ValidationResult(validator_name=self.name, violations=tuple(violations), notes=tuple(notes))

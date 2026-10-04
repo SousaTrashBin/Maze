@@ -3,6 +3,8 @@ import asyncio
 import os
 import sys
 
+from orchestrator.core.models import ValidationResult
+
 from orchestrator.logical_analysis.contract_analysis.api_versioning import (
     ApiVersioningValidator,
 )
@@ -133,6 +135,8 @@ async def main():
     total_warnings = 0
 
     for result in results:
+        if isinstance(result, ValidationResult):
+            result = result.to_dict()
         validator_name = result["validator_name"]
         violations = result["violations"]
 
