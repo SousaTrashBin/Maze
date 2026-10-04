@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
+from enum import StrEnum
 from pathlib import Path
 
 from orchestrator.core.models import ValidationResult, Violation
@@ -9,7 +10,14 @@ from orchestrator.core.models import ValidationResult, Violation
 type TargetPath = str | Path
 
 
+class ValidationScope(StrEnum):
+    SERVICE = "service"
+    REPOSITORY = "repository"
+
+
 class BaseValidator(ABC):
+    scope = ValidationScope.REPOSITORY
+
     @property
     @abstractmethod
     def name(self) -> str:

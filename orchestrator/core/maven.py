@@ -10,6 +10,7 @@ from typing import Any
 import xmltodict
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.cache import CURRENT_EXTRACTION
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +65,9 @@ def _expand(value: str | None, properties: Mapping[str, str]) -> str:
     return value
 
 
-def load_project(path: TargetPath, seen: frozenset[Path] = frozenset()) -> MavenProject:
+def load_project(
+    path: TargetPath, seen: frozenset[Path] = frozenset(), root: Path | None = None
+) -> MavenProject:
     path = Path(path).resolve()
     if path in seen:
         raise ValueError(f"Circular parent POM chain: {path}")
@@ -76,7 +79,7 @@ def load_project(path: TargetPath, seen: frozenset[Path] = frozenset()) -> Maven
         parent_path = (path.parent / relative).resolve()
         if parent_path.is_dir():
             parent_path /= "pom.xml"
-        if parent_path.is_file():
+        if parent_path.is_file() and (root is None or parent_path.is_relative_to(root)):
             candidate = _read_pom(parent_path)
             candidate_group = candidate.get("groupId") or (candidate.get("parent") or {}).get(
                 "groupId"
@@ -84,7 +87,7 @@ def load_project(path: TargetPath, seen: frozenset[Path] = frozenset()) -> Maven
             if candidate.get("artifactId") == parent.get(
                 "artifactId"
             ) and candidate_group == parent.get("groupId"):
-                inherited = load_project(parent_path, seen | {path})
+                inherited = load_project(parent_path, seen | {path}, root)
     properties = {
         **(inherited.properties if inherited else {}),
         **(project.get("properties") or {}),
@@ -123,11 +126,21 @@ def load_project(path: TargetPath, seen: frozenset[Path] = frozenset()) -> Maven
 
 
 def projects(directory: TargetPath) -> Iterator[tuple[Path, MavenProject]]:
-    directory = Path(directory)
+    directory = Path(directory).resolve()
+    cache = CURRENT_EXTRACTION.get()
+    if cache is not None:
+        if directory not in cache.maven:
+            cache.maven[directory] = tuple(_projects(directory))
+        yield from cache.maven[directory]
+        return
+    yield from _projects(directory)
+
+
+def _projects(directory: Path) -> Iterator[tuple[Path, MavenProject]]:
     for path in sorted(directory.rglob("pom.xml")):
         if any(
             part in {".git", "target", "build", "tests", "test"}
             for part in path.relative_to(directory).parts
         ):
             continue
-        yield path, load_project(path)
+        yield path, load_project(path, root=directory)

@@ -7,6 +7,8 @@ from typing import Any
 import yaml
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.services import discover_services, owner
 
 NAMES = {
     "openapi.json",
@@ -20,6 +22,11 @@ NAMES = {
 
 class OpenApiSpecRepository:
     def load(self, directory: TargetPath) -> dict[str, dict[str, Any]]:
+        directory = Path(directory).resolve()
+        cache = CURRENT_EXTRACTION.get()
+        if cache is not None and directory in cache.specs:
+            return cache.specs[directory]
+        services = discover_services(directory)
         specs = {}
         for path in sorted(Path(directory).rglob("*")):
             rel = path.relative_to(directory)
@@ -30,7 +37,9 @@ class OpenApiSpecRepository:
                 continue
             if path.name.lower() not in NAMES:
                 continue
-            service = rel.parts[0] if len(rel.parts) > 1 else "."
+            service = owner(rel.as_posix(), services) or (
+                rel.parts[0] if len(rel.parts) > 1 else "."
+            )
             data = (
                 json.loads(path.read_text())
                 if path.suffix == ".json"
@@ -45,4 +54,6 @@ class OpenApiSpecRepository:
                     f"Multiple differing specifications for {service}; select one contract per service."
                 )
             specs[service] = data
+        if cache is not None:
+            cache.specs[directory] = specs
         return specs

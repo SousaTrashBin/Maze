@@ -1,10 +1,12 @@
-from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.maven import projects
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
 class OpenApiSchemaValidator(ContractAnalysisValidator):
+    scope = ValidationScope.SERVICE
+
     @property
     def specificity_name(self) -> str:
         return "OpenAPI Schema Validator"

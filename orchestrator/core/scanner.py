@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.cache import CURRENT_EXTRACTION
 from orchestrator.core.models import Severity, Violation
 from orchestrator.core.source import read_source_line
 
@@ -75,6 +76,17 @@ class SemgrepScan:
 
 
 async def run_semgrep(target_dir: TargetPath, rules_path: TargetPath) -> SemgrepScan:
+    cache = CURRENT_EXTRACTION.get()
+    key = Path(rules_path).name
+    if cache is not None and Path(target_dir).resolve() == cache.target:
+        async with cache.scan_locks.setdefault(key, asyncio.Lock()):
+            if key not in cache.scans:
+                cache.scans[key] = await _scan(target_dir, rules_path)
+            return cache.scans[key]
+    return await _scan(target_dir, rules_path)
+
+
+async def _scan(target_dir: TargetPath, rules_path: TargetPath) -> SemgrepScan:
     executable = shutil.which("semgrep")
     if not executable:
         raise ScanError("Semgrep is not available on PATH. Install the project dependencies.")

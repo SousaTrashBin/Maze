@@ -2,7 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.scanner import SemgrepFinding, run_semgrep
 from orchestrator.core.source import read_source_line, rule_path
@@ -16,6 +16,8 @@ class ControllerDependencies:
 
 
 class CrudyServiceValidator(ContractAnalysisValidator):
+    scope = ValidationScope.SERVICE
+
     @property
     def specificity_name(self) -> str:
         return "Crudy Service"

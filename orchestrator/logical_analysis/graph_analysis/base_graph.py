@@ -13,9 +13,11 @@ from urllib.parse import urlsplit
 import networkx as nx
 
 from orchestrator.core.base_validator import BaseValidator, TargetPath
+from orchestrator.core.cache import CURRENT_EXTRACTION
 from orchestrator.core.config import read_config
 from orchestrator.core.models import ValidationResult, Violation
 from orchestrator.core.scanner import run_semgrep
+from orchestrator.core.services import discover_services, owner
 from orchestrator.core.source import rule_path
 
 IGNORED_SERVICE_DIRECTORIES = frozenset(
@@ -62,6 +64,7 @@ class ServiceResolver:
         for name, config in self.configs.items():
             for alias in {
                 name,
+                name.rsplit("/", 1)[-1],
                 config.get("spring.application.name", name),
                 config.get("quarkus.application.name", name),
             }:
@@ -112,6 +115,12 @@ class GraphAnalysisValidator(BaseValidator):
     @classmethod
     async def get_graph(cls, target_dir: TargetPath) -> nx.DiGraph:
         target = Path(target_dir).resolve()
+        cache = CURRENT_EXTRACTION.get()
+        if cache is not None and cache.target == target:
+            async with cache.graph_lock:
+                if cache.graph is None:
+                    cache.graph = await cls._build_graph(target)
+                return cache.graph
         loop = asyncio.get_running_loop()
         if loop not in cls._runs:
             cls._runs[loop] = GraphCache()
@@ -123,13 +132,8 @@ class GraphAnalysisValidator(BaseValidator):
 
     @staticmethod
     async def _build_graph(target: Path) -> nx.DiGraph:
-        services = {
-            p.name: p
-            for p in target.iterdir()
-            if p.is_dir()
-            and not p.name.startswith(".")
-            and p.name not in IGNORED_SERVICE_DIRECTORIES
-        }
+        inventory = discover_services(target)
+        services = {service.name: target / service.root for service in inventory}
         resolver = ServiceResolver({name: read_config(path) for name, path in services.items()})
         graph = nx.DiGraph()
         graph.add_nodes_from(services)
@@ -137,7 +141,7 @@ class GraphAnalysisValidator(BaseValidator):
         unresolved = []
         for finding in scan.findings:
             relative = finding.path.relative_to(target)
-            source = relative.parts[0]
+            source = owner(relative.as_posix(), inventory)
             if source not in services or not finding.message.startswith("TARGET="):
                 continue
             value = finding.message.partition("=")[2].strip().strip("\"'")

@@ -4,8 +4,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.services import discover_services, owner
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 COMMENTS_OR_STRINGS = re.compile(
@@ -41,6 +42,8 @@ class ProtoDeclarations:
 
 
 class GrpcSchemaValidator(ContractAnalysisValidator):
+    scope = ValidationScope.SERVICE
+
     @property
     def specificity_name(self) -> str:
         return "GRPC Schema"
@@ -51,11 +54,9 @@ class GrpcSchemaValidator(ContractAnalysisValidator):
 
     @staticmethod
     def _java_service(target: Path, relative: Path) -> bool:
-        root = (
-            target
-            if len(relative.parts) == 1 or relative.parts[0] == "src"
-            else target / relative.parts[0]
-        )
+        services = discover_services(target)
+        name = owner(relative.as_posix(), services)
+        root = next((target / s.root for s in services if s.name == name), target)
         return (root / "pom.xml").is_file() or (root / "src/main/java").is_dir()
 
     async def validate(self, target_dir: TargetPath) -> ValidationResult:

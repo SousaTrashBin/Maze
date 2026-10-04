@@ -7,13 +7,15 @@ from collections.abc import Sequence
 from orchestrator.cli.arguments import parse_options
 from orchestrator.cli.registry import build_validators
 from orchestrator.cli.reporting import TextReporter
+from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.runner import run_validators
 
 
 async def main(argv: Sequence[str] | None = None) -> int:
     options = parse_options(argv)
     print(f"Scanning target: {options.target}")
-    report = await run_validators(build_validators(options), options.target)
+    with extraction_scope(ExtractionCache(options.target)):
+        report = await run_validators(build_validators(options), options.target)
     TextReporter(use_color=not options.no_color and sys.stdout.isatty()).render(report)
     return report.exit_code
 

@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.scanner import run_semgrep
+from orchestrator.core.services import discover_services, owner
 from orchestrator.core.source import read_source_line, rule_path
 from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 
@@ -73,6 +74,7 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
     async def validate(self, target_dir: TargetPath) -> ValidationResult:
         target = Path(target_dir).resolve()
         scan = await run_semgrep(target, rule_path("persistency-rules.yml"))
+        services = discover_services(target)
         connections: dict[str, set[str]] = defaultdict(set)
         for finding in scan.findings:
             match = self.DB_URL_REGEX.search(read_source_line(finding.path, finding.line))
@@ -82,11 +84,9 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
             if database is None:
                 continue
             relative = finding.path.relative_to(target)
-            service = relative.parts[0]
-            if (
-                len(relative.parts) < 2
-                or service.startswith(".")
-                or service.lower() in IGNORED_DIRECTORIES
+            service = owner(relative.as_posix(), services)
+            if service is None or any(
+                part.lower() in IGNORED_DIRECTORIES for part in relative.parts[:-1]
             ):
                 continue
             connections[database].add(service)

@@ -1,4 +1,4 @@
-from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.models import ValidationResult
 from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.source import rule_path
@@ -7,6 +7,8 @@ from orchestrator.logical_analysis.contract_analysis.base_contract import Contra
 
 class JsonSchemaValidator(ContractAnalysisValidator):
     """Checks payload parameters for cascaded Bean Validation annotations."""
+
+    scope = ValidationScope.SERVICE
 
     @property
     def specificity_name(self) -> str:
