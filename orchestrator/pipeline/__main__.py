@@ -1,0 +1,131 @@
+"""Portable staged CLI: prepare, analyze, gate, or run all stages locally."""
+
+import argparse
+import asyncio
+import json
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.models import GateDecision, Pillar, PillarStatus
+from orchestrator.pipeline.policy import DecisionPolicy
+from orchestrator.pipeline.preparation import PreparedAnalysis, prepare
+from orchestrator.pipeline.reporting import write_decision, write_pillar
+
+
+def parser() -> argparse.ArgumentParser:
+    cli = argparse.ArgumentParser(description="MAZE zero-execution pipeline")
+    stages = cli.add_subparsers(dest="stage", required=True)
+    for stage in ("prepare", "analyze", "run"):
+        command = stages.add_parser(stage)
+        command.add_argument("--target", required=True, type=Path)
+        command.add_argument("--baseline", type=Path)
+        command.add_argument("--output", required=True, type=Path)
+        if stage in {"prepare", "run"}:
+            command.add_argument(
+                "--changed-files",
+                type=Path,
+                help="Newline-delimited paths relative to target; omitted means full scan",
+            )
+            command.add_argument("--sample", default="local")
+            command.add_argument("--revision", default="local")
+        if stage == "analyze":
+            command.add_argument("--prepared", required=True, type=Path)
+            command.add_argument("--pillar", required=True, type=Pillar, choices=list(Pillar))
+        if stage in {"analyze", "run"}:
+            command.add_argument("--chain-length", type=int, default=4)
+            command.add_argument("--hub-degree", type=int, default=5)
+    gate = stages.add_parser("gate")
+    gate.add_argument("--input", required=True, type=Path)
+    gate.add_argument("--output", required=True, type=Path)
+    gate.add_argument(
+        "--expected",
+        required=True,
+        type=Path,
+        help="JSON mapping sample name to immutable source revision",
+    )
+    gate.add_argument("--jobs", type=Path, help="Optional JSON mapping job names to CI statuses")
+    gate.add_argument(
+        "--require",
+        action="append",
+        type=Pillar,
+        choices=list(Pillar),
+        help="Required implemented pillars; defaults to logical",
+    )
+    return cli
+
+
+async def execute(args: argparse.Namespace) -> int:
+    if args.stage == "gate":
+        reports = []
+        errors = []
+        for path in args.input.rglob("report.json"):
+            try:
+                value = json.loads(path.read_text())
+                if not isinstance(value, dict):
+                    raise ValueError("Report must be an object")
+                reports.append(value)
+            except (ValueError, OSError) as exc:
+                errors.append(f"Cannot read {path.name}: {type(exc).__name__}")
+        expected = json.loads(args.expected.read_text())
+        jobs = json.loads(args.jobs.read_text()) if args.jobs else {}
+        if not isinstance(expected, dict) or not isinstance(jobs, dict):
+            raise ValueError("Expected samples and job statuses must be JSON objects")
+        decision = DecisionPolicy(frozenset(args.require or [Pillar.LOGICAL])).evaluate(
+            reports, expected, jobs
+        )
+        if errors:
+            decision = GateDecision(False, decision.coverage, (*decision.reasons, *errors))
+        write_decision(decision, args.output, reports)
+        print((args.output / "summary.md").read_text())
+        return int(not decision.allowed)
+    output = args.output.resolve()
+    if output.is_relative_to(args.target.resolve()) or (
+        args.baseline is not None and output.is_relative_to(args.baseline.resolve())
+    ):
+        raise ValueError("Report output must be outside candidate and baseline source trees")
+    if args.stage == "analyze":
+        prepared = PreparedAnalysis.load(args.prepared, args.target, args.baseline)
+        report = await analyze(prepared, args.pillar, args.chain_length, args.hub_degree)
+        write_pillar(report, args.output)
+        print((args.output / "report.txt").read_text())
+        return int(report.status in {PillarStatus.FAILED, PillarStatus.INCOMPLETE})
+    changes = None
+    if args.changed_files:
+        changes = tuple(line for line in args.changed_files.read_text().splitlines() if line)
+        if any(Path(path).is_absolute() or ".." in Path(path).parts for path in changes):
+            raise ValueError("Changed paths must be relative to target without traversal")
+    prepared = await prepare(args.target, args.baseline, changes)
+    prepared = replace(prepared, sample=args.sample, source_revision=args.revision)
+    if args.stage == "prepare":
+        prepared.save(args.output)
+        print(
+            f"Prepared {len(prepared.services)} service candidates; affected: {prepared.affected}"
+        )
+        return 0
+    args.output.mkdir(parents=True, exist_ok=True)
+    prepared.save(args.output / "prepared.json")
+    reports = await asyncio.gather(
+        *(analyze(prepared, pillar, args.chain_length, args.hub_degree) for pillar in Pillar)
+    )
+    for report in reports:
+        write_pillar(report, args.output / report.pillar.value)
+    serialized = [report.to_dict() for report in reports]
+    decision = DecisionPolicy().evaluate(serialized, {args.sample: args.revision})
+    write_decision(decision, args.output / "decision", serialized)
+    print((args.output / "decision/summary.md").read_text())
+    return int(not decision.allowed)
+
+
+def main() -> int:
+    args = parser().parse_args()
+    try:
+        return asyncio.run(execute(args))
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        print(f"Pipeline incomplete: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
