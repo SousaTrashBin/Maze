@@ -1,0 +1,31 @@
+openapi: 3.0.3
+info:
+  title: Orders
+  version: 1.0.0
+paths:
+  /api/v1/orders:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Order'
+      responses:
+        '200':
+          description: Updated documentation without a contract change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: string
+                    enum: [pending]
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [pending, paid]
