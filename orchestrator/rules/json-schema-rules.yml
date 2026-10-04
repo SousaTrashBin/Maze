@@ -1,6 +1,6 @@
 rules:
   - id: missing-valid-annotation-on-request-body
-    message: "JSON Payload accepted without structural validation (@Valid / @Validated / JSR-380 constraints)."
+    message: "JSON Payload accepted without structural validation (@Valid / @Validated)."
     languages:
       - java
     severity: ERROR
@@ -30,50 +30,6 @@ rules:
           $RET $FUNC(..., @Valid(...) $TYPE $VAR, ...) { ... }
       - pattern-not: |
           $RET $FUNC(..., @Validated(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @NotBlank(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @NotNull(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @NotEmpty(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Min(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Max(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Size(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Pattern(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Email(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Positive(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @PositiveOrZero(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Negative(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @NegativeOrZero(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Future(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @FutureOrPresent(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Past(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @PastOrPresent(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @AssertTrue(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @AssertFalse(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @DecimalMax(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @DecimalMin(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Digits(...) $TYPE $VAR, ...) { ... }
-      - pattern-not: |
-          $RET $FUNC(..., @Null(...) $TYPE $VAR, ...) { ... }
       # Ignore JAX-RS non-body parameters
       - pattern-not: |
           $RET $FUNC(..., @PathParam(...) $TYPE $VAR, ...) { ... }
