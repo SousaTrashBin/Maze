@@ -1,0 +1,133 @@
+"""Typed local POM inheritance reader; never invokes Maven or fetches parents."""
+
+import re
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+import xmltodict
+
+from orchestrator.core.base_validator import TargetPath
+
+
+@dataclass(frozen=True, slots=True)
+class MavenDependency:
+    group_id: str
+    artifact_id: str
+    scope: str = "compile"
+
+    @property
+    def coordinates(self) -> tuple[str, str]:
+        return self.group_id, self.artifact_id
+
+
+@dataclass(frozen=True, slots=True)
+class MavenPlugin:
+    artifact_id: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MavenProject:
+    group_id: str
+    artifact_id: str
+    properties: Mapping[str, str]
+    dependencies: tuple[MavenDependency, ...]
+    plugins: tuple[MavenPlugin, ...]
+    packaging: str = "jar"
+
+    @property
+    def coordinates(self) -> tuple[str, str]:
+        return self.group_id, self.artifact_id
+
+
+def _items(value: Any) -> list[dict[str, Any]]:
+    """Normalize xmltodict's singleton-or-list representation at the XML boundary."""
+    return value if isinstance(value, list) else [value] if isinstance(value, dict) else []
+
+
+def _read_pom(path: Path) -> dict[str, Any]:
+    project = xmltodict.parse(path.read_bytes()).get("project")
+    if not isinstance(project, dict):
+        raise ValueError(f"Invalid POM: {path}")
+    return project
+
+
+def _expand(value: str | None, properties: Mapping[str, str]) -> str:
+    value = value or ""
+    for _ in range(10):
+        expanded = re.sub(r"\$\{([^}]+)\}", lambda match: properties.get(match[1], match[0]), value)
+        if expanded == value:
+            break
+        value = expanded
+    return value
+
+
+def load_project(path: TargetPath, seen: frozenset[Path] = frozenset()) -> MavenProject:
+    path = Path(path).resolve()
+    if path in seen:
+        raise ValueError(f"Circular parent POM chain: {path}")
+    project = _read_pom(path)
+    parent = project.get("parent") or {}
+    inherited: MavenProject | None = None
+    relative = parent.get("relativePath", "../pom.xml")
+    if relative:
+        parent_path = (path.parent / relative).resolve()
+        if parent_path.is_dir():
+            parent_path /= "pom.xml"
+        if parent_path.is_file():
+            candidate = _read_pom(parent_path)
+            candidate_group = candidate.get("groupId") or (candidate.get("parent") or {}).get(
+                "groupId"
+            )
+            if candidate.get("artifactId") == parent.get(
+                "artifactId"
+            ) and candidate_group == parent.get("groupId"):
+                inherited = load_project(parent_path, seen | {path})
+    properties = {
+        **(inherited.properties if inherited else {}),
+        **(project.get("properties") or {}),
+    }
+    group = (
+        project.get("groupId") or parent.get("groupId") or (inherited.group_id if inherited else "")
+    )
+    version = project.get("version") or parent.get("version") or ""
+    properties.update(
+        {
+            "project.groupId": group,
+            "pom.groupId": group,
+            "project.version": version,
+            "project.artifactId": project.get("artifactId", ""),
+        }
+    )
+    dependencies = {d.coordinates: d for d in inherited.dependencies} if inherited else {}
+    for dependency in _items((project.get("dependencies") or {}).get("dependency")):
+        parsed = MavenDependency(
+            _expand(dependency.get("groupId"), properties),
+            _expand(dependency.get("artifactId"), properties),
+            _expand(dependency.get("scope", "compile"), properties),
+        )
+        dependencies[parsed.coordinates] = parsed
+    plugins = list(inherited.plugins) if inherited else []
+    for plugin in _items(((project.get("build") or {}).get("plugins") or {}).get("plugin")):
+        plugins.append(MavenPlugin(plugin.get("artifactId", "")))
+    return MavenProject(
+        group_id=_expand(group, properties),
+        artifact_id=_expand(project.get("artifactId"), properties),
+        properties=MappingProxyType(properties),
+        dependencies=tuple(dependencies.values()),
+        plugins=tuple(plugins),
+        packaging=project.get("packaging", "jar"),
+    )
+
+
+def projects(directory: TargetPath) -> Iterator[tuple[Path, MavenProject]]:
+    directory = Path(directory)
+    for path in sorted(directory.rglob("pom.xml")):
+        if any(
+            part in {".git", "target", "build", "tests", "test"}
+            for part in path.relative_to(directory).parts
+        ):
+            continue
+        yield path, load_project(path)
