@@ -63,7 +63,7 @@ public class ApiResource {
     result = await validator.validate(str(mock_dir))
     
     import json
-    print(json.dumps(result, indent=2))
+    print(json.dumps(result.to_dict(), indent=2))
 
 if __name__ == "__main__":
     asyncio.run(main())

@@ -25,11 +25,11 @@ async def test_validator():
             validator = GrpcSchemaValidator()
             # Pass relative path 'src/test/proto'
             res = await validator.validate("src/test/proto")
-            print("Violations with relative path:", len(res["violations"]))
+            print("Violations with relative path:", len(res.violations))
 
             # Pass absolute path
             res2 = await validator.validate(os.path.abspath("src/test/proto"))
-            print("Violations with absolute path:", len(res2["violations"]))
+            print("Violations with absolute path:", len(res2.violations))
         finally:
             os.chdir(current_dir)
 

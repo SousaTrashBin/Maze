@@ -1,3 +1,4 @@
+from orchestrator.core.models import ValidationResult
 import asyncio
 import os
 import sys
@@ -10,7 +11,7 @@ from orchestrator.logical_analysis.contract_analysis.grpc_schema import (
 
 
 class PatchedValidator(GrpcSchemaValidator):
-    async def validate(self, target_dir: str) -> dict:
+    async def validate(self, target_dir: str) -> ValidationResult:
         target_dir = os.path.abspath(target_dir)
         return await super().validate(target_dir)
 
@@ -37,9 +38,9 @@ async def test_validator():
         try:
             validator = PatchedValidator()
             res = await validator.validate("src")
-            print(f"Violations found: {len(res['violations'])}")
-            for v in res["violations"]:
-                print(f"{v['file']}: {v['issue']}")
+            print(f"Violations found: {len(res.violations)}")
+            for v in res.violations:
+                print(f"{v.file}: {v.issue}")
         finally:
             os.chdir(current_dir)
 

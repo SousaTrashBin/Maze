@@ -50,9 +50,9 @@ async def test_validator():
             validator = GrpcSchemaValidator()
             # Run on relative '.'
             res = await validator.validate(".")
-            print(f"Violations found: {len(res['violations'])}")
-            for v in res["violations"]:
-                print(f"{v['file']}: {v['issue']}")
+            print(f"Violations found: {len(res.violations)}")
+            for v in res.violations:
+                print(f"{v.file}: {v.issue}")
         finally:
             os.chdir(current_dir)
 

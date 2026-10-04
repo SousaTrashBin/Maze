@@ -58,9 +58,9 @@ async def test_validator():
 
         validator = GrpcSchemaValidator()
         res = await validator.validate(tmp_dir)
-        print("Violations:", len(res["violations"]))
-        for v in res["violations"]:
-            print(f"{v['file']}: {v['issue']}")
+        print("Violations:", len(res.violations))
+        for v in res.violations:
+            print(f"{v.file}: {v.issue}")
 
 
 asyncio.run(test_validator())
