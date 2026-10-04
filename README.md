@@ -170,6 +170,7 @@ from orchestrator.core.models import AnalysisStatus
 from orchestrator.core.runner import run_validators
 from orchestrator.logical_analysis.contract_analysis.grpc_schema import GrpcSchemaValidator
 
+
 async def check_contracts():
     report = await run_validators((GrpcSchemaValidator(),), Path("services"))
     for result in report.results:
@@ -221,4 +222,13 @@ To run a single layer:
 uv run python -m unittest discover -s tests/unit -v
 uv run python -m unittest discover -s tests/integration -v
 uv run python -m unittest discover -s tests/e2e -v
+```
+
+## Staged CI pipeline
+
+See [pipeline architecture and CLI](docs/pipeline.md) for shared extraction, parallel
+analysis pillars, affected-service scope, baseline checks, and unified decision reports.
+
+```bash
+uv run python -m orchestrator.pipeline run --target services --output reports
 ```
