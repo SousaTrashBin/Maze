@@ -1,8 +1,6 @@
-import networkx as nx
-
-from orchestrator.logical_analysis.graph_analysis.base_graph import (
-    GraphAnalysisValidator,
-)
+from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
 class HublikeDependencyValidator(GraphAnalysisValidator):
@@ -11,8 +9,10 @@ class HublikeDependencyValidator(GraphAnalysisValidator):
     Uses NetworkX to find nodes with excessively high in-degree or out-degree.
     """
 
-    MAX_OUT_DEGREE = 5
-    MAX_IN_DEGREE = 5
+    def __init__(self, degree: int = 5) -> None:
+        if degree < 1:
+            raise ValueError("degree must be >= 1")
+        self.degree_threshold = degree
 
     @property
     def specificity_name(self) -> str:
@@ -22,38 +22,30 @@ class HublikeDependencyValidator(GraphAnalysisValidator):
     def description(self) -> str:
         return "Analyzes network topology to find God Services (Hubs) with too many incoming or outgoing connections."
 
-    async def validate(self, target_dir: str) -> dict:
+    async def validate(self, target_dir: TargetPath) -> ValidationResult:
         violations = []
-        G = await self.get_graph(target_dir)
-
-        for service in G.nodes:
-            out_deg = G.out_degree(service)
-            in_deg = G.in_degree(service)
-
-            if out_deg >= self.MAX_OUT_DEGREE:
+        graph = await self.get_graph(target_dir)
+        for service in graph.nodes:
+            out_deg = graph.out_degree(service)
+            in_deg = graph.in_degree(service)
+            if out_deg >= self.degree_threshold:
                 violations.append(
-                    {
-                        "severity": "WARNING",
-                        "file": "Topology Graph",
-                        "line_number": 0,
-                        "line_content": f"Service: {service} | Out-Degree: {out_deg}",
-                        "issue": f"Hub-like Smell (God Service): '{service}' calls {out_deg} other services, acting as a monolithic orchestrator.",
-                    }
+                    Violation(
+                        severity=Severity.WARNING,
+                        file="Topology Graph",
+                        line_number=0,
+                        line_content=f"Service: {service} | Out-Degree: {out_deg}",
+                        issue=f"Hub-like Smell (God Service): '{service}' calls {out_deg} other services, acting as a monolithic orchestrator.",
+                    )
                 )
-
-            if in_deg >= self.MAX_IN_DEGREE:
+            if in_deg >= self.degree_threshold:
                 violations.append(
-                    {
-                        "severity": "WARNING",
-                        "file": "Topology Graph",
-                        "line_number": 0,
-                        "line_content": f"Service: {service} | In-Degree: {in_deg}",
-                        "issue": f"Hub-like Smell (Bottleneck): '{service}' is called by {in_deg} other services. A failure here will cascade across the system.",
-                    }
+                    Violation(
+                        severity=Severity.WARNING,
+                        file="Topology Graph",
+                        line_number=0,
+                        line_content=f"Service: {service} | In-Degree: {in_deg}",
+                        issue=f"Hub-like Smell (Bottleneck): '{service}' is called by {in_deg} other services. This may be a bottleneck; runtime failure propagation is unknown.",
+                    )
                 )
-
-        return {
-            "validator_name": self.name,
-            "violations_count": len(violations),
-            "violations": violations,
-        }
+        return self.graph_result(graph, violations)

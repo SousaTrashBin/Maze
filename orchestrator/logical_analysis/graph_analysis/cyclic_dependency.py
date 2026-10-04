@@ -1,8 +1,8 @@
 import networkx as nx
 
-from orchestrator.logical_analysis.graph_analysis.base_graph import (
-    GraphAnalysisValidator,
-)
+from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
 class CyclicDependencyValidator(GraphAnalysisValidator):
@@ -19,36 +19,28 @@ class CyclicDependencyValidator(GraphAnalysisValidator):
     def description(self) -> str:
         return "Queries the topological graph of inter-service calls to detect cyclical network chains."
 
-    async def validate(self, target_dir: str) -> dict:
+    async def validate(self, target_dir: TargetPath) -> ValidationResult:
         violations = []
-        G = await self.get_graph(target_dir)
-
-        try:
-            cycles = list(nx.simple_cycles(G))
-            # Deduplicate just in case, though simple_cycles returns elementary cycles
-            unique_cycles = set()
-            for cycle in cycles:
-                if len(cycle) > 1:
-                    cycle_str = " ➔ ".join(cycle + [cycle[0]])
-                    unique_cycles.add(cycle_str)
-
-            for cycle_str in unique_cycles:
+        graph = await self.get_graph(target_dir)
+        for index, cycle in enumerate(nx.simple_cycles(graph)):
+            if index >= 1000:
                 violations.append(
-                    {
-                        "severity": "ERROR",
-                        "file": "Topology Graph",
-                        "line_number": 0,
-                        "line_content": cycle_str,
-                        "issue": "Architectural Deadlock: A cyclic dependency was detected in the network topology.",
-                    }
+                    Violation(
+                        severity=Severity.WARNING,
+                        file="Topology Graph",
+                        line_number=0,
+                        line_content="1000 cycles",
+                        issue="Cycle findings capped; additional cycles may exist.",
+                    )
                 )
-        except nx.NetworkXNoCycle:
-            pass
-        except Exception:
-            pass
-
-        return {
-            "validator_name": self.name,
-            "violations_count": len(violations),
-            "violations": violations,
-        }
+                break
+            violations.append(
+                Violation(
+                    severity=Severity.ERROR,
+                    file="Topology Graph",
+                    line_number=0,
+                    line_content=" ➔ ".join(cycle + [cycle[0]]),
+                    issue="Cyclic service dependency detected; this does not prove a runtime deadlock.",
+                )
+            )
+        return self.graph_result(graph, violations)
