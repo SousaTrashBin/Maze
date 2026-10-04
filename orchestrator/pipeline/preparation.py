@@ -14,7 +14,7 @@ from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.maven import MavenDependency, MavenPlugin, MavenProject, projects
 from orchestrator.core.models import Severity
 from orchestrator.core.scanner import SemgrepFinding, SemgrepScan, run_semgrep
-from orchestrator.core.services import IGNORED, Service, discover_services, owner
+from orchestrator.core.services import Service, discover_services, owner
 from orchestrator.core.source import rule_path
 from orchestrator.logical_analysis.contract_analysis.openapi_specs import OpenApiSpecRepository
 from orchestrator.logical_analysis.graph_analysis.base_graph import (
@@ -23,6 +23,7 @@ from orchestrator.logical_analysis.graph_analysis.base_graph import (
 )
 
 SCHEMA_VERSION = 1
+FINGERPRINT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
 RULES = (
     "infra-rules.yml",
     "persistency-rules.yml",
@@ -37,7 +38,7 @@ def fingerprint(directory: Path) -> str:
     digest = hashlib.sha256()
     for path in sorted(directory.rglob("*")):
         relative = path.relative_to(directory)
-        if any(part in IGNORED for part in relative.parts):
+        if any(part in FINGERPRINT_IGNORED for part in relative.parts):
             continue
         if path.is_symlink():
             raise ValueError(f"Symbolic links are not supported in prepared source: {relative}")

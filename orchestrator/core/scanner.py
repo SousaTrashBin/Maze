@@ -15,6 +15,8 @@ from orchestrator.core.source import read_source_line
 
 SCAN_TIMEOUT_SECONDS = 180
 SCAN_EXCLUSIONS = (
+    "**/.github/**",
+    "**/.git/**",
     "**/src/test/**",
     "**/tests/**",
     "**/test/**",

@@ -139,7 +139,7 @@ def projects(directory: TargetPath) -> Iterator[tuple[Path, MavenProject]]:
 def _projects(directory: Path) -> Iterator[tuple[Path, MavenProject]]:
     for path in sorted(directory.rglob("pom.xml")):
         if any(
-            part in {".git", "target", "build", "tests", "test"}
+            part in {".git", ".github", ".venv", "node_modules", "target", "build", "tests", "test"}
             for part in path.relative_to(directory).parts
         ):
             continue

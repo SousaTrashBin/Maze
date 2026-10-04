@@ -19,7 +19,9 @@ CONFIG_NAMES = frozenset(
         "bootstrap.yaml",
     }
 )
-IGNORED_DIRECTORIES = frozenset({"test", "tests", "target", "build", ".git"})
+IGNORED_DIRECTORIES = frozenset(
+    {"test", "tests", "target", "build", ".git", ".github", ".venv", "node_modules"}
+)
 PROPERTY_ASSIGNMENT = re.compile(r"\s*([^:=\s]+)\s*[:=]\s*(.*)")
 
 
