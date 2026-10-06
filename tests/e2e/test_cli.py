@@ -15,7 +15,7 @@ class CliTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         require_semgrep()
 
-    def run_cli(self, target: Path) -> subprocess.CompletedProcess[str]:
+    def run_cli(self, target: Path, *, debug: bool = False) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [
                 sys.executable,
@@ -26,6 +26,7 @@ class CliTests(unittest.TestCase):
                 "--baseline",
                 str(BASELINE),
                 "--no-color",
+                *(["--debug"] if debug else []),
             ],
             # Running elsewhere checks that rules/imports don't depend on the shell's CWD.
             cwd=target,
@@ -38,16 +39,23 @@ class CliTests(unittest.TestCase):
     def test_clean_repository_passes_all_analysis_groups(self) -> None:
         with microservices() as target:
             result = self.run_cli(target)
+            debug_result = self.run_cli(target, debug=True)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, output)
-        self.assertEqual(result.stdout.count("[PASSED]"), 12, output)
-        self.assertIn("[COVERAGE] 1 extracted call(s)", output)
+        self.assertNotIn("[PASSED]", output)
+        self.assertNotIn("[COVERAGE", output)
+        self.assertNotIn("[SKIPPED]", output)
         self.assertIn("Summary: 0 error(s), 0 warning(s).", output)
         self.assertIn("CI/CD Pipeline Passed.", output)
-        self.assertNotIn("[SKIPPED]", output)
         self.assertNotIn("[INCOMPLETE]", output)
         self.assertNotIn("\033[", output)
         self.assertNotIn("TestOnly.java", output)
+        debug_output = debug_result.stdout + debug_result.stderr
+        self.assertEqual(debug_result.returncode, result.returncode, debug_output)
+        self.assertEqual(debug_result.stdout.count("[PASSED]"), 14, debug_output)
+        self.assertIn("[COVERAGE] 1 extracted call(s)", debug_output)
+        self.assertIn("[SKIPPED] Contract Analysis: GRPC Compatibility", debug_output)
+        self.assertNotIn("\033[", debug_output)
 
     def test_broken_repository_reports_cross_service_errors_and_fails_ci(self) -> None:
         with microservices() as target:
@@ -76,8 +84,11 @@ class CliTests(unittest.TestCase):
             "Contract Analysis: OpenAPI Contract Diff",
         )
         for validator in expected_failures:
-            self.assertIn(f"[FAILED] {validator}", output)
-        self.assertIn("API path removed.", output)
+            self.assertIn(validator, output)
+        self.assertNotIn("[COVERAGE", output)
+        self.assertNotIn("[PASSED]", output)
+        self.assertIn("[ERROR]", output)
+        self.assertIn("api-path-removed-without-deprecation:", output)
         self.assertIn("Summary: 5 error(s), 0 warning(s).", output)
         self.assertIn("CI/CD Pipeline Failed", output)
         self.assertNotIn("[INCOMPLETE]", output)
