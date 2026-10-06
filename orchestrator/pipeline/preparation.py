@@ -2,27 +2,26 @@
 
 import asyncio
 import hashlib
-import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
 import networkx as nx
 
+from orchestrator.core.application import ApplicationModel, ContractDocument, MavenModule
+from orchestrator.core.buf_contracts import BufFacts, extract_buf
 from orchestrator.core.cache import ExtractionCache, extraction_scope
-from orchestrator.core.maven import MavenDependency, MavenPlugin, MavenProject, projects
-from orchestrator.core.models import Severity
-from orchestrator.core.scanner import SemgrepFinding, SemgrepScan, run_semgrep
+from orchestrator.core.contracts import OpenApiSpecRepository
+from orchestrator.core.java_facts import extract_java
+from orchestrator.core.maven import MavenProject, projects
+from orchestrator.core.protobuf import extract_protobuf
+from orchestrator.core.rest import extract_rest, with_java_facts
+from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.services import Service, discover_services, owner
 from orchestrator.core.source import rule_path
-from orchestrator.logical_analysis.contract_analysis.openapi_specs import OpenApiSpecRepository
-from orchestrator.logical_analysis.graph_analysis.base_graph import (
-    GraphAnalysisValidator,
-    UnresolvedCall,
-)
+from orchestrator.core.topology import UnresolvedCall, extract_topology
 
-SCHEMA_VERSION = 1
 FINGERPRINT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
 RULES = (
     "infra-rules.yml",
@@ -49,7 +48,44 @@ def fingerprint(directory: Path) -> str:
 
 
 def rules_fingerprint() -> str:
-    return hashlib.sha256(b"".join(rule_path(name).read_bytes() for name in RULES)).hexdigest()
+    """Bind facts to both scanner rules and the code that interprets their output."""
+    digest = hashlib.sha256()
+    inputs = [rule_path(name) for name in RULES]
+    core = Path(__file__).resolve().parents[1] / "core"
+    inputs.extend(
+        core / name
+        for name in (
+            "scanner.py",
+            "services.py",
+            "config.py",
+            "compose.py",
+            "storage.py",
+            "maven.py",
+            "contracts.py",
+            "topology.py",
+            "resolution.py",
+            "messaging.py",
+            "rest.py",
+            "protobuf.py",
+            "application.py",
+            "coverage.py",
+        )
+    )
+    inputs.extend(
+        (
+            Path(__file__).resolve().parents[2] / "toolchain.lock.json",
+            Path(__file__).resolve().parents[2] / "tools/java/MazeJavaFacts.java",
+            core / "java_facts.py",
+            core / "toolchain.py",
+            core / "buf_contracts.py",
+            core / "oasdiff.py",
+        )
+    )
+    inputs.extend(sorted((Path(__file__).resolve().parents[1] / "logical_analysis").rglob("*.py")))
+    for path in inputs:
+        digest.update(path.name.encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
 
 
 def contained(root: Path, relative: str) -> Path:
@@ -62,7 +98,7 @@ def contained(root: Path, relative: str) -> Path:
 @dataclass(slots=True)
 class PreparedAnalysis:
     cache: ExtractionCache
-    services: tuple[Service, ...]
+    model: ApplicationModel
     affected: tuple[str, ...]
     changes: tuple[str, ...] | None
     source_fingerprint: str
@@ -71,6 +107,49 @@ class PreparedAnalysis:
     baseline: Path | None
     sample: str = "local"
     source_revision: str = "local"
+
+    @property
+    def services(self) -> tuple[Service, ...]:
+        return self.model.services
+
+    def validator_cache(self) -> ExtractionCache:
+        """Adapt immutable model facts to existing validators without sharing mutable views."""
+        cache = ExtractionCache(self.cache.target)
+        cache.scans.update(self.cache.scans)
+        cache.rest = self.model.rest
+        cache.protobuf = self.model.protobuf
+        cache.buf = self.model.buf
+        cache.spec_coverage[cache.target] = self.model.contract_coverage
+        graph: nx.DiGraph = nx.DiGraph()
+        graph.add_nodes_from(s.name for s in self.model.services)
+        graph.add_edges_from(self.model.edges)
+        graph.graph["coverage"] = self.model.coverage
+        graph.graph["calls"] = self.model.calls
+        graph.graph["unresolved_calls"] = tuple(
+            UnresolvedCall(c.file, c.line) for c in self.model.calls if c.destination is None
+        )
+        cache.graph = graph
+        cache.specs[cache.target] = {c.service: c.decode() for c in self.model.contracts}
+        if self.baseline is not None:
+            cache.spec_coverage[self.baseline] = self.model.baseline_contract_coverage
+            cache.specs[self.baseline] = {
+                c.service: c.decode() for c in self.model.baseline_contracts
+            }
+        cache.maven[cache.target] = tuple(
+            (
+                contained(cache.target, m.path),
+                MavenProject(
+                    group_id=m.group_id,
+                    artifact_id=m.artifact_id,
+                    packaging=m.packaging,
+                    properties=MappingProxyType({}),
+                    dependencies=m.dependencies,
+                    plugins=m.plugins,
+                ),
+            )
+            for m in self.model.modules
+        )
+        return cache
 
     def verify(self) -> None:
         if fingerprint(self.cache.target) != self.source_fingerprint:
@@ -81,134 +160,59 @@ class PreparedAnalysis:
             raise ValueError("Prepared baseline changed; rerun preparation")
 
     def to_dict(self) -> dict[str, Any]:
-        target = self.cache.target
-        graph = self.cache.graph
-        return {
-            "schema_version": SCHEMA_VERSION,
-            "sample": self.sample,
-            "source_revision": self.source_revision,
-            "source_fingerprint": self.source_fingerprint,
-            "baseline_fingerprint": self.baseline_fingerprint,
-            "rule_fingerprint": self.rule_fingerprint,
-            "services": [{"name": s.name, "root": s.root} for s in self.services],
-            "affected": list(self.affected),
-            "changes": self.changes,
-            "graph": {
-                "nodes": sorted(graph.nodes),
-                "edges": sorted(graph.edges),
-                "unresolved": [
-                    {"file": str(call.file), "line": call.line}
-                    for call in graph.graph.get("unresolved_calls", ())
-                ],
-            },
-            # No source lines, configuration values, or Maven properties are persisted.
-            "scans": {
-                rule: [
-                    {
-                        "path": finding.path.relative_to(target).as_posix(),
-                        "line": finding.line,
-                        "message": finding.message,
-                        "severity": finding.severity.value,
-                        "check_id": finding.check_id,
-                    }
-                    for finding in scan.findings
-                ]
-                for rule, scan in self.cache.scans.items()
-                if rule != "graph-rules.yml"
-            },
-            "maven": [
-                {
-                    "path": path.relative_to(target).as_posix(),
-                    "group": project.group_id,
-                    "artifact": project.artifact_id,
-                    "packaging": project.packaging,
-                    "dependencies": [
-                        {"group": d.group_id, "artifact": d.artifact_id, "scope": d.scope}
-                        for d in project.dependencies
-                    ],
-                    "plugins": [p.artifact_id for p in project.plugins],
-                }
-                for path, project in self.cache.maven.get(target, ())
-            ],
-            "specs": self.cache.specs.get(target, {}),
-            "baseline_specs": self.cache.specs.get(self.baseline, {}),
-        }
+        from orchestrator.pipeline.artifacts import to_dict
+
+        return to_dict(self)
 
     def save(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(self.to_dict(), indent=2) + "\n")
+        from orchestrator.pipeline.artifacts import save
+
+        save(self, path)
 
     @classmethod
     def load(cls, path: Path, target: Path, baseline: Path | None = None) -> "PreparedAnalysis":
-        data = json.loads(path.read_text())
-        if data["schema_version"] != SCHEMA_VERSION:
-            raise ValueError("Unsupported preparation schema")
-        target = target.resolve()
-        baseline = baseline.resolve() if baseline is not None else None
-        if (data["baseline_fingerprint"] is not None) != (baseline is not None):
-            raise ValueError("Supply the same baseline used during preparation")
-        cache = ExtractionCache(target)
-        for rule, findings in data["scans"].items():
-            if rule not in RULES:
-                raise ValueError("Unknown prepared rule")
-            cache.scans[rule] = SemgrepScan(
-                tuple(
-                    SemgrepFinding(
-                        path=contained(target, f["path"]),
-                        line=f["line"],
-                        message=f["message"],
-                        severity=Severity(f["severity"]),
-                        check_id=f["check_id"],
-                    )
-                    for f in findings
-                )
+        from orchestrator.pipeline.artifacts import load
+
+        return load(path, target, baseline)
+
+
+def application_model(
+    cache: ExtractionCache, services: tuple[Service, ...], baseline: Path | None
+) -> ApplicationModel:
+    """Snapshot extraction facts; mutable scanner caches stay in the legacy adapter."""
+    if cache.graph is None or cache.protobuf is None or cache.rest is None:
+        raise ValueError("Preparation is missing shared extraction facts")
+    return ApplicationModel(
+        contract_coverage=cache.spec_coverage.get(cache.target, ()),
+        baseline_contract_coverage=cache.spec_coverage.get(baseline, ()) if baseline else (),
+        rest=cache.rest,
+        protobuf=cache.protobuf,
+        buf=cache.buf or BufFacts(),
+        coverage=tuple(cache.graph.graph.get("coverage", ())),
+        services=services,
+        calls=tuple(cache.graph.graph["calls"]),
+        contracts=tuple(
+            ContractDocument.from_schema(s, d)
+            for s, d in sorted(cache.specs.get(cache.target, {}).items())
+        ),
+        baseline_contracts=tuple(
+            ContractDocument.from_schema(s, d)
+            for s, d in sorted(cache.specs.get(baseline, {}).items())
+        )
+        if baseline
+        else (),
+        modules=tuple(
+            MavenModule(
+                p.relative_to(cache.target).as_posix(),
+                m.group_id,
+                m.artifact_id,
+                m.packaging,
+                m.dependencies,
+                m.plugins,
             )
-        if set(cache.scans) != set(RULES) - {"graph-rules.yml"}:
-            raise ValueError("Prepared scan set is incomplete")
-        cache.maven[target] = tuple(
-            (
-                contained(target, p["path"]),
-                MavenProject(
-                    group_id=p["group"],
-                    artifact_id=p["artifact"],
-                    packaging=p["packaging"],
-                    properties=MappingProxyType({}),
-                    dependencies=tuple(
-                        MavenDependency(d["group"], d["artifact"], d["scope"])
-                        for d in p["dependencies"]
-                    ),
-                    plugins=tuple(MavenPlugin(name) for name in p["plugins"]),
-                ),
-            )
-            for p in data["maven"]
-        )
-        cache.specs[target] = data["specs"]
-        if baseline is not None:
-            cache.specs[baseline] = data["baseline_specs"]
-        graph = nx.DiGraph()
-        graph.add_nodes_from(data["graph"]["nodes"])
-        graph.add_edges_from(data["graph"]["edges"])
-        graph.graph["unresolved_calls"] = tuple(
-            UnresolvedCall(Path(call["file"]), call["line"]) for call in data["graph"]["unresolved"]
-        )
-        cache.graph = graph
-        services = tuple(Service(s["name"], s["root"]) for s in data["services"])
-        for service in services:
-            contained(target, service.root)
-        prepared = cls(
-            cache,
-            services,
-            tuple(data["affected"]),
-            tuple(data["changes"]) if data["changes"] is not None else None,
-            data["source_fingerprint"],
-            data["baseline_fingerprint"],
-            data["rule_fingerprint"],
-            baseline,
-            data["sample"],
-            data["source_revision"],
-        )
-        prepared.verify()
-        return prepared
+            for p, m in cache.maven.get(cache.target, ())
+        ),
+    )
 
 
 async def prepare(
@@ -227,7 +231,19 @@ async def prepare(
         await asyncio.gather(*(run_semgrep(target, rule_path(rule)) for rule in RULES))
         tuple(projects(target))
         services = discover_services(target)
-        cache.graph = await GraphAnalysisValidator.get_graph(target)
+        java = await extract_java(target, services)
+        rest = extract_rest(target, services)
+        cache.rest = with_java_facts(rest, java)
+        cache.graph = await extract_topology(target, services, cache.rest, java)
+        cache.protobuf = extract_protobuf(target, services)
+        cache.buf = await extract_buf(target, services)
+        if baseline is not None:
+            baseline_buf = await extract_buf(baseline)
+            cache.buf = replace(
+                cache.buf,
+                baseline_images=baseline_buf.images,
+                coverage=(*cache.buf.coverage, *baseline_buf.coverage),
+            )
         repository = OpenApiSpecRepository()
         repository.load(target)
         if baseline is not None:
@@ -249,7 +265,7 @@ async def prepare(
             affected.update(nx.ancestors(cache.graph, service))
     prepared = PreparedAnalysis(
         cache,
-        services,
+        application_model(cache, services, baseline),
         tuple(sorted(affected)),
         changes,
         before,
