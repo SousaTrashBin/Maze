@@ -1,12 +1,7 @@
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 
-
-class AnalysisGroup(StrEnum):
-    INFRASTRUCTURE = "infra"
-    CONTRACT = "contract"
-    GRAPH = "graph"
+from orchestrator.logical_analysis.registry import AnalysisGroup as AnalysisGroup
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -17,6 +12,7 @@ class AnalysisOptions:
     chain_length: int = 4
     hub_degree: int = 5
     no_color: bool = False
+    debug: bool = False
 
     def __post_init__(self) -> None:
         if self.chain_length < 2:
