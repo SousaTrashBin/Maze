@@ -60,3 +60,6 @@ rules:
       - pattern-not-regex: ".*\\$\\{.*\\}.*"
       - pattern-not-regex: ".*defaultValue=.*"
       - pattern-not-regex: "(?i).*(exporter.*localhost|localhost.*exporter).*"
+      # Listener addresses and local Ansible control hosts are not outbound endpoints.
+      - pattern-not-regex: '^\s*hosts\s*:\s*["\x27]?localhost["\x27]?\s*(#.*)?$'
+      - pattern-not-regex: '^\s*command\s*:.*--host(?:=|\s+)["\x27]?0\.0\.0\.0(?:["\x27]|\s|$).*'

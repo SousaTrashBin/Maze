@@ -4,10 +4,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.services import discover_services, owner
 from orchestrator.core.source import read_source_line, rule_path
+from orchestrator.core.storage import sqlite_references
 from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 
 DEFAULT_DATABASE_PORTS = {
@@ -76,20 +78,32 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
         scan = await run_semgrep(target, rule_path("persistency-rules.yml"))
         services = discover_services(target)
         connections: dict[str, set[str]] = defaultdict(set)
+        coverage_issues: list[CoverageIssue] = []
         for finding in scan.findings:
             match = self.DB_URL_REGEX.search(read_source_line(finding.path, finding.line))
             if not match:
                 continue
             database = self.normalize_database(match[0])
-            if database is None:
-                continue
             relative = finding.path.relative_to(target)
             service = owner(relative.as_posix(), services)
             if service is None or any(
                 part.lower() in IGNORED_DIRECTORIES for part in relative.parts[:-1]
             ):
                 continue
+            if database is None:
+                coverage_issues.append(
+                    CoverageIssue(
+                        CoverageReason.DYNAMIC_DESTINATION,
+                        relative.as_posix(),
+                        finding.line,
+                        "Database identity is dynamic, local, multi-host or unsupported; sharing cannot be established.",
+                    )
+                )
+                continue
             connections[database].add(service)
+        references, coverage = sqlite_references(target, services)
+        for reference in references:
+            connections[reference.identity].add(reference.service)
         violations = [
             Violation(
                 severity=Severity.ERROR,
@@ -101,4 +115,8 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
             for database, services in sorted(connections.items())
             if len(services) > 1
         ]
-        return self.result(violations)
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            coverage=(*coverage_issues, *coverage),
+        )
