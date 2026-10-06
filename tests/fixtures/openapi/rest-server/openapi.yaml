@@ -1,0 +1,16 @@
+openapi: 3.0.3
+info:
+  title: Payments
+  version: '1'
+servers:
+  - url: http://payments/api
+paths:
+  /items:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: integer

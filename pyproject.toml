@@ -6,7 +6,37 @@ dependencies = [
     "semgrep",
     "networkx",
     "xmltodict",
-    "sqlalchemy",
-    "deepdiff",
     "pyyaml"
 ]
+
+[project.optional-dependencies]
+evaluation = [
+    "schemathesis>=4.19,<5",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.168,<7",
+    "mypy>=1.18,<2",
+    "ruff>=0.16,<0.17",
+    "types-networkx>=3.6.1.20261006",
+    "types-pyyaml>=6.0.12.20260906",
+    "types-xmltodict>=1.0.1.20260518",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+extend-exclude = ["experiments"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["orchestrator", "main.py"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_equality = true

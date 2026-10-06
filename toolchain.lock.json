@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "oasdiff": {
+    "version": "1.33.0",
+    "platforms": {
+      "Darwin-arm64": {
+        "url": "https://github.com/oasdiff/oasdiff/releases/download/v1.33.0/oasdiff_1.33.0_darwin_all.tar.gz",
+        "sha256": "2a479337c15afdcbf0b1e89c0b4d0cf0176472dbc11483358fed1f831d1e46c5"
+      },
+      "Darwin-x86_64": {
+        "url": "https://github.com/oasdiff/oasdiff/releases/download/v1.33.0/oasdiff_1.33.0_darwin_all.tar.gz",
+        "sha256": "2a479337c15afdcbf0b1e89c0b4d0cf0176472dbc11483358fed1f831d1e46c5"
+      },
+      "Linux-arm64": {
+        "url": "https://github.com/oasdiff/oasdiff/releases/download/v1.33.0/oasdiff_1.33.0_linux_arm64.tar.gz",
+        "sha256": "4ae3c362d6074d919aada2dea82d0ee84366591600384455d0bdc658ddf8f7ae"
+      },
+      "Linux-x86_64": {
+        "url": "https://github.com/oasdiff/oasdiff/releases/download/v1.33.0/oasdiff_1.33.0_linux_amd64.tar.gz",
+        "sha256": "43a4e328e2d13ba1552d760aa68d2485c75c5621f309f6ff64ae895188345247"
+      }
+    }
+  },
+  "buf": {
+    "version": "1.73.0",
+    "platforms": {
+      "Darwin-arm64": {
+        "url": "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Darwin-arm64",
+        "sha256": "6e6df0fef4522e4e43dfe7c341873c3f2c29ceb45a9dfa5e0bad5580b8b2022f"
+      },
+      "Darwin-x86_64": {
+        "url": "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Darwin-x86_64",
+        "sha256": "ff78d0ebf34180ebfa81d370275851ec630fcb088bf33e213fd723d0fd7444a6"
+      },
+      "Linux-arm64": {
+        "url": "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Linux-aarch64",
+        "sha256": "902b75267db7f4391e99b7fa0756050e5354234cc0437ef50eee9c788950c7a3"
+      },
+      "Linux-x86_64": {
+        "url": "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Linux-x86_64",
+        "sha256": "8f2986298ad08f0cc1bf999b9797b7c383adf32d7edf0f73d6f1e1a701baeac1"
+      }
+    }
+  },
+  "javaparser": {
+    "version": "3.28.2",
+    "jars": [
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/github/javaparser/javaparser-core/3.28.2/javaparser-core-3.28.2.jar",
+        "sha256": "b5499a3b1c40b16c0671fabe478c9aafeab38160c6fde74a6c13f42d86716ecd",
+        "name": "javaparser-core-3.28.2.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/github/javaparser/javaparser-symbol-solver-core/3.28.2/javaparser-symbol-solver-core-3.28.2.jar",
+        "sha256": "4cb097c0834427939c01f4169dd0bab20068673913341c5b6db27be1a7445098",
+        "name": "javaparser-symbol-solver-core-3.28.2.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar",
+        "sha256": "dd0ce1b55a3ed2080cb70f9c655850cda86c206862310009dcb5e5c95265a5e0",
+        "name": "gson-2.13.2.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/google/guava/failureaccess/1.0.3/failureaccess-1.0.3.jar",
+        "sha256": "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb",
+        "name": "failureaccess-1.0.3.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/google/guava/guava/33.6.0-jre/guava-33.6.0-jre.jar",
+        "sha256": "dc573e1fca4fd5454f4a5fd3d7da2df03002876a4175bafc14a95980dd7713b3",
+        "name": "guava-33.6.0-jre.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.55.1/checker-qual-3.55.1.jar",
+        "sha256": "857658c8bdcbff794949a8d9922f88d63ee3751c203c7cd7d21ea97f9e745288",
+        "name": "checker-qual-3.55.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/javassist/javassist/3.31.0-GA/javassist-3.31.0-GA.jar",
+        "sha256": "44b6b900ca352f4a0048e9428efab16582a014e10f8f65b4e58f5136c704624e",
+        "name": "javassist-3.31.0-GA.jar"
+      }
+    ]
+  }
+}

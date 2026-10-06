@@ -1,16 +1,16 @@
-import asyncio
-import json
-import os
-import shutil
-import sys
+from pathlib import Path
 
-from orchestrator.logical_analysis.contract_analysis.base_contract import (
-    ContractAnalysisValidator,
-)
+from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.rest import rest_facts
+from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
 class JsonSchemaValidator(ContractAnalysisValidator):
-    """Detects JSON Schema validation issues on API endpoints."""
+    """Checks payload parameters for cascaded Bean Validation annotations."""
+
+    scope = ValidationScope.SERVICE
 
     @property
     def specificity_name(self) -> str:
@@ -18,72 +18,39 @@ class JsonSchemaValidator(ContractAnalysisValidator):
 
     @property
     def description(self) -> str:
-        return "Ensures that all incoming JSON payloads are structurally validated at the API boundary."
+        return "Checks incoming JSON payloads for structural validation at the API boundary."
 
-    async def validate(self, target_dir: str) -> dict:
+    async def validate(self, target_dir: TargetPath) -> ValidationResult:
+        facts = await rest_facts(Path(target_dir).resolve())
+        coverage = [c for c in facts.coverage if "JavaParser" in c.detail]
         violations = []
-
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        rules_path = os.path.abspath(
-            os.path.join(current_dir, "..", "..", "rules", "json-schema-rules.yml")
-        )
-
-        cmd = [
-            shutil.which("semgrep") or "semgrep",
-            "scan",
-            "--config",
-            rules_path,
-            "--json",
-            "--quiet",
-            "--exclude",
-            "src/test",
-            target_dir,
-        ]
-
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-
-        stdout, stderr = await process.communicate()
-
-        if process.returncode != 0:
-            print(f"[WARN] semgrep exited with code {process.returncode}", file=sys.stderr)
-
-        if stdout:
-            try:
-                semgrep_results = json.loads(stdout)
-
-                for issue in semgrep_results.get("results", []):
-                    filepath = issue["path"]
-                    line_num = issue["start"]["line"]
-                    rel_path = os.path.relpath(filepath, target_dir)
-
-                    line_content = ""
-                    try:
-                        with open(filepath, "r", encoding="utf-8") as f:
-                            for i, line in enumerate(f, start=1):
-                                if i == line_num:
-                                    line_content = line.strip()
-                                    break
-                    except Exception:
-                        pass
-
-                    violations.append(
-                        {
-                            "severity": "ERROR",
-                            "file": rel_path,
-                            "line_number": line_num,
-                            "line_content": line_content,
-                            "issue": "JSON Validation Smell: Endpoint accepts a JSON payload without structural validation (@Valid / @Validated / JSR-380 constraints). Risk of malformed data corruption.",
-                        }
+        for payload in facts.payloads:
+            if payload.json is False:
+                continue
+            if payload.json is None:
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.UNKNOWN_SCHEMA,
+                        payload.file,
+                        payload.line,
+                        f"Request media type for parameter '{payload.parameter}' is unresolved; JSON validation applicability is unknown.",
                     )
-            except json.JSONDecodeError:
-                pass
-
-        return {
-            "validator_name": self.name,
-            "violations_count": len(violations),
-            "violations": violations,
-        }
+                )
+            elif not payload.validated:
+                violations.append(
+                    Violation(
+                        severity=Severity.ERROR,
+                        file=payload.file,
+                        line_number=payload.line,
+                        line_content=f"{payload.type} {payload.parameter}",
+                        issue=f"Complex JSON body parameter '{payload.parameter}' has no declared @Valid/@Validated annotation.",
+                    )
+                )
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            coverage=tuple(coverage),
+            notes=(
+                "JSON validation checks explicit Spring/Quarkus bodies and bounded JAX-RS entity parameters; form/model parameters and binary/scalar inputs are excluded. Media expressions retain gaps. An annotation does not prove DTO constraints or custom validation are complete.",
+            ),
+        )

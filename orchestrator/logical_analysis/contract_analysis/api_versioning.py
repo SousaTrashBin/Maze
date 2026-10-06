@@ -1,18 +1,27 @@
-import asyncio
-import json
-import os
-import shutil
-import sys
+import re
+from pathlib import Path
 
-import yaml
+from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.config import read_config
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.rest import rest_facts
+from orchestrator.core.services import discover_services
+from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
-from orchestrator.logical_analysis.contract_analysis.base_contract import (
-    ContractAnalysisValidator,
+VERSION_PATH_PROPERTIES = (
+    "server.servlet.context-path",
+    "spring.mvc.servlet.path",
+    "spring.webflux.base-path",
+    "quarkus.http.root-path",
+    "quarkus.resteasy.path",
+    "quarkus.resteasy-reactive.path",
 )
+VERSION_SEGMENT = re.compile(r"/v[0-9]+(?:/|$)")
 
 
 class ApiVersioningValidator(ContractAnalysisValidator):
-    """Detects missing API versioning."""
+    scope = ValidationScope.SERVICE
 
     @property
     def specificity_name(self) -> str:
@@ -20,134 +29,69 @@ class ApiVersioningValidator(ContractAnalysisValidator):
 
     @property
     def description(self) -> str:
-        return "Scans REST controllers to ensure endpoints follow semantic versioning practices."
+        return "Checks REST endpoint paths and their service's default version prefix."
 
-    async def validate(self, target_dir: str) -> dict:
-        import re
+    @staticmethod
+    def _versioned_services(target: Path) -> set[Path]:
+        services = [target / service.root for service in discover_services(target)]
+        versioned = set()
+        for service in services:
+            resources = service / "src/main/resources"
+            config = read_config(resources) if resources.is_dir() else {}
+            if any(VERSION_SEGMENT.search(config.get(key, "")) for key in VERSION_PATH_PROPERTIES):
+                versioned.add(service)
+        return versioned
 
+    async def validate(self, target_dir: TargetPath) -> ValidationResult:
+        target = Path(target_dir).resolve()
+        versioned = self._versioned_services(target)
+        services = discover_services(target)
+        facts = await rest_facts(target)
+        coverage = [c for c in facts.coverage if "JavaParser" in c.detail]
         violations = []
-
-        global_config_files = [
-            "application.properties",
-            "application.yml",
-            "application.yaml",
-            "bootstrap.yml",
-            "bootstrap.yaml",
-        ]
-        global_versioned = False
-
-        properties_to_check = [
-            "server.servlet.context-path",
-            "spring.mvc.servlet.path",
-            "spring.webflux.base-path",
-            "quarkus.http.root-path",
-            "quarkus.resteasy.path",
-            "quarkus.resteasy-reactive.path",
-        ]
-
-        for root, dirs, files in os.walk(target_dir):
-            for file in files:
-                if file in global_config_files:
-                    try:
-                        with open(os.path.join(root, file), "r", encoding="utf-8") as f:
-                            content = f.read()
-                            if file.endswith(".properties"):
-                                for prop in properties_to_check:
-                                    if re.search(
-                                        rf"{re.escape(prop)}\s*[:=]\s*.*?/v[0-9]+",
-                                        content,
-                                    ):
-                                        global_versioned = True
-                                        break
-
-                            if file.endswith((".yml", ".yaml")):
-                                def flatten(d, prefix=""):
-                                    for k, v in (d.items() if isinstance(d, dict) else []):
-                                        full_key = f"{prefix}.{k}" if prefix else k
-                                        if isinstance(v, dict):
-                                            yield from flatten(v, full_key)
-                                        elif v is not None:
-                                            yield full_key, str(v)
-
-                                try:
-                                    data = yaml.safe_load(content)
-                                    for key, val in flatten(data):
-                                        if key in properties_to_check and re.search(r"/v[0-9]+", val):
-                                            global_versioned = True
-                                            break
-                                except yaml.YAMLError:
-                                    pass
-                    except Exception:
-                        pass
-                if global_versioned:
-                    break
-            if global_versioned:
-                break
-
-        if global_versioned:
-            return {
-                "validator_name": self.name,
-                "violations_count": 0,
-                "violations": [],
-            }
-
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        rules_path = os.path.abspath(
-            os.path.join(current_dir, "..", "..", "rules", "contract-rules.yml")
-        )
-
-        cmd = [
-            shutil.which("semgrep") or "semgrep",
-            "scan",
-            "--config",
-            rules_path,
-            "--json",
-            "--quiet",
-            target_dir,
-        ]
-
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-
-        stdout, stderr = await process.communicate()
-
-        if process.returncode != 0:
-            print(f"[WARN] semgrep exited with code {process.returncode}", file=sys.stderr)
-
-        if stdout:
-            try:
-                semgrep_results = json.loads(stdout)
-                for issue in semgrep_results.get("results", []):
-                    filepath = issue["path"]
-                    line_num = issue["start"]["line"]
-
-                    line_content = "Code snippet unavailable"
-                    try:
-                        with open(filepath, "r", encoding="utf-8") as f:
-                            for i, line in enumerate(f, start=1):
-                                if i == line_num:
-                                    line_content = line.strip()
-                                    break
-                    except Exception:
-                        pass
-
-                    violations.append(
-                        {
-                            "severity": issue["extra"]["severity"],
-                            "file": filepath,
-                            "line_number": line_num,
-                            "line_content": line_content,
-                            "issue": issue["extra"]["message"],
-                        }
+        for endpoint in facts.endpoints:
+            service_root = next(
+                (target / s.root for s in services if s.name == endpoint.service), target
+            )
+            if endpoint.versioned or service_root in versioned:
+                continue
+            if (
+                endpoint.uncertain
+                or not endpoint.paths
+                or any("${" in path or "#{" in path for path in endpoint.paths)
+            ):
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.UNKNOWN_SCHEMA,
+                        endpoint.file,
+                        endpoint.line,
+                        "Effective endpoint path or version routing condition is unresolved.",
                     )
-            except json.JSONDecodeError:
-                pass
-
-        return {
-            "validator_name": self.name,
-            "violations_count": len(violations),
-            "violations": violations,
-        }
+                )
+                continue
+            unversioned = [
+                path
+                for path in endpoint.paths
+                if not VERSION_SEGMENT.search(path)
+                and not any(segment in {"error", "actuator"} for segment in path.split("/"))
+            ]
+            if unversioned:
+                violations.append(
+                    Violation(
+                        severity=Severity.ERROR,
+                        file=endpoint.file,
+                        line_number=endpoint.line,
+                        line_content="",
+                        issue="No API Versioning: no supported URI, header or media-type version routing condition for "
+                        + ", ".join(unversioned)
+                        + ".",
+                    )
+                )
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            coverage=tuple(coverage),
+            notes=(
+                "Version checks support numeric URI segments, X-API-Version/API-Version/Version routing conditions, and versioned media types; custom strategies remain outside this bounded policy.",
+            ),
+        )

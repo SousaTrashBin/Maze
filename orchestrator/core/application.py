@@ -1,0 +1,60 @@
+"""Immutable, portable facts shared by independent static analysis pillars.
+
+Contracts are canonical JSON documents: consumers decode their own copy at the
+schema boundary, so one analyzer cannot mutate another analyzer's inputs.
+"""
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from orchestrator.core.buf_contracts import BufFacts
+from orchestrator.core.coverage import CoverageIssue
+from orchestrator.core.maven import MavenDependency, MavenPlugin
+from orchestrator.core.protobuf import ProtoBundle
+from orchestrator.core.rest import RestExtraction
+from orchestrator.core.services import Service
+from orchestrator.core.topology import ServiceCall
+
+
+@dataclass(frozen=True, slots=True)
+class ContractDocument:
+    service: str
+    document: str
+
+    @classmethod
+    def from_schema(cls, service: str, schema: dict[str, Any]) -> "ContractDocument":
+        return cls(service, json.dumps(schema, sort_keys=True, separators=(",", ":")))
+
+    def decode(self) -> dict[str, Any]:
+        value: dict[str, Any] = json.loads(self.document)
+        return value
+
+
+@dataclass(frozen=True, slots=True)
+class MavenModule:
+    path: str
+    group_id: str
+    artifact_id: str
+    packaging: str
+    dependencies: tuple[MavenDependency, ...]
+    plugins: tuple[MavenPlugin, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationModel:
+    services: tuple[Service, ...]
+    calls: tuple[ServiceCall, ...]
+    contracts: tuple[ContractDocument, ...]
+    modules: tuple[MavenModule, ...]
+    rest: RestExtraction
+    protobuf: ProtoBundle
+    buf: BufFacts = BufFacts()
+    baseline_contracts: tuple[ContractDocument, ...] = ()
+    coverage: tuple[CoverageIssue, ...] = ()
+    contract_coverage: tuple[CoverageIssue, ...] = ()
+    baseline_contract_coverage: tuple[CoverageIssue, ...] = ()
+
+    @property
+    def edges(self) -> tuple[tuple[str, str], ...]:
+        return tuple(sorted({(c.source, c.destination) for c in self.calls if c.destination}))

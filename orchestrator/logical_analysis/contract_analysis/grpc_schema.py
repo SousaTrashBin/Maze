@@ -1,13 +1,48 @@
-import os
-import re
+"""Lightweight protobuf hygiene checks, independent of service execution."""
 
-from orchestrator.logical_analysis.contract_analysis.base_contract import (
-    ContractAnalysisValidator,
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.services import discover_services, owner
+from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
+
+COMMENTS_OR_STRINGS = re.compile(
+    r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?\*/|//[^\n]*""", re.DOTALL
 )
+SYNTAX_DECLARATION = re.compile(
+    r"""(?:syntax\s*=\s*['"]proto[23]['"]|edition\s*=\s*['"][0-9]+['"])\s*;"""
+)
+PACKAGE_DECLARATION = re.compile(r"\bpackage\s+[a-zA-Z0-9_.]+\s*;")
+JAVA_PACKAGE = re.compile(r"""\boption\s+java_package\s*=\s*['"][a-zA-Z0-9_.]+['"]\s*;""")
+IGNORED_DIRECTORIES = frozenset({".git", ".github", "target", "build", "test", "tests"})
+
+
+@dataclass(frozen=True, slots=True)
+class ProtoDeclarations:
+    has_syntax: bool
+    has_package: bool
+    has_java_package: bool
+
+    @classmethod
+    def parse(cls, content: str) -> "ProtoDeclarations":
+        content = COMMENTS_OR_STRINGS.sub(
+            lambda match: (
+                match[0] if match[0].startswith(('"', "'")) else "\n" * match[0].count("\n")
+            ),
+            content,
+        )
+        return cls(
+            bool(SYNTAX_DECLARATION.search(content)),
+            bool(PACKAGE_DECLARATION.search(content)),
+            bool(JAVA_PACKAGE.search(content)),
+        )
 
 
 class GrpcSchemaValidator(ContractAnalysisValidator):
-    """Detects gRPC contract issues like legacy syntax or missing namespaces."""
+    scope = ValidationScope.SERVICE
 
     @property
     def specificity_name(self) -> str:
@@ -15,89 +50,52 @@ class GrpcSchemaValidator(ContractAnalysisValidator):
 
     @property
     def description(self) -> str:
-        return "Analyzes .proto schema definitions to ensure strict contract typing and namespace isolation."
+        return "Checks protobuf syntax/edition and namespace declarations."
 
-    async def validate(self, target_dir: str) -> dict:
+    @staticmethod
+    def _java_service(target: Path, relative: Path) -> bool:
+        services = discover_services(target)
+        name = owner(relative.as_posix(), services)
+        root = next((target / s.root for s in services if s.name == name), target)
+        return (root / "pom.xml").is_file() or (root / "src/main/java").is_dir()
+
+    async def validate(self, target_dir: TargetPath) -> ValidationResult:
+        target = Path(target_dir).resolve()
         violations = []
-
-        proto_files = []
-        for root_dir, dirs, files in os.walk(target_dir):
-            root_normalized = os.path.abspath(root_dir).replace("\\", "/").lower()
-            if any(
-                ignore in root_normalized
-                for ignore in ["/.git", "/.github", "/target", "/build", "/src/test"]
-            ):
+        for path in sorted(target.rglob("*.proto")):
+            relative = path.relative_to(target)
+            if any(part in IGNORED_DIRECTORIES for part in relative.parts):
                 continue
-            for file in files:
-                if file.endswith(".proto"):
-                    proto_files.append(os.path.join(root_dir, file))
-
-        for proto_path in proto_files:
-            rel_path = os.path.relpath(proto_path, target_dir)
-
-            has_syntax_proto3 = False
-            has_package = False
-            has_java_package = False
-
             try:
-                with open(proto_path, "r", encoding="utf-8") as f:
-                    content = f.read()
-
-                    content_no_comments = re.sub(
-                        r"/\*.*?\*/", "", content, flags=re.DOTALL
-                    )
-                    content_no_comments = re.sub(r"//.*", "", content_no_comments)
-
-                    if re.search(r'syntax\s*=\s*[\'"]proto3[\'"]', content_no_comments):
-                        has_syntax_proto3 = True
-
-                    if re.search(r"package\s+[a-zA-Z0-9_\.]+\s*;", content_no_comments):
-                        has_package = True
-
-                    if re.search(
-                        r'option\s+java_package\s*=\s*[\'"][a-zA-Z0-9_\.]+[\'"]\s*;',
-                        content_no_comments,
-                    ):
-                        has_java_package = True
-
-                if not has_syntax_proto3:
+                declarations = ProtoDeclarations.parse(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError) as exc:
+                raise ValueError(f"Cannot read proto file: {relative}") from exc
+            checks = (
+                (
+                    not declarations.has_syntax,
+                    "Missing syntax/edition declaration",
+                    "Proto syntax/edition is implicit or unrecognized. Proto2, proto3 and editions are valid; this is a hygiene check.",
+                ),
+                (
+                    not declarations.has_package,
+                    "Missing package declaration",
+                    "GRPC Namespace Smell: .proto file lacks a package declaration, risking namespace collisions.",
+                ),
+                (
+                    self._java_service(target, relative) and not declarations.has_java_package,
+                    "Missing java_package option",
+                    "Consider an explicit java_package namespace for Java generation.",
+                ),
+            )
+            for missing, snippet, message in checks:
+                if missing:
                     violations.append(
-                        {
-                            "severity": "ERROR",
-                            "file": rel_path,
-                            "line_number": 1,
-                            "line_content": "Missing or legacy syntax",
-                            "issue": "GRPC Contract Smell: .proto file is missing 'syntax = \"proto3\";'. Legacy proto2 contracts are prone to strictness issues.",
-                        }
+                        Violation(
+                            severity=Severity.WARNING,
+                            file=str(relative),
+                            line_number=1,
+                            line_content=snippet,
+                            issue=message,
+                        )
                     )
-
-                if not has_package:
-                    violations.append(
-                        {
-                            "severity": "WARNING",
-                            "file": rel_path,
-                            "line_number": 1,
-                            "line_content": "Missing package declaration",
-                            "issue": "GRPC Namespace Smell: .proto file lacks a 'package' declaration, risking contract collisions with other microservices.",
-                        }
-                    )
-
-                if not has_java_package:
-                    violations.append(
-                        {
-                            "severity": "WARNING",
-                            "file": rel_path,
-                            "line_number": 1,
-                            "line_content": "Missing java_package option",
-                            "issue": "GRPC Java Integration Smell: .proto file lacks 'option java_package', preventing robust Java code generation.",
-                        }
-                    )
-
-            except Exception:
-                continue
-
-        return {
-            "validator_name": self.name,
-            "violations_count": len(violations),
-            "violations": violations,
-        }
+        return self.result(violations)

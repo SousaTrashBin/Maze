@@ -1,24 +1,69 @@
-import asyncio
-import json
-import os
 import re
-import shutil
-import sys
 from collections import defaultdict
+from pathlib import Path
+from urllib.parse import urlsplit
 
-from sqlalchemy.engine.url import make_url
+from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.scanner import run_semgrep
+from orchestrator.core.services import discover_services, owner
+from orchestrator.core.source import read_source_line, rule_path
+from orchestrator.core.storage import sqlite_references
+from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 
-from orchestrator.logical_analysis.infra_analysis.base_infra import (
-    InfraAnalysisValidator,
+DEFAULT_DATABASE_PORTS = {
+    "postgres": 5432,
+    "mysql": 3306,
+    "mariadb": 3306,
+    "mongodb": 27017,
+    "mongodb+srv": None,
+}
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1"})
+IGNORED_DIRECTORIES = frozenset(
+    {
+        "config",
+        "docs",
+        "scripts",
+        "docker",
+        "k8s",
+        "deploy",
+        "kubernetes",
+        "test",
+        "tests",
+        "infra",
+        "helm",
+        "ci",
+        "pipeline",
+        "charts",
+        "manifests",
+    }
 )
 
 
 class SharedPersistencyValidator(InfraAnalysisValidator):
-    """Detects when multiple services connect to the same database."""
+    """Detects shared databases using identities that never contain credentials."""
 
     DB_URL_REGEX = re.compile(
-        r"(jdbc:[^\s\"\']+)|(mongodb(?:\+srv)?://[^\s\"\']+)|(postgres(?:ql)?://[^\s\"\']+)"
+        r"(jdbc:[^\s\"']+)|(mongodb(?:\+srv)?://[^\s\"']+)|(postgres(?:ql)?://[^\s\"']+)"
     )
+
+    @staticmethod
+    def normalize_database(raw_url: str) -> str | None:
+        value = raw_url.removeprefix("jdbc:")
+        if "$" in value or ":mem:" in value or "memory:" in value:
+            return None
+        try:
+            url = urlsplit(value)
+            scheme = url.scheme.lower().replace("postgresql", "postgres")
+            if scheme not in DEFAULT_DATABASE_PORTS or not url.hostname or not url.path.strip("/"):
+                return None
+            if url.hostname.lower() in LOCAL_HOSTS or "," in url.netloc:
+                return None
+            port = url.port or DEFAULT_DATABASE_PORTS[scheme]
+            return f"{scheme}://{url.hostname.lower()}:{port}/{url.path.strip('/')}"
+        except ValueError:
+            return None
 
     @property
     def specificity_name(self) -> str:
@@ -26,130 +71,52 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
 
     @property
     def description(self) -> str:
-        return "Extracts database URLs and ensures no two distinct microservices connect to the same schema."
+        return "Finds distinct service directories connected to the same database."
 
-    async def validate(self, target_dir: str) -> dict:
-        violations = []
-
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        rules_path = os.path.abspath(
-            os.path.join(current_dir, "..", "..", "rules", "persistency-rules.yml")
-        )
-
-        cmd = [
-            shutil.which("semgrep") or "semgrep",
-            "scan",
-            "--config",
-            rules_path,
-            "--json",
-            "--quiet",
-            target_dir,
-        ]
-
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-
-        stdout, stderr = await process.communicate()
-
-        if process.returncode != 0:
-            print(
-                f"[SharedPersistencyValidator] semgrep exited with code {process.returncode}: "
-                f"{stderr.decode(errors='replace').strip()}",
-                file=sys.stderr,
+    async def validate(self, target_dir: TargetPath) -> ValidationResult:
+        target = Path(target_dir).resolve()
+        scan = await run_semgrep(target, rule_path("persistency-rules.yml"))
+        services = discover_services(target)
+        connections: dict[str, set[str]] = defaultdict(set)
+        coverage_issues: list[CoverageIssue] = []
+        for finding in scan.findings:
+            match = self.DB_URL_REGEX.search(read_source_line(finding.path, finding.line))
+            if not match:
+                continue
+            database = self.normalize_database(match[0])
+            relative = finding.path.relative_to(target)
+            service = owner(relative.as_posix(), services)
+            if service is None or any(
+                part.lower() in IGNORED_DIRECTORIES for part in relative.parts[:-1]
+            ):
+                continue
+            if database is None:
+                coverage_issues.append(
+                    CoverageIssue(
+                        CoverageReason.DYNAMIC_DESTINATION,
+                        relative.as_posix(),
+                        finding.line,
+                        "Database identity is dynamic, local, multi-host or unsupported; sharing cannot be established.",
+                    )
+                )
+                continue
+            connections[database].add(service)
+        references, coverage = sqlite_references(target, services)
+        for reference in references:
+            connections[reference.identity].add(reference.service)
+        violations = [
+            Violation(
+                severity=Severity.ERROR,
+                file="Multiple Services",
+                line_number=0,
+                line_content=f"Shared by: {', '.join(sorted(services))}",
+                issue=f"Shared Persistency Smell: The database '{database}' is coupled to {len(services)} different microservices.",
             )
-
-        if stdout:
-            try:
-                semgrep_results = json.loads(stdout)
-
-                db_connections = defaultdict(set)
-
-                for issue in semgrep_results.get("results", []):
-                    filepath = issue["path"]
-                    line_num = issue["start"]["line"]
-
-                    line_content = ""
-                    try:
-                        with open(os.path.join(target_dir, filepath), "r", encoding="utf-8") as f:
-                            for i, line in enumerate(f, start=1):
-                                if i == line_num:
-                                    line_content = line.strip()
-                                    break
-                    except Exception:
-                        pass
-
-                    match = self.DB_URL_REGEX.search(line_content)
-                    if not match:
-                        continue
-
-                    raw_url = match.group(0)
-
-                    # Strip jdbc prefix to make it compatible with sqlalchemy parser
-                    clean_url_str = raw_url.replace("jdbc:", "")
-                    if clean_url_str.startswith("postgresql://"):
-                        clean_url_str = clean_url_str.replace("postgresql://", "postgresql+psycopg2://")
-
-                    try:
-                        # Use SQLAlchemy to safely parse the URL instead of regex / string splitting
-                        parsed_url = make_url(clean_url_str)
-                        host = parsed_url.host or "localhost"
-                        database = parsed_url.database or ""
-                        
-                        # Reconstruct a clean unique identifier for the database schema (ignoring query params/passwords)
-                        normalized_db_id = f"{host}/{database}"
-                    except Exception:
-                        # Fallback for unrecognized formats
-                        normalized_db_id = raw_url.split("?")[0]
-
-                    if "$" in normalized_db_id:
-                        continue
-
-                    local_indicators = [
-                        ":mem:",
-                        "memory:",
-                        "localhost",
-                        "127.0.0.1",
-                        "0.0.0.0",
-                    ]
-                    if any(ind in normalized_db_id.lower() for ind in local_indicators):
-                        continue
-
-                    rel_path = os.path.relpath(filepath, target_dir)
-                    service_dir = rel_path.split(os.sep)[0]
-
-                    if service_dir == rel_path or service_dir.startswith("."):
-                        continue
-
-                    IGNORE_DIRS = {
-                        "config", "docs", "scripts", "docker", "k8s", "deploy",
-                        "kubernetes", "test", "tests", "infra", "helm", "ci",
-                        "pipeline", "charts", "manifests",
-                    }
-                    if service_dir.lower() in IGNORE_DIRS:
-                        continue
-
-                    db_connections[normalized_db_id].add(service_dir)
-
-                for db_id, services in db_connections.items():
-                    if len(services) > 1:
-                        violations.append(
-                            {
-                                "severity": "ERROR",
-                                "file": "Multiple Services",
-                                "line_number": 0,
-                                "line_content": f"Shared by: {', '.join(services)}",
-                                "issue": f"Shared Persistency Smell: The database '{db_id}' is coupled to {len(services)} different microservices.",
-                            }
-                        )
-
-            except json.JSONDecodeError:
-                pass
-
-        return {
-            "validator_name": self.name,
-            "violations_count": len(violations),
-            "violations": violations,
-        }
+            for database, services in sorted(connections.items())
+            if len(services) > 1
+        ]
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            coverage=(*coverage_issues, *coverage),
+        )

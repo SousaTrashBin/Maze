@@ -1,0 +1,277 @@
+"""Portable extraction artifacts bound to source, baseline, and rule fingerprints."""
+
+import asyncio
+import hashlib
+from dataclasses import dataclass, replace
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+import networkx as nx
+
+from orchestrator.core.application import ApplicationModel, ContractDocument, MavenModule
+from orchestrator.core.buf_contracts import BufFacts, extract_buf
+from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.contracts import OpenApiSpecRepository
+from orchestrator.core.java_facts import extract_java
+from orchestrator.core.maven import MavenProject, projects
+from orchestrator.core.protobuf import extract_protobuf
+from orchestrator.core.rest import extract_rest, with_java_facts
+from orchestrator.core.scanner import run_semgrep
+from orchestrator.core.services import Service, discover_services, owner
+from orchestrator.core.source import rule_path
+from orchestrator.core.topology import UnresolvedCall, extract_topology
+
+FINGERPRINT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
+RULES = (
+    "infra-rules.yml",
+    "persistency-rules.yml",
+    "contract-rules.yml",
+    "json-schema-rules.yml",
+    "crudy-service-rules.yml",
+    "graph-rules.yml",
+)
+
+
+def fingerprint(directory: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(directory.rglob("*")):
+        relative = path.relative_to(directory)
+        if any(part in FINGERPRINT_IGNORED for part in relative.parts):
+            continue
+        if path.is_symlink():
+            raise ValueError(f"Symbolic links are not supported in prepared source: {relative}")
+        if path.is_file():
+            digest.update(relative.as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def rules_fingerprint() -> str:
+    """Bind facts to both scanner rules and the code that interprets their output."""
+    digest = hashlib.sha256()
+    inputs = [rule_path(name) for name in RULES]
+    core = Path(__file__).resolve().parents[1] / "core"
+    inputs.extend(
+        core / name
+        for name in (
+            "scanner.py",
+            "services.py",
+            "config.py",
+            "compose.py",
+            "storage.py",
+            "maven.py",
+            "contracts.py",
+            "topology.py",
+            "resolution.py",
+            "messaging.py",
+            "rest.py",
+            "protobuf.py",
+            "application.py",
+            "coverage.py",
+        )
+    )
+    inputs.extend(
+        (
+            Path(__file__).resolve().parents[2] / "toolchain.lock.json",
+            Path(__file__).resolve().parents[2] / "tools/java/MazeJavaFacts.java",
+            core / "java_facts.py",
+            core / "toolchain.py",
+            core / "buf_contracts.py",
+            core / "oasdiff.py",
+        )
+    )
+    inputs.extend(sorted((Path(__file__).resolve().parents[1] / "logical_analysis").rglob("*.py")))
+    for path in inputs:
+        digest.update(path.name.encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def contained(root: Path, relative: str) -> Path:
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("Artifact path escapes source directory")
+    return path
+
+
+@dataclass(slots=True)
+class PreparedAnalysis:
+    cache: ExtractionCache
+    model: ApplicationModel
+    affected: tuple[str, ...]
+    changes: tuple[str, ...] | None
+    source_fingerprint: str
+    baseline_fingerprint: str | None
+    rule_fingerprint: str
+    baseline: Path | None
+    sample: str = "local"
+    source_revision: str = "local"
+
+    @property
+    def services(self) -> tuple[Service, ...]:
+        return self.model.services
+
+    def validator_cache(self) -> ExtractionCache:
+        """Adapt immutable model facts to existing validators without sharing mutable views."""
+        cache = ExtractionCache(self.cache.target)
+        cache.scans.update(self.cache.scans)
+        cache.rest = self.model.rest
+        cache.protobuf = self.model.protobuf
+        cache.buf = self.model.buf
+        cache.spec_coverage[cache.target] = self.model.contract_coverage
+        graph: nx.DiGraph = nx.DiGraph()
+        graph.add_nodes_from(s.name for s in self.model.services)
+        graph.add_edges_from(self.model.edges)
+        graph.graph["coverage"] = self.model.coverage
+        graph.graph["calls"] = self.model.calls
+        graph.graph["unresolved_calls"] = tuple(
+            UnresolvedCall(c.file, c.line) for c in self.model.calls if c.destination is None
+        )
+        cache.graph = graph
+        cache.specs[cache.target] = {c.service: c.decode() for c in self.model.contracts}
+        if self.baseline is not None:
+            cache.spec_coverage[self.baseline] = self.model.baseline_contract_coverage
+            cache.specs[self.baseline] = {
+                c.service: c.decode() for c in self.model.baseline_contracts
+            }
+        cache.maven[cache.target] = tuple(
+            (
+                contained(cache.target, m.path),
+                MavenProject(
+                    group_id=m.group_id,
+                    artifact_id=m.artifact_id,
+                    packaging=m.packaging,
+                    properties=MappingProxyType({}),
+                    dependencies=m.dependencies,
+                    plugins=m.plugins,
+                ),
+            )
+            for m in self.model.modules
+        )
+        return cache
+
+    def verify(self) -> None:
+        if fingerprint(self.cache.target) != self.source_fingerprint:
+            raise ValueError("Prepared source changed; rerun preparation")
+        if rules_fingerprint() != self.rule_fingerprint:
+            raise ValueError("Prepared rules changed; rerun preparation")
+        if self.baseline is not None and fingerprint(self.baseline) != self.baseline_fingerprint:
+            raise ValueError("Prepared baseline changed; rerun preparation")
+
+    def to_dict(self) -> dict[str, Any]:
+        from orchestrator.pipeline.artifacts import to_dict
+
+        return to_dict(self)
+
+    def save(self, path: Path) -> None:
+        from orchestrator.pipeline.artifacts import save
+
+        save(self, path)
+
+    @classmethod
+    def load(cls, path: Path, target: Path, baseline: Path | None = None) -> "PreparedAnalysis":
+        from orchestrator.pipeline.artifacts import load
+
+        return load(path, target, baseline)
+
+
+def application_model(
+    cache: ExtractionCache, services: tuple[Service, ...], baseline: Path | None
+) -> ApplicationModel:
+    """Snapshot extraction facts; mutable scanner caches stay in the legacy adapter."""
+    if cache.graph is None or cache.protobuf is None or cache.rest is None:
+        raise ValueError("Preparation is missing shared extraction facts")
+    return ApplicationModel(
+        contract_coverage=cache.spec_coverage.get(cache.target, ()),
+        baseline_contract_coverage=cache.spec_coverage.get(baseline, ()) if baseline else (),
+        rest=cache.rest,
+        protobuf=cache.protobuf,
+        buf=cache.buf or BufFacts(),
+        coverage=tuple(cache.graph.graph.get("coverage", ())),
+        services=services,
+        calls=tuple(cache.graph.graph["calls"]),
+        contracts=tuple(
+            ContractDocument.from_schema(s, d)
+            for s, d in sorted(cache.specs.get(cache.target, {}).items())
+        ),
+        baseline_contracts=tuple(
+            ContractDocument.from_schema(s, d)
+            for s, d in sorted(cache.specs.get(baseline, {}).items())
+        )
+        if baseline
+        else (),
+        modules=tuple(
+            MavenModule(
+                p.relative_to(cache.target).as_posix(),
+                m.group_id,
+                m.artifact_id,
+                m.packaging,
+                m.dependencies,
+                m.plugins,
+            )
+            for p, m in cache.maven.get(cache.target, ())
+        ),
+    )
+
+
+async def prepare(
+    target: Path, baseline: Path | None = None, changes: tuple[str, ...] | None = None
+) -> PreparedAnalysis:
+    target = target.resolve()
+    if not target.is_dir():
+        raise ValueError("Source directory does not exist")
+    baseline = baseline.resolve() if baseline is not None else None
+    if baseline is not None and not baseline.is_dir():
+        raise ValueError("Baseline directory does not exist")
+    before = fingerprint(target)
+    baseline_hash = fingerprint(baseline) if baseline else None
+    cache = ExtractionCache(target)
+    with extraction_scope(cache):
+        await asyncio.gather(*(run_semgrep(target, rule_path(rule)) for rule in RULES))
+        tuple(projects(target))
+        services = discover_services(target)
+        java = await extract_java(target, services)
+        rest = extract_rest(target, services)
+        cache.rest = with_java_facts(rest, java)
+        cache.graph = await extract_topology(target, services, cache.rest, java)
+        cache.protobuf = extract_protobuf(target, services)
+        cache.buf = await extract_buf(target, services)
+        if baseline is not None:
+            baseline_buf = await extract_buf(baseline)
+            cache.buf = replace(
+                cache.buf,
+                baseline_images=baseline_buf.images,
+                coverage=(*cache.buf.coverage, *baseline_buf.coverage),
+            )
+        repository = OpenApiSpecRepository()
+        repository.load(target)
+        if baseline is not None:
+            repository.load(baseline)
+    affected = {s.name for s in services}
+    if changes is not None:
+        affected = set()
+        for path in changes:
+            # Unknown/root changes (including removed services) conservatively affect all.
+            service = owner(path, services)
+            if service is None:
+                affected = {s.name for s in services}
+                break
+            affected.add(service)
+        if cache.graph.graph.get("unresolved_calls"):
+            # An unresolved destination may be an affected local service.
+            affected = {s.name for s in services}
+        for service in tuple(affected):
+            affected.update(nx.ancestors(cache.graph, service))
+    prepared = PreparedAnalysis(
+        cache,
+        application_model(cache, services, baseline),
+        tuple(sorted(affected)),
+        changes,
+        before,
+        baseline_hash,
+        rules_fingerprint(),
+        baseline,
+    )
+    prepared.verify()
+    return prepared

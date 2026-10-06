@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "label_provenance": "Hand-authored synthetic fixtures with explicit endpoint and proto replica mutations; not dynamic ground truth.",
+  "cases": [
+    {
+      "id": "rest-clean",
+      "target": "rest-clean",
+      "detector": "rest",
+      "expected_issues": []
+    },
+    {
+      "id": "rest-broken",
+      "target": "rest-broken",
+      "detector": "rest",
+      "expected_issues": [
+        "producer does not declare REST path /missing."
+      ]
+    },
+    {
+      "id": "grpc-clean",
+      "target": "grpc-clean",
+      "detector": "grpc",
+      "expected_issues": []
+    },
+    {
+      "id": "grpc-broken",
+      "target": "grpc-broken",
+      "detector": "grpc",
+      "expected_issues": [
+        "Message Reply field 1 type/cardinality differs: shop.Shop replicas in consumer (consumer/shop.proto) and producer. Client/server roles are not inferred."
+      ]
+    }
+  ]
+}

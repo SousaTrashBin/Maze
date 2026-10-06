@@ -1,8 +1,6 @@
-import networkx as nx
-
-from orchestrator.logical_analysis.graph_analysis.base_graph import (
-    GraphAnalysisValidator,
-)
+from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
 class MessageChainsValidator(GraphAnalysisValidator):
@@ -11,7 +9,13 @@ class MessageChainsValidator(GraphAnalysisValidator):
     Uses NetworkX to find simple paths that exceed a safe threshold length.
     """
 
-    MAX_CHAIN_LENGTH = 4
+    MAX_FINDINGS = 1000
+    MAX_EXPANSIONS = 100_000
+
+    def __init__(self, chain_length: int = 4) -> None:
+        if chain_length < 2:
+            raise ValueError("chain_length must be >= 2")
+        self.chain_length = chain_length
 
     @property
     def specificity_name(self) -> str:
@@ -19,60 +23,51 @@ class MessageChainsValidator(GraphAnalysisValidator):
 
     @property
     def description(self) -> str:
-        return "Detects long synchronous communication chains between microservices that increase latency and fragility."
+        return "Detects dependency paths reaching a configurable service count."
 
-    async def validate(self, target_dir: str) -> dict:
+    async def validate(self, target_dir: TargetPath) -> ValidationResult:
         violations = []
-        G = await self.get_graph(target_dir)
-
-        nodes = list(G.nodes)
-        unique_chains = []
-
-        for source in nodes:
-            for target in nodes:
-                if source != target:
-                    try:
-                        paths = list(nx.all_simple_paths(G, source, target, cutoff=self.MAX_CHAIN_LENGTH + 2))
-                        for path in paths:
-                            if len(path) >= self.MAX_CHAIN_LENGTH:
-                                unique_chains.append(path)
-                    except nx.NetworkXNoPath:
-                        pass
-                    except Exception:
-                        pass
-
-        def is_sublist(sub, full):
-            n, m = len(sub), len(full)
-            for i in range(m - n + 1):
-                if full[i : i + n] == sub:
-                    return True
-            return False
-
-        maximal_chains = []
-        for c1 in unique_chains:
-            is_subchain = False
-            for c2 in unique_chains:
-                if c1 != c2 and is_sublist(c1, c2):
-                    is_subchain = True
+        graph = await self.get_graph(target_dir)
+        unique_chains = set()
+        expansions = 0
+        truncated = False
+        for source in sorted(graph.nodes):
+            stack: list[tuple[str, ...]] = [(source,)]
+            while stack:
+                expansions += 1
+                if expansions > self.MAX_EXPANSIONS:
+                    truncated = True
                     break
-            if not is_subchain:
-                maximal_chains.append(" ➔ ".join(c1))
-
-        maximal_chains = list(set(maximal_chains))
-
+                path = stack.pop()
+                if len(path) == self.chain_length:
+                    unique_chains.add(path)
+                    if len(unique_chains) >= self.MAX_FINDINGS:
+                        break
+                    continue
+                for successor in sorted(graph.successors(path[-1])):
+                    if successor not in path:
+                        stack.append((*path, successor))
+            if len(unique_chains) >= self.MAX_FINDINGS or truncated:
+                break
+        maximal_chains = [" ➔ ".join(path) for path in sorted(unique_chains)]
+        if len(unique_chains) >= self.MAX_FINDINGS or truncated:
+            violations.append(
+                Violation(
+                    severity=Severity.WARNING,
+                    file="Topology Graph",
+                    line_number=0,
+                    line_content=f"{len(unique_chains)} chain witnesses",
+                    issue="Chain search budget reached; additional chains may exist.",
+                )
+            )
         for chain_str in maximal_chains:
             violations.append(
-                {
-                    "severity": "WARNING",
-                    "file": "Topology Graph",
-                    "line_number": 0,
-                    "line_content": chain_str,
-                    "issue": "Message Chain Smell: Synchronous call chain exceeds safe depth. Increases latency and cascading failure risk.",
-                }
+                Violation(
+                    severity=Severity.WARNING,
+                    file="Topology Graph",
+                    line_number=0,
+                    line_content=chain_str,
+                    issue="Message Chain Smell: Static dependency path reaches the configured depth (runtime synchrony is unknown). Runtime latency and failure propagation are not established.",
+                )
             )
-
-        return {
-            "validator_name": self.name,
-            "violations_count": len(violations),
-            "violations": violations,
-        }
+        return self.graph_result(graph, violations)

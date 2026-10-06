@@ -1,0 +1,446 @@
+"""Versioned portable artifact codec; source paths are rebound and verified on load."""
+
+import json
+from dataclasses import asdict
+from pathlib import Path
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
+
+import networkx as nx
+
+from orchestrator.core.buf_contracts import BufFacts, ProtoImage, proto_source_path
+from orchestrator.core.cache import ExtractionCache
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.java_facts import (
+    JavaController,
+    JavaDto,
+    JavaEndpoint,
+    JavaField,
+    JavaLoopCall,
+    JavaPayload,
+    JavaResponseKind,
+)
+from orchestrator.core.maven import MavenDependency, MavenPlugin, MavenProject
+from orchestrator.core.models import Severity
+from orchestrator.core.protobuf import bundle_from_dict, bundle_to_dict
+from orchestrator.core.rest import HttpClientBinding, RestExtraction, RestOperation
+from orchestrator.core.scanner import SemgrepFinding, SemgrepScan
+from orchestrator.core.services import Service, owner
+from orchestrator.core.toolchain import tool_versions
+from orchestrator.core.topology import (
+    CommunicationKind,
+    ExecutionCondition,
+    ServiceCall,
+    UnresolvedCall,
+)
+
+if TYPE_CHECKING:
+    from orchestrator.pipeline.preparation import PreparedAnalysis
+
+SCHEMA_VERSION = 9
+
+
+def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
+    target = self.cache.target
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "toolchain": dict(tool_versions()),
+        "sample": self.sample,
+        "source_revision": self.source_revision,
+        "source_fingerprint": self.source_fingerprint,
+        "baseline_fingerprint": self.baseline_fingerprint,
+        "rule_fingerprint": self.rule_fingerprint,
+        "services": [{"name": s.name, "root": s.root} for s in self.services],
+        "affected": list(self.affected),
+        "changes": self.changes,
+        "rest_operations": [asdict(op) for op in self.model.rest.operations],
+        "http_clients": [asdict(client) for client in self.model.rest.clients],
+        "java_controllers": [asdict(controller) for controller in self.model.rest.controllers],
+        "java_endpoints": [asdict(endpoint) for endpoint in self.model.rest.endpoints],
+        "java_loops": [asdict(loop) for loop in self.model.rest.loops],
+        "java_payloads": [asdict(payload) for payload in self.model.rest.payloads],
+        "java_dtos": [asdict(dto) for dto in self.model.rest.dtos],
+        "rest_coverage": [c.to_dict() for c in self.model.rest.coverage],
+        "protobuf": bundle_to_dict(self.model.protobuf),
+        "buf": asdict(self.model.buf),
+        "baseline_contract_coverage": [c.to_dict() for c in self.model.baseline_contract_coverage],
+        "contract_coverage": [c.to_dict() for c in self.model.contract_coverage],
+        "coverage": [c.to_dict() for c in self.model.coverage],
+        "calls": [
+            {
+                "source": c.source,
+                "destination": c.destination,
+                "file": c.file.as_posix(),
+                "line": c.line,
+                "check_id": c.check_id,
+                "communication": c.communication.value,
+                "condition": c.condition.value,
+            }
+            for c in self.model.calls
+        ],
+        "graph": {
+            "nodes": sorted(s.name for s in self.model.services),
+            "edges": self.model.edges,
+            "unresolved": [
+                {"file": str(call.file), "line": call.line}
+                for call in self.model.calls
+                if call.destination is None
+            ],
+        },
+        # No source lines, configuration values, or Maven properties are persisted.
+        "scans": {
+            rule: [
+                {
+                    "path": finding.path.relative_to(target).as_posix(),
+                    "line": finding.line,
+                    "message": finding.message,
+                    "severity": finding.severity.value,
+                    "check_id": finding.check_id,
+                }
+                for finding in scan.findings
+            ]
+            for rule, scan in self.cache.scans.items()
+            if rule != "graph-rules.yml"
+        },
+        "maven": [
+            {
+                "path": project.path,
+                "group": project.group_id,
+                "artifact": project.artifact_id,
+                "packaging": project.packaging,
+                "dependencies": [
+                    {"group": d.group_id, "artifact": d.artifact_id, "scope": d.scope}
+                    for d in project.dependencies
+                ],
+                "plugins": [p.artifact_id for p in project.plugins],
+            }
+            for project in self.model.modules
+        ],
+        "specs": {c.service: c.decode() for c in self.model.contracts},
+        "baseline_specs": {c.service: c.decode() for c in self.model.baseline_contracts},
+    }
+
+
+def save(self: "PreparedAnalysis", path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(self.to_dict(), indent=2) + "\n")
+
+
+def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAnalysis":
+    from orchestrator.pipeline.preparation import (
+        RULES,
+        PreparedAnalysis,
+        application_model,
+        contained,
+    )
+
+    data = json.loads(path.read_text())
+    if data["schema_version"] != SCHEMA_VERSION:
+        raise ValueError("Unsupported preparation schema; rerun preparation")
+    if data["toolchain"] != dict(tool_versions()):
+        raise ValueError("Prepared toolchain changed; rerun preparation")
+    target = target.resolve()
+    baseline = baseline.resolve() if baseline is not None else None
+    if (data["baseline_fingerprint"] is not None) != (baseline is not None):
+        raise ValueError("Supply the same baseline used during preparation")
+    cache = ExtractionCache(target)
+    for rule, findings in data["scans"].items():
+        if rule not in RULES:
+            raise ValueError("Unknown prepared rule")
+        cache.scans[rule] = SemgrepScan(
+            tuple(
+                SemgrepFinding(
+                    path=contained(target, f["path"]),
+                    line=f["line"],
+                    message=f["message"],
+                    severity=Severity(f["severity"]),
+                    check_id=f["check_id"],
+                )
+                for f in findings
+            )
+        )
+    if set(cache.scans) != set(RULES) - {"graph-rules.yml"}:
+        raise ValueError("Prepared scan set is incomplete")
+    cache.maven[target] = tuple(
+        (
+            contained(target, p["path"]),
+            MavenProject(
+                group_id=p["group"],
+                artifact_id=p["artifact"],
+                packaging=p["packaging"],
+                properties=MappingProxyType({}),
+                dependencies=tuple(
+                    MavenDependency(d["group"], d["artifact"], d["scope"])
+                    for d in p["dependencies"]
+                ),
+                plugins=tuple(MavenPlugin(name) for name in p["plugins"]),
+            ),
+        )
+        for p in data["maven"]
+    )
+    operations = tuple(
+        RestOperation(
+            **{
+                **op,
+                "query_parameters": tuple(op["query_parameters"]),
+                "header_parameters": tuple(op["header_parameters"]),
+                "response_kind": JavaResponseKind(op["response_kind"]),
+            }
+        )
+        for op in data["rest_operations"]
+    )
+    cache.rest = RestExtraction(
+        operations,
+        tuple(
+            CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+            for c in data["rest_coverage"]
+        ),
+    )
+    dtos = tuple(
+        JavaDto(
+            **{
+                **dto,
+                "fields": tuple(JavaField(**f) for f in dto["fields"]),
+                "limits": tuple(dto["limits"]),
+            }
+        )
+        for dto in data["java_dtos"]
+    )
+    clients = tuple(HttpClientBinding(**row) for row in data["http_clients"])
+    controllers = tuple(
+        JavaController(**{**row, "fields": tuple(row["fields"])})
+        for row in data["java_controllers"]
+    )
+    endpoints = tuple(
+        JavaEndpoint(**{**row, "paths": tuple(row["paths"])}) for row in data["java_endpoints"]
+    )
+    loops = tuple(JavaLoopCall(**row) for row in data["java_loops"])
+    payloads = tuple(JavaPayload(**row) for row in data["java_payloads"])
+    cache.rest = RestExtraction(
+        cache.rest.operations,
+        cache.rest.coverage,
+        dtos,
+        clients,
+        controllers,
+        endpoints,
+        loops,
+        payloads,
+    )
+    for dto in dtos:
+        contained(target, dto.file)
+        if (
+            Path(dto.file).is_absolute()
+            or owner(dto.file, tuple(Service(s["name"], s["root"]) for s in data["services"]))
+            != dto.service
+            or dto.line < 1
+        ):
+            raise ValueError("Prepared DTO provenance is inconsistent")
+
+    def images(rows: list[dict[str, Any]]) -> tuple[ProtoImage, ...]:
+        result = []
+        for row in rows:
+            image = ProtoImage(
+                row["service"],
+                row["document"],
+                tuple(row["rpc_services"]),
+                tuple(row["files"]),
+                tuple(row["source_names"]),
+            )
+            descriptor = json.loads(image.document)
+            if (
+                not isinstance(descriptor, dict)
+                or not isinstance(descriptor.get("file"), list)
+                or not image.files
+                or len(image.source_names) != len(image.files)
+                or len(set(image.source_names)) != len(image.source_names)
+            ):
+                raise ValueError("Invalid prepared Buf descriptors")
+            actual_services = tuple(
+                sorted(
+                    ".".join(filter(None, (file.get("package", ""), rpc["name"])))
+                    for file in descriptor["file"]
+                    for rpc in file.get("service", [])
+                )
+            )
+            if image.rpc_services != actual_services:
+                raise ValueError("Prepared Buf RPC identities disagree with descriptors")
+            if not set(image.source_names).issubset(file["name"] for file in descriptor["file"]):
+                raise ValueError("Prepared Buf source names disagree with descriptors")
+            for descriptor_file in descriptor["file"]:
+                name = descriptor_file.get("name")
+                if (
+                    not isinstance(name, str)
+                    or Path(name).is_absolute()
+                    or ".." in Path(name).parts
+                ):
+                    raise ValueError("Invalid prepared Buf descriptor name")
+            for file in (*image.files, *image.source_names):
+                if Path(file).is_absolute() or ".." in Path(file).parts:
+                    raise ValueError("Invalid prepared protobuf image provenance")
+            result.append(image)
+        return tuple(result)
+
+    cache.buf = BufFacts(
+        images(data["buf"]["images"]),
+        images(data["buf"]["baseline_images"]),
+        tuple(
+            CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+            for c in data["buf"]["coverage"]
+        ),
+    )
+    cache.protobuf = bundle_from_dict(data["protobuf"])
+    for operation in cache.rest.operations:
+        contained(target, operation.file)
+    for contract in cache.protobuf.contracts:
+        contained(target, contract.file)
+    cache.spec_coverage[target] = tuple(
+        CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+        for c in data["contract_coverage"]
+    )
+    baseline_coverage = tuple(
+        CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+        for c in data["baseline_contract_coverage"]
+    )
+    if baseline_coverage and baseline is None:
+        raise ValueError("Prepared baseline contract coverage lacks a baseline")
+    cache.specs[target] = data["specs"]
+    if baseline is not None:
+        cache.spec_coverage[baseline] = baseline_coverage
+        cache.specs[baseline] = data["baseline_specs"]
+    graph: nx.DiGraph = nx.DiGraph()
+    graph.add_nodes_from(data["graph"]["nodes"])
+    graph.add_edges_from(data["graph"]["edges"])
+    graph.graph["unresolved_calls"] = tuple(
+        UnresolvedCall(Path(call["file"]), call["line"]) for call in data["graph"]["unresolved"]
+    )
+    calls = tuple(
+        ServiceCall(
+            c["source"],
+            c["destination"],
+            Path(c["file"]),
+            c["line"],
+            c["check_id"],
+            CommunicationKind(c["communication"]),
+            ExecutionCondition(c["condition"]),
+        )
+        for c in data["calls"]
+    )
+    for call in calls:
+        contained(target, call.file.as_posix())
+    graph.graph["coverage"] = tuple(
+        CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+        for c in data["coverage"]
+    )
+    graph.graph["calls"] = calls
+    cache.graph = graph
+    services = tuple(Service(s["name"], s["root"]) for s in data["services"])
+    for service in services:
+        contained(target, service.root)
+    names = {service.name for service in services}
+    if len(names) != len(services) or set(graph.nodes) != names:
+        raise ValueError("Prepared service inventory is inconsistent")
+    if not set(data["affected"]).issubset(names):
+        raise ValueError("Prepared affected services are unknown")
+    for call in calls:
+        if call.file.is_absolute() or call.line < 1 or not call.check_id:
+            raise ValueError("Invalid prepared call location")
+        if owner(call.file.as_posix(), services) != call.source:
+            raise ValueError("Prepared call ownership is inconsistent")
+        if call.source not in names or (
+            call.destination is not None and call.destination not in names
+        ):
+            raise ValueError("Prepared call references an unknown service")
+    structural: tuple[
+        HttpClientBinding | JavaController | JavaEndpoint | JavaLoopCall | JavaPayload, ...
+    ] = (
+        *clients,
+        *controllers,
+        *endpoints,
+        *loops,
+        *payloads,
+    )
+    for fact in structural:
+        if isinstance(fact, JavaPayload) and (
+            not isinstance(fact.parameter, str)
+            or not isinstance(fact.type, str)
+            or type(fact.validated) is not bool
+            or fact.json is not None
+            and type(fact.json) is not bool
+        ):
+            raise ValueError("Invalid prepared payload fact")
+        contained(target, fact.file)
+        fact_service = fact.source if isinstance(fact, HttpClientBinding) else fact.service
+        if (
+            Path(fact.file).is_absolute()
+            or type(fact.line) is not int
+            or fact.line < 1
+            or owner(fact.file, services) != fact_service
+        ):
+            raise ValueError("Prepared Java/HTTP provenance is inconsistent")
+        if (
+            isinstance(fact, HttpClientBinding)
+            and fact.destination is not None
+            and fact.destination not in names
+        ):
+            raise ValueError("Prepared HTTP client destination is unknown")
+        if isinstance(fact, HttpClientBinding) and fact.check_id not in {
+            "annotated-http-client",
+            "rest-exchange",
+        }:
+            raise ValueError("Invalid prepared HTTP provenance kind")
+        if isinstance(fact, JavaEndpoint) and (
+            type(fact.versioned) is not bool
+            or type(fact.uncertain) is not bool
+            or any(not isinstance(route, str) for route in fact.paths)
+        ):
+            raise ValueError("Invalid prepared Java endpoint")
+    for operation in cache.rest.operations:
+        if (
+            Path(operation.file).is_absolute()
+            or owner(operation.file, services) != operation.source
+        ):
+            raise ValueError("Prepared REST ownership is inconsistent")
+        if operation.destination is not None and operation.destination not in names:
+            raise ValueError("Prepared REST destination is unknown")
+    for image in cache.buf.images:
+        if image.service not in names:
+            raise ValueError("Prepared Buf service is unknown")
+        service_root = next(service.root for service in services if service.name == image.service)
+        for file, source_name in zip(image.files, image.source_names, strict=True):
+            contained(target, file)
+            if proto_source_path(Path(file).relative_to(service_root)).as_posix() != source_name:
+                raise ValueError("Prepared Buf source mapping is inconsistent")
+            if owner(file, services) != image.service:
+                raise ValueError("Prepared Buf ownership is inconsistent")
+    if cache.buf.baseline_images and baseline is None:
+        raise ValueError("Prepared baseline protobuf descriptors lack a baseline")
+    if baseline is not None:
+        from orchestrator.core.services import discover_services
+
+        baseline_services = discover_services(baseline)
+        for image in cache.buf.baseline_images:
+            for file in image.files:
+                contained(baseline, file)
+                if owner(file, baseline_services) != image.service:
+                    raise ValueError("Prepared baseline Buf ownership is inconsistent")
+    for contract in cache.protobuf.contracts:
+        if Path(contract.file).is_absolute() or owner(contract.file, services) != contract.owner:
+            raise ValueError("Prepared protobuf ownership is inconsistent")
+    edges = {(c.source, c.destination) for c in calls if c.destination is not None}
+    unresolved = tuple(UnresolvedCall(c.file, c.line) for c in calls if c.destination is None)
+    if set(graph.edges) != edges or graph.graph["unresolved_calls"] != unresolved:
+        raise ValueError("Prepared graph disagrees with call provenance")
+    prepared = PreparedAnalysis(
+        cache,
+        application_model(cache, services, baseline),
+        tuple(data["affected"]),
+        tuple(data["changes"]) if data["changes"] is not None else None,
+        data["source_fingerprint"],
+        data["baseline_fingerprint"],
+        data["rule_fingerprint"],
+        baseline,
+        data["sample"],
+        data["source_revision"],
+    )
+    prepared.verify()
+    return prepared

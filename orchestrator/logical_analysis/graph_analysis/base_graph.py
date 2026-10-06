@@ -1,25 +1,42 @@
+"""Graph-validator adapter over shared static topology extraction."""
+
 import asyncio
-import json
-import os
-import re
-import shutil
-import sys
+import weakref
 from abc import abstractmethod
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import ClassVar
+
 import networkx as nx
 
-from orchestrator.core.base_validator import BaseValidator
+from orchestrator.core.base_validator import BaseValidator, TargetPath
+from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.models import ValidationResult, Violation
+from orchestrator.core.topology import (
+    CommunicationKind,
+    extract_topology,
+)
+from orchestrator.core.topology import (
+    ServiceResolver as ServiceResolver,
+)
+from orchestrator.core.topology import (
+    UnresolvedCall as UnresolvedCall,
+)
+
+
+@dataclass(slots=True)
+class GraphCache:
+    graphs: dict[Path, nx.DiGraph] = field(default_factory=dict)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class GraphAnalysisValidator(BaseValidator):
-    """
-    Abstract base class for all Graph-related validations (Cyclic Dependencies,
-    Message Chains, Hub-like Dependencies).
-    Provides a shared caching mechanism to extract and build a `networkx.DiGraph`
-    of the microservice dependencies, so that `semgrep` only runs once per target.
-    """
-
-    _graph_cache = {}
-    _graph_lock: asyncio.Lock = asyncio.Lock()
+    # A CLI invocation has its own loop; subsequent invocations get a fresh cache.
+    _runs: ClassVar[weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, GraphCache]] = (
+        weakref.WeakKeyDictionary()
+    )
 
     @property
     def name(self) -> str:
@@ -28,125 +45,55 @@ class GraphAnalysisValidator(BaseValidator):
     @property
     @abstractmethod
     def specificity_name(self) -> str:
-        """
-        The specific name of the graph validator (e.g., 'Cyclic Dependency').
-        """
+        """Specific topology check."""
 
     @classmethod
-    async def get_graph(cls, target_dir: str) -> nx.DiGraph:
-        """
-        Runs semgrep to extract dependencies and builds a NetworkX DiGraph.
-        Results are cached so subsequent validators re-use the same graph.
-        """
-        if target_dir in cls._graph_cache:
-            return cls._graph_cache[target_dir]
+    async def get_graph(cls, target_dir: TargetPath) -> nx.DiGraph:
+        target = Path(target_dir).resolve()
+        cache = CURRENT_EXTRACTION.get()
+        if cache is not None and cache.target == target:
+            async with cache.graph_lock:
+                if cache.graph is None:
+                    cache.graph = await cls._build_graph(target)
+                return cache.graph
+        loop = asyncio.get_running_loop()
+        if loop not in cls._runs:
+            cls._runs[loop] = GraphCache()
+        state = cls._runs[loop]
+        async with state.lock:
+            if target not in state.graphs:
+                state.graphs[target] = await cls._build_graph(target)
+            return state.graphs[target]
 
-        async with cls._graph_lock:
-            # Second check inside the lock to avoid duplicate work
-            if target_dir in cls._graph_cache:
-                return cls._graph_cache[target_dir]
+    @staticmethod
+    async def _build_graph(target: Path) -> nx.DiGraph:
+        return await extract_topology(target)
 
-            G = nx.DiGraph()
-
-            try:
-                available_services = [
-                    d
-                    for d in os.listdir(target_dir)
-                    if os.path.isdir(os.path.join(target_dir, d)) and not d.startswith(".")
-                ]
-            except Exception:
-                available_services = []
-
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            rules_path = os.path.abspath(
-                os.path.join(current_dir, "..", "..", "rules", "graph-rules.yml")
+    def graph_result(self, graph: nx.DiGraph, violations: Iterable[Violation]) -> ValidationResult:
+        violations = tuple(violations)
+        coverage = list(graph.graph.get("coverage", ()))
+        for violation in violations:
+            if violation.issue.startswith(("Cycle findings capped", "Chain search budget reached")):
+                coverage.append(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 1, violation.issue))
+        unresolved = graph.graph.get("unresolved_calls", ())
+        notes: tuple[str, ...] = (
+            "Topology edges express possible dependencies; execution conditions and request-level chains are unknown.",
+        )
+        if any(
+            call.communication is CommunicationKind.ASYNCHRONOUS_MESSAGE
+            for call in graph.graph.get("calls", ())
+        ):
+            notes += (
+                "Kafka edges match declared broker/topic bindings; delivery, consumer-group routing and messaging payload compatibility are not inferred.",
             )
-
-            cmd = [
-                shutil.which('semgrep') or 'semgrep',
-                "scan",
-                "--config",
-                rules_path,
-                "--json",
-                "--quiet",
-                target_dir,
-            ]
-
-            process = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+        if unresolved:
+            notes = (
+                *notes,
+                f"{len(unresolved)} extracted call(s) could not be mapped to a local service; graph findings cover resolved calls only.",
             )
-
-            stdout, stderr = await process.communicate()
-
-            if process.returncode != 0:
-                print(
-                    f'[WARN] semgrep exited with code {process.returncode}: {stderr.decode()[:200]}',
-                    file=sys.stderr,
-                )
-
-            if stdout:
-                try:
-                    semgrep_results = json.loads(stdout)
-
-                    def resolve_target(target_str, dirs):
-                        if not target_str or "localhost" in target_str or "127.0.0.1" in target_str:
-                            return None
-
-                        if target_str.startswith("http://"):
-                            target_str = target_str[len("http://"):]
-                        elif target_str.startswith("https://"):
-                            target_str = target_str[len("https://"):]
-
-                        target_str = target_str.split(":")[0].split("/")[0]
-
-                        if re.search(r"[\$\{\}\<\>]", target_str):
-                            return None
-
-                        if target_str in dirs:
-                            return target_str
-
-                        base_target = re.sub(r"-(api|service|client)$", "", target_str).lower()
-
-                        for d in dirs:
-                            base_dir = re.sub(r"-(api|service|client)$", "", d).lower()
-                            if base_target == base_dir:
-                                return d
-
-                        for d in dirs:
-                            if target_str in d or d in target_str:
-                                return d
-
-                        return None
-
-                    for issue in semgrep_results.get("results", []):
-                        filepath = issue["path"]
-                        message = issue.get("extra", {}).get("message", "")
-
-                        target_service = None
-                        if message.startswith("TARGET="):
-                            target_service = message.split("TARGET=")[1].strip()
-                            target_service = target_service.strip("\"'")
-
-                        if not target_service:
-                            continue
-
-                        rel_path = os.path.relpath(filepath, target_dir)
-                        source_service = rel_path.split(os.sep)[0]
-
-                        if source_service == rel_path or source_service.startswith("."):
-                            continue
-
-                        resolved_target = resolve_target(target_service, available_services)
-                        if not resolved_target:
-                            continue
-
-                        G.add_edge(source_service, resolved_target)
-
-                except json.JSONDecodeError:
-                    pass
-
-            cls._graph_cache[target_dir] = G
-            return G
-
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            notes=notes,
+            coverage=tuple(coverage),
+        )
