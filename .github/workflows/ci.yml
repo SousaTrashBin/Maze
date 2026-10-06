@@ -24,10 +24,15 @@ jobs:
           version: '0.12.19'
           python-version: '3.13'
           enable-cache: true
-      - run: uv sync --locked
-      - run: uv run --no-sync ruff check .
-      - run: uv run --no-sync ruff format --check .
-      - run: uv run --no-sync python -m unittest discover -s tests/unit -v
+      - run: make setup
+      - name: Install pinned actionlint
+        run: |
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/actionlint-bin"
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/actionlint-bin" actionlint
+          echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
+      - run: make lint typecheck unit workflows
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -40,9 +45,8 @@ jobs:
           version: '0.12.19'
           python-version: '3.13'
           enable-cache: true
-      - run: uv sync --locked
-      - run: uv run --no-sync python -m unittest discover -s tests/integration -v
-      - run: uv run --no-sync python -m unittest discover -s tests/e2e -v
+      - run: make setup
+      - run: make integration e2e
       - name: Exercise staged pipeline CLI
         run: |
           uv run --no-sync python -m orchestrator.pipeline run \
