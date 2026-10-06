@@ -1,18 +1,9 @@
-from collections import defaultdict
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.models import Severity, ValidationResult, Violation
-from orchestrator.core.scanner import SemgrepFinding, run_semgrep
-from orchestrator.core.source import read_source_line, rule_path
+from orchestrator.core.rest import rest_facts
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
-
-
-@dataclass(slots=True)
-class ControllerDependencies:
-    repositories: list[SemgrepFinding] = field(default_factory=list)
-    has_service: bool = False
 
 
 class CrudyServiceValidator(ContractAnalysisValidator):
@@ -27,25 +18,33 @@ class CrudyServiceValidator(ContractAnalysisValidator):
         return "Detects controller repository fields without a detected service/use-case field."
 
     async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        scan = await run_semgrep(target_dir, rule_path("crudy-service-rules.yml"))
-        controllers: dict[Path, ControllerDependencies] = defaultdict(ControllerDependencies)
-        for finding in scan.findings:
-            if finding.check_id.endswith("crudy-service-repo"):
-                controllers[finding.path].repositories.append(finding)
-            elif finding.check_id.endswith("crudy-service-service"):
-                controllers[finding.path].has_service = True
+        target = Path(target_dir).resolve()
+        facts = await rest_facts(target)
         violations = []
-        for path, dependencies in controllers.items():
-            if not dependencies.repositories or dependencies.has_service:
-                continue
-            finding = dependencies.repositories[0]
-            violations.append(
-                Violation(
-                    severity=Severity.WARNING,
-                    file=str(path.relative_to(Path(target_dir).resolve())),
-                    line_number=finding.line,
-                    line_content=read_source_line(path, finding.line),
-                    issue=f"Crudy Service Smell: '{path.name}' injects a repository without a detected service/use-case layer.",
-                )
+        for controller in facts.controllers:
+            has_repository = any(
+                field.split("<", 1)[0].rsplit(".", 1)[-1].endswith("Repository")
+                for field in controller.fields
             )
-        return self.result(violations)
+            has_service = any(
+                field.split("<", 1)[0].rsplit(".", 1)[-1].endswith(("Service", "UseCase"))
+                for field in controller.fields
+            )
+            if has_repository and not has_service:
+                violations.append(
+                    Violation(
+                        severity=Severity.WARNING,
+                        file=controller.file,
+                        line_number=controller.line,
+                        line_content="",
+                        issue=f"Controller layering candidate: '{controller.name}' declares a repository field without a declared service/use-case field.",
+                    )
+                )
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            coverage=tuple(c for c in facts.coverage if "JavaParser" in c.detail),
+            notes=(
+                "This is a declaration-level layering heuristic, not proof of CRUD-oriented service decomposition; inherited/constructor-only dependencies and active-record patterns are not modeled.",
+            ),
+        )

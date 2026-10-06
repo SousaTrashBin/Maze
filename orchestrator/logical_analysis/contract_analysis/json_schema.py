@@ -1,7 +1,9 @@
+from pathlib import Path
+
 from orchestrator.core.base_validator import TargetPath, ValidationScope
-from orchestrator.core.models import ValidationResult
-from orchestrator.core.scanner import run_semgrep
-from orchestrator.core.source import rule_path
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.rest import rest_facts
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
@@ -19,7 +21,36 @@ class JsonSchemaValidator(ContractAnalysisValidator):
         return "Checks incoming JSON payloads for structural validation at the API boundary."
 
     async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        scan = await run_semgrep(target_dir, rule_path("json-schema-rules.yml"))
-        return self.result(
-            finding.to_violation(relative_to=target_dir) for finding in scan.findings
+        facts = await rest_facts(Path(target_dir).resolve())
+        coverage = [c for c in facts.coverage if "JavaParser" in c.detail]
+        violations = []
+        for payload in facts.payloads:
+            if payload.json is False:
+                continue
+            if payload.json is None:
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.UNKNOWN_SCHEMA,
+                        payload.file,
+                        payload.line,
+                        f"Request media type for parameter '{payload.parameter}' is unresolved; JSON validation applicability is unknown.",
+                    )
+                )
+            elif not payload.validated:
+                violations.append(
+                    Violation(
+                        severity=Severity.ERROR,
+                        file=payload.file,
+                        line_number=payload.line,
+                        line_content=f"{payload.type} {payload.parameter}",
+                        issue=f"Complex JSON body parameter '{payload.parameter}' has no declared @Valid/@Validated annotation.",
+                    )
+                )
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            coverage=tuple(coverage),
+            notes=(
+                "JSON validation checks explicit Spring/Quarkus bodies and bounded JAX-RS entity parameters; form/model parameters and binary/scalar inputs are excluded. Media expressions retain gaps. An annotation does not prove DTO constraints or custom validation are complete.",
+            ),
         )

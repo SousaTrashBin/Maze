@@ -3,10 +3,10 @@ from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.config import read_config
-from orchestrator.core.models import ValidationResult
-from orchestrator.core.scanner import run_semgrep
-from orchestrator.core.services import discover_services, owner
-from orchestrator.core.source import rule_path
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.rest import rest_facts
+from orchestrator.core.services import discover_services
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 VERSION_PATH_PROPERTIES = (
@@ -46,14 +46,52 @@ class ApiVersioningValidator(ContractAnalysisValidator):
         target = Path(target_dir).resolve()
         versioned = self._versioned_services(target)
         services = discover_services(target)
-        scan = await run_semgrep(target, rule_path("contract-rules.yml"))
+        facts = await rest_facts(target)
+        coverage = [c for c in facts.coverage if "JavaParser" in c.detail]
         violations = []
-        for finding in scan.findings:
-            relative = finding.path.relative_to(target)
-            service_name = owner(relative.as_posix(), services)
+        for endpoint in facts.endpoints:
             service_root = next(
-                (target / s.root for s in services if s.name == service_name), target
+                (target / s.root for s in services if s.name == endpoint.service), target
             )
-            if service_root not in versioned:
-                violations.append(finding.to_violation())
-        return self.result(violations)
+            if endpoint.versioned or service_root in versioned:
+                continue
+            if (
+                endpoint.uncertain
+                or not endpoint.paths
+                or any("${" in path or "#{" in path for path in endpoint.paths)
+            ):
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.UNKNOWN_SCHEMA,
+                        endpoint.file,
+                        endpoint.line,
+                        "Effective endpoint path or version routing condition is unresolved.",
+                    )
+                )
+                continue
+            unversioned = [
+                path
+                for path in endpoint.paths
+                if not VERSION_SEGMENT.search(path)
+                and not any(segment in {"error", "actuator"} for segment in path.split("/"))
+            ]
+            if unversioned:
+                violations.append(
+                    Violation(
+                        severity=Severity.ERROR,
+                        file=endpoint.file,
+                        line_number=endpoint.line,
+                        line_content="",
+                        issue="No API Versioning: no supported URI, header or media-type version routing condition for "
+                        + ", ".join(unversioned)
+                        + ".",
+                    )
+                )
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            coverage=tuple(coverage),
+            notes=(
+                "Version checks support numeric URI segments, X-API-Version/API-Version/Version routing conditions, and versioned media types; custom strategies remain outside this bounded policy.",
+            ),
+        )
