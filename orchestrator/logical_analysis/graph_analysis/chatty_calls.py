@@ -1,0 +1,58 @@
+"""Recognize bounded chatty-call candidates, without asserting runtime frequency."""
+
+from pathlib import Path
+
+from orchestrator.core.base_validator import BaseValidator, TargetPath
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.java_facts import JavaResponseKind
+from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.rest import rest_facts
+
+
+class ChattyCallsValidator(BaseValidator):
+    name = "Graph Analysis: Chatty Call Candidates"
+    description = "Warn about supported outbound HTTP call sites inside imperative loops."
+
+    async def validate(self, target_dir: TargetPath) -> ValidationResult:
+        facts = await rest_facts(Path(target_dir).resolve())
+        violations = []
+        coverage = []
+        seen = set()
+        for loop in facts.loops:
+            candidates = [
+                op
+                for op in facts.operations
+                if op.response_kind is JavaResponseKind.CALL
+                and (op.file, op.line, op.call_name) == (loop.file, loop.line, loop.name)
+            ]
+            if not candidates or (loop.file, loop.line, loop.name) in seen:
+                continue
+            seen.add((loop.file, loop.line, loop.name))
+            if len(candidates) != 1 or candidates[0].destination is None:
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.UNSUPPORTED,
+                        loop.file,
+                        loop.line,
+                        "Loop HTTP call identity is ambiguous or unresolved; no chatty-call conclusion.",
+                    )
+                )
+                continue
+            call = candidates[0]
+            violations.append(
+                Violation(
+                    severity=Severity.WARNING,
+                    file=loop.file,
+                    line_number=loop.line,
+                    line_content="",
+                    issue=f"Chatty-call candidate: HTTP {call.method} to {call.destination} is inside an imperative loop; review batching. Iteration count, execution frequency and energy cost are unknown.",
+                )
+            )
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            coverage=tuple(coverage),
+            notes=(
+                "Only supported RestTemplate call sites in for/foreach/while/do loops are checked; declarative clients, streams, retries and request-level call multiplicity are not inferred.",
+            ),
+        )

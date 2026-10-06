@@ -32,7 +32,7 @@ class MessageChainsValidator(GraphAnalysisValidator):
         expansions = 0
         truncated = False
         for source in sorted(graph.nodes):
-            stack = [(source,)]
+            stack: list[tuple[str, ...]] = [(source,)]
             while stack:
                 expansions += 1
                 if expansions > self.MAX_EXPANSIONS:
@@ -67,7 +67,7 @@ class MessageChainsValidator(GraphAnalysisValidator):
                     file="Topology Graph",
                     line_number=0,
                     line_content=chain_str,
-                    issue="Message Chain Smell: Static dependency path reaches the configured depth (runtime synchrony is unknown). Increases latency and cascading failure risk.",
+                    issue="Message Chain Smell: Static dependency path reaches the configured depth (runtime synchrony is unknown). Runtime latency and failure propagation are not established.",
                 )
             )
         return self.graph_result(graph, violations)
