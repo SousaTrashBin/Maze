@@ -38,6 +38,11 @@ Builds a directed service topology graph once via `semgrep` extraction and cache
 
 Supported dependency extraction patterns: `@FeignClient` (including literal URLs), Spring `RestTemplate`, literal `WebClient` URLs, and Quarkus `@RegisterRestClient` (`configKey`, `baseUri`). Default local configuration placeholders and application-name aliases are resolved when unambiguous. Unresolved calls are reported as a coverage limitation.
 
+Supported Spring Kafka and Quarkus reactive messaging declarations also contribute
+possible dependencies when explicit broker/topic configuration matches. Custom
+factories, unresolved peers and other messaging systems retain coverage gaps;
+delivery and consumer-group routing are not inferred. See [messaging scope](docs/pipeline.md#literature-driven-logical-checks).
+
 ### Infrastructure Analysis
 
 | Validator | Description | Spring | Quarkus |
@@ -64,14 +69,16 @@ The architecture defines three top-level analysis pillars. Only **Logical Analys
 
 ## Installation
 
-Requires Python 3.13+ and [`uv`](https://github.com/astral-sh/uv) (recommended).
+Requires Python 3.13+, [`uv`](https://github.com/astral-sh/uv), and JDK 17+
+(for the MAZE-owned JavaParser helper).
 
 ```bash
-uv pip install .
-# or: pip install .
+make setup
 ```
 
-Dependencies (`semgrep`, `networkx`, `xmltodict`, `pyyaml`) are installed automatically.
+Setup installs locked Python dependencies and checksum-pinned oasdiff, Buf and
+JavaParser tools. Target applications are never built or started. See
+[toolchain setup and coverage limits](docs/pipeline.md#pinned-analyzer-setup).
 
 ---
 
@@ -93,6 +100,7 @@ python main.py --target /path/to/project [OPTIONS]
 | `--chain-length` | | Minimum suspicious path length in services (default 4) |
 | `--hub-degree` | | Minimum suspicious in/out degree (default 5) |
 | `--no-color` | | Disable coloured output (auto-disabled in CI environments) |
+| `--debug` | | Include coverage details, informational findings and all validator statuses |
 
 ### CI/CD Integration
 
@@ -184,18 +192,21 @@ async def check_contracts():
 `run_validators` converts ordinary analysis exceptions into incomplete results and
 preserves cancellation. Validators can also be called directly, in which case errors
 propagate to the caller. `TextReporter` renders the same typed report without changing
-global color state. Add CLI validators in `orchestrator/cli/registry.py`.
+global color state. Normal CLI output shows warnings, errors (including scanner
+failures), and the summary; `--debug` also shows coverage and all check statuses.
+Filtering text does not change report evidence or exit codes. Add CLI validators
+in `orchestrator/cli/registry.py`.
 
-Install development dependencies with `uv sync --group dev`. Formatting and lint checks:
+Install development dependencies with `make setup` and actionlint separately
+(on macOS: `brew install actionlint`). Run all developer checks:
 
 ```bash
-uv run ruff check main.py orchestrator tests
-uv run ruff format --check main.py orchestrator tests
+make check
 ```
 
 ## Testing
 
-Run all eight tests from the repository root with one command:
+Run all tests from the repository root with one command:
 
 ```bash
 uv run python -m unittest discover -v
@@ -206,11 +217,12 @@ filename pattern or custom runner is required.
 
 | Layer | Tests | What runs |
 |---|---:|---|
-| Unit | 4 | Result/report invariants, database identity, service resolution and runner failure/cancellation behavior |
-| Integration | 2 | OpenAPI YAML/reference compatibility on disk and real Semgrep topology extraction/cache reuse |
-| E2E | 2 | A fresh CLI process scanning all analysis groups, with passing and failing repository scenarios |
+| Unit | 26 | Result/report invariants, normal/debug text presentation, database identity, service resolution, REST extraction, runner failure/cancellation and fail-closed pipeline/runtime evidence policy |
+| Integration | 42 | Real oasdiff, JavaParser and Buf; REST query/server/response regressions; shared REST/topology extraction, Kafka bindings/cycles/fan-out/ambiguity, declaration-owned version/layering and loop candidates; portable preparation without rescanning |
+| E2E | 3 | Fresh CLI scans with passing/failing repositories and a runtime plan that makes no endpoint calls |
 
-The integration and E2E tests require the installed Semgrep dependency. Missing tools
+The integration and E2E tests require the installed Semgrep dependency and pinned
+analyzer tools from `make setup`. Missing tools
 produce a setup error rather than silently skipping these checks. Source and specification
 fixtures live in `tests/fixtures`; each test copies them into a temporary directory and
 cleans up afterward. The intentionally invalid `src/test` source verifies test exclusion.
@@ -232,3 +244,8 @@ analysis pillars, affected-service scope, baseline checks, and unified decision 
 ```bash
 uv run python -m orchestrator.pipeline run --target services --output reports
 ```
+
+Logical validation also includes bounded REST consumer-to-producer checks and
+replicated proto3 contract comparisons. Findings and explicit coverage gaps are
+separate in reports. See [pipeline coverage and evaluation](docs/pipeline.md) for
+supported patterns, strict coverage policy, and the labeled static evaluation command.
