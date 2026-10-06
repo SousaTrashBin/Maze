@@ -1,0 +1,137 @@
+"""Load existing contracts with explicit or unambiguous service ownership."""
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.services import Service, discover_services, owner
+
+NAMES = {
+    f"{name}.{extension}"
+    for name in ("openapi", "swagger")
+    for extension in ("json", "yaml", "yml")
+}
+_GENERATED = re.compile(r"^(.+)[_-](?:openapi|swagger)\.(?:json|ya?ml)$", re.IGNORECASE)
+_IGNORED = {".git", ".github", "node_modules", ".venv", "tests", "test"}
+
+
+def _alias(name: str) -> str:
+    return re.sub(r"-service$", "", name.lower().replace("_", "-"))
+
+
+def _mapped_contracts(root: Path, services: tuple[Service, ...]) -> dict[Path, str]:
+    manifest = root / "maze-contracts.json"
+    if not manifest.exists():
+        return {}
+    value = json.loads(manifest.read_text())
+    if (
+        not isinstance(value, dict)
+        or value.get("schema_version") != 1
+        or not isinstance(value.get("contracts"), dict)
+    ):
+        raise ValueError(
+            "Invalid maze-contracts.json; expected schema_version 1 and contracts mapping"
+        )
+    names = {service.name for service in services}
+    mapped: dict[Path, str] = {}
+    for service, relative in value["contracts"].items():
+        if not isinstance(service, str) or not service or (names and service not in names):
+            raise ValueError("Contract mapping must name a discovered service")
+        if (
+            not isinstance(relative, str)
+            or Path(relative).is_absolute()
+            or ".." in Path(relative).parts
+        ):
+            raise ValueError("Contract mapping paths must be repository-relative")
+        path = (root / relative).resolve()
+        if (
+            not path.is_relative_to(root)
+            or not path.is_file()
+            or path.suffix.lower() not in {".json", ".yaml", ".yml"}
+        ):
+            raise ValueError("Contract mapping must reference an existing contained JSON/YAML file")
+        if path in mapped:
+            raise ValueError("A contract file cannot be assigned to multiple services")
+        mapped[path] = service
+    return mapped
+
+
+class OpenApiSpecRepository:
+    def __init__(self) -> None:
+        self.coverage: tuple[CoverageIssue, ...] = ()
+
+    def load(self, directory: TargetPath) -> dict[str, dict[str, Any]]:
+        directory = Path(directory).resolve()
+        cache = CURRENT_EXTRACTION.get()
+        if cache is not None and directory in cache.specs:
+            self.coverage = cache.spec_coverage.get(directory, ())
+            return cache.specs[directory]
+        services = discover_services(directory)
+        explicit = _mapped_contracts(directory, services)
+        aliases: dict[str, set[str]] = {}
+        for discovered in services:
+            for name in (discovered.name, Path(discovered.root).name):
+                aliases.setdefault(_alias(name), set()).add(discovered.name)
+        specs: dict[str, dict[str, Any]] = {}
+        coverage: list[CoverageIssue] = []
+        candidates = set(explicit)
+        candidates.update(
+            path
+            for path in directory.rglob("*")
+            if path.is_file() and (path.name.lower() in NAMES or _GENERATED.fullmatch(path.name))
+        )
+        for path in sorted(candidates):
+            rel = path.relative_to(directory)
+            if path not in explicit and any(part in _IGNORED for part in rel.parts):
+                continue
+            if not path.resolve().is_relative_to(directory):
+                raise ValueError("Contract path escapes source directory")
+            service = explicit.get(path)
+            generated = _GENERATED.fullmatch(path.name)
+            if service is None and generated:
+                matches = aliases.get(_alias(generated[1]), set())
+                if len(matches) > 1:
+                    raise ValueError(
+                        f"Ambiguous generated contract service: {rel}; use maze-contracts.json"
+                    )
+                service = next(iter(matches)) if matches else None
+            elif service is None:
+                service = owner(rel.as_posix(), services)
+                # Baseline-only directories retain their explicit directory identity.
+                if service is None and not services and len(rel.parts) > 1:
+                    service = rel.parts[0]
+            data = (
+                json.loads(path.read_text())
+                if path.suffix.lower() == ".json"
+                else yaml.safe_load(path.read_text())
+            )
+            if not isinstance(data, dict) or not isinstance(data.get("paths"), dict):
+                raise ValueError(f"Invalid OpenAPI document: {rel}")
+            if not str(data.get("openapi", "")).startswith("3."):
+                raise ValueError(f"Only OpenAPI 3.x compatibility is supported: {rel}")
+            if service is None:
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.MISSING_CONTRACT,
+                        rel.as_posix(),
+                        1,
+                        "Existing contract has no unambiguous service owner; add maze-contracts.json.",
+                    )
+                )
+                continue
+            if service in specs and specs[service] != data:
+                raise ValueError(
+                    f"Multiple differing specifications for {service}; select one contract per service."
+                )
+            specs[service] = data
+        self.coverage = tuple(coverage)
+        if cache is not None:
+            cache.specs[directory] = specs
+            cache.spec_coverage[directory] = self.coverage
+        return specs
