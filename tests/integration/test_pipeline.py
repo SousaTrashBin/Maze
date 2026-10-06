@@ -1,11 +1,13 @@
 """Preparation survives job boundaries and analyzers reuse it without rescanning."""
 
 import asyncio
+import json
 import os
 import shutil
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from orchestrator.core.java_facts import JavaResponseKind
 from orchestrator.core.scanner import _scan
 from orchestrator.core.services import discover_services
 from orchestrator.pipeline import DecisionPolicy, Pillar, PreparedAnalysis, analyze, prepare
@@ -20,6 +22,13 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             path.write_text(
                 path.read_text().replace('WebClient.create("https://api.example.com");', "")
             )
+            proto = (
+                'syntax="proto3"; package test; option java_package="test.rpc"; '
+                "message Request { string id=1; } message Reply { int32 count=1; } "
+                "service Counter { rpc Get (Request) returns (Reply); }"
+            )
+            for service in ("orders", "payments"):
+                (target / service / "counter.proto").write_text(proto)
             with patch("orchestrator.core.scanner._scan", new=AsyncMock(wraps=_scan)) as scanner:
                 prepared = await prepare(
                     target, BASELINE, ("payments/src/main/java/InventoryClient.java",)
@@ -32,6 +41,46 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             relocated = target.parent / "relocated"
             shutil.copytree(target, relocated)
             restored = PreparedAnalysis.load(artifact, relocated, BASELINE)
+            self.assertEqual(restored.model, prepared.model)
+            self.assertIs(restored.model.rest.operations[0].response_kind, JavaResponseKind.CALL)
+            self.assertTrue(restored.model.rest.clients)
+            self.assertTrue(restored.model.rest.endpoints)
+            invalid_endpoint = json.loads(artifact.read_text())
+            invalid_endpoint["java_endpoints"][0]["service"] = "other"
+            invalid_file = target.parent / "invalid-endpoint.json"
+            invalid_file.write_text(json.dumps(invalid_endpoint))
+            with self.assertRaisesRegex(ValueError, "Java/HTTP provenance"):
+                PreparedAnalysis.load(invalid_file, relocated, BASELINE)
+            self.assertEqual(
+                restored.model.edges, (("orders", "payments"), ("payments", "inventory"))
+            )
+            document = restored.model.contracts[0]
+            altered = document.decode()
+            altered.clear()
+            self.assertTrue(document.decode()["paths"])
+            data = json.loads(artifact.read_text())
+            data["calls"][0]["destination"] = "unknown"
+            damaged = target.parent / "damaged.json"
+            damaged.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "unknown service"):
+                PreparedAnalysis.load(damaged, relocated, BASELINE)
+            legacy = json.loads(artifact.read_text())
+            legacy["schema_version"] = 7
+            damaged.write_text(json.dumps(legacy))
+            with self.assertRaisesRegex(ValueError, "Unsupported preparation schema"):
+                PreparedAnalysis.load(damaged, relocated, BASELINE)
+            changed_identity = json.loads(artifact.read_text())
+            changed_identity["buf"]["images"][0]["rpc_services"] = ["unrelated.Service"]
+            damaged.write_text(json.dumps(changed_identity))
+            with self.assertRaisesRegex(ValueError, "RPC identities"):
+                PreparedAnalysis.load(damaged, relocated, BASELINE)
+            # Legacy cache mutation cannot change the model consumed by analyzers.
+            restored.cache.specs.clear()
+            restored.cache.graph = None
+            restored.cache.maven.clear()
+            restored.cache.rest = None
+            restored.cache.protobuf = None
+            restored.cache.buf = None
             with patch(
                 "orchestrator.core.scanner._scan",
                 new=AsyncMock(side_effect=AssertionError("rescanned")),
