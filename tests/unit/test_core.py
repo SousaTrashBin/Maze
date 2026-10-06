@@ -75,6 +75,10 @@ class ResultTests(unittest.TestCase):
         self.assertIsNone(resolver.resolve("orders", "https://api.example.com"))
         self.assertIsNone(resolver.resolve("orders", "duplicate"))
         self.assertIsNone(resolver.resolve("orders", "${undefined}"))
+        collision = ServiceResolver(
+            {"orders": {}, "payments": {}}, blocked_aliases=frozenset({"payments-service"})
+        )
+        self.assertIsNone(collision.resolve("orders", "http://payments"))
 
 
 class StubValidator(BaseValidator):

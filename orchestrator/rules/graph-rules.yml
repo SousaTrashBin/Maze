@@ -1,33 +1,4 @@
 rules:
-  - id: extract-feign-and-configkey
-    message: "TARGET=$TARGET"
-    languages:
-      - java
-    severity: INFO
-    patterns:
-      - pattern-either:
-          - pattern: '@FeignClient(name = "$TARGET", ...)'
-          - pattern: '@FeignClient(value = "$TARGET", ...)'
-          - pattern: '@FeignClient(url = "$TARGET", ...)'
-          - pattern: '@FeignClient("$TARGET")'
-          - pattern: '@RegisterRestClient(..., configKey = "$TARGET", ...)'
-
-  - id: extract-rest-url
-    message: "TARGET=$HOST"
-    languages:
-      - java
-    severity: INFO
-    patterns:
-      - pattern-regex: '(?i)(getForObject|getForEntity|postForObject|postForEntity|exchange)\(\s*"http(?:s)?://(?P<HOST>[^/"]+)'
-
-  - id: extract-quarkus-baseuri
-    message: "TARGET=$HOST"
-    languages:
-      - java
-    severity: INFO
-    patterns:
-      - pattern-regex: '@RegisterRestClient\([\s\S]*baseUri\s*=\s*"http(?:s)?://(?P<HOST>[^/"]+)'
-
   - id: extract-webclient-url
     message: "TARGET=$TARGET"
     languages: [java]

@@ -1,100 +1,35 @@
-"""Shared topology extraction and graph-result coverage notes."""
+"""Graph-validator adapter over shared static topology extraction."""
 
 import asyncio
-import re
 import weakref
 from abc import abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
-from urllib.parse import urlsplit
 
 import networkx as nx
 
 from orchestrator.core.base_validator import BaseValidator, TargetPath
 from orchestrator.core.cache import CURRENT_EXTRACTION
-from orchestrator.core.config import read_config
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import ValidationResult, Violation
-from orchestrator.core.scanner import run_semgrep
-from orchestrator.core.services import discover_services, owner
-from orchestrator.core.source import rule_path
-
-IGNORED_SERVICE_DIRECTORIES = frozenset(
-    {
-        "tests",
-        "test",
-        "infra",
-        "helm",
-        "ci",
-        "pipeline",
-        "docs",
-        "config",
-        "scripts",
-        "target",
-        "build",
-        "node_modules",
-        "deploy",
-    }
+from orchestrator.core.topology import (
+    CommunicationKind,
+    extract_topology,
 )
-PROPERTY_PLACEHOLDER = re.compile(r"\$\{([^}:]+)(?::([^}]*))?\}")
-SERVICE_SUFFIX = re.compile(r"-(api|service|client)$")
-
-
-@dataclass(frozen=True, slots=True)
-class UnresolvedCall:
-    file: Path
-    line: int
+from orchestrator.core.topology import (
+    ServiceResolver as ServiceResolver,
+)
+from orchestrator.core.topology import (
+    UnresolvedCall as UnresolvedCall,
+)
 
 
 @dataclass(slots=True)
 class GraphCache:
     graphs: dict[Path, nx.DiGraph] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-
-
-@dataclass(slots=True)
-class ServiceResolver:
-    """Map known local names and unambiguous configuration values to services."""
-
-    configs: dict[str, dict[str, str]]
-    aliases: dict[str, set[str]] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        for name, config in self.configs.items():
-            for alias in {
-                name,
-                name.rsplit("/", 1)[-1],
-                config.get("spring.application.name", name),
-                config.get("quarkus.application.name", name),
-            }:
-                self.aliases.setdefault(alias.lower(), set()).add(name)
-
-    def resolve(self, source: str, value: str) -> str | None:
-        config = self.configs[source]
-        for _ in range(10):
-            expanded = PROPERTY_PLACEHOLDER.sub(
-                lambda match: config.get(match[1], match[2] if match[2] is not None else match[0]),
-                value,
-            )
-            if expanded == value:
-                break
-            value = expanded
-        value = config.get(
-            f"quarkus.rest-client.{value}.url",
-            config.get(f"quarkus.rest-client.{value}.uri", value),
-        )
-        host = urlsplit(value).hostname if "://" in value else value.split("/")[0].split(":")[0]
-        candidates = self.aliases.get((host or "").lower(), set())
-        if not candidates and host and "." not in host and "$" not in host:
-            normalized = SERVICE_SUFFIX.sub("", host.lower())
-            candidates = {
-                name
-                for alias, names in self.aliases.items()
-                if SERVICE_SUFFIX.sub("", alias) == normalized
-                for name in names
-            }
-        return next(iter(candidates)) if len(candidates) == 1 else None
 
 
 class GraphAnalysisValidator(BaseValidator):
@@ -132,32 +67,33 @@ class GraphAnalysisValidator(BaseValidator):
 
     @staticmethod
     async def _build_graph(target: Path) -> nx.DiGraph:
-        inventory = discover_services(target)
-        services = {service.name: target / service.root for service in inventory}
-        resolver = ServiceResolver({name: read_config(path) for name, path in services.items()})
-        graph = nx.DiGraph()
-        graph.add_nodes_from(services)
-        scan = await run_semgrep(target, rule_path("graph-rules.yml"))
-        unresolved = []
-        for finding in scan.findings:
-            relative = finding.path.relative_to(target)
-            source = owner(relative.as_posix(), inventory)
-            if source not in services or not finding.message.startswith("TARGET="):
-                continue
-            value = finding.message.partition("=")[2].strip().strip("\"'")
-            destination = resolver.resolve(source, value)
-            if destination is None:
-                unresolved.append(UnresolvedCall(relative, finding.line))
-            else:
-                graph.add_edge(source, destination)
-        graph.graph["unresolved_calls"] = tuple(unresolved)
-        return graph
+        return await extract_topology(target)
 
     def graph_result(self, graph: nx.DiGraph, violations: Iterable[Violation]) -> ValidationResult:
+        violations = tuple(violations)
+        coverage = list(graph.graph.get("coverage", ()))
+        for violation in violations:
+            if violation.issue.startswith(("Cycle findings capped", "Chain search budget reached")):
+                coverage.append(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 1, violation.issue))
         unresolved = graph.graph.get("unresolved_calls", ())
-        notes = ()
+        notes: tuple[str, ...] = (
+            "Topology edges express possible dependencies; execution conditions and request-level chains are unknown.",
+        )
+        if any(
+            call.communication is CommunicationKind.ASYNCHRONOUS_MESSAGE
+            for call in graph.graph.get("calls", ())
+        ):
+            notes += (
+                "Kafka edges match declared broker/topic bindings; delivery, consumer-group routing and messaging payload compatibility are not inferred.",
+            )
         if unresolved:
             notes = (
+                *notes,
                 f"{len(unresolved)} extracted call(s) could not be mapped to a local service; graph findings cover resolved calls only.",
             )
-        return self.result(violations, notes=notes)
+        return ValidationResult(
+            validator_name=self.name,
+            violations=tuple(violations),
+            notes=notes,
+            coverage=tuple(coverage),
+        )
