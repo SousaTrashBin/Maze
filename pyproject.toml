@@ -9,8 +9,20 @@ dependencies = [
     "pyyaml"
 ]
 
+[project.optional-dependencies]
+evaluation = [
+    "schemathesis>=4.19,<5",
+]
+
 [dependency-groups]
-dev = ["ruff>=0.16,<0.17"]
+dev = [
+    "hypothesis>=6.168,<7",
+    "mypy>=1.18,<2",
+    "ruff>=0.16,<0.17",
+    "types-networkx>=3.6.1.20261006",
+    "types-pyyaml>=6.0.12.20260906",
+    "types-xmltodict>=1.0.1.20260518",
+]
 
 [tool.ruff]
 target-version = "py313"
