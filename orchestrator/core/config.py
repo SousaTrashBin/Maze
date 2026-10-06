@@ -20,7 +20,28 @@ CONFIG_NAMES = frozenset(
     }
 )
 IGNORED_DIRECTORIES = frozenset(
-    {"test", "tests", "target", "build", ".git", ".github", ".venv", "node_modules"}
+    {
+        "test",
+        "tests",
+        "target",
+        "build",
+        ".git",
+        ".github",
+        ".venv",
+        "node_modules",
+        "infra",
+        "helm",
+        "charts",
+        "templates",
+        "deploy",
+        "deployment",
+        "deployments",
+        "workloads",
+        "docs",
+        "ci",
+        "pipeline",
+        "__pycache__",
+    }
 )
 PROPERTY_ASSIGNMENT = re.compile(r"\s*([^:=\s]+)\s*[:=]\s*(.*)")
 
@@ -46,20 +67,49 @@ def _property_pairs(text: str) -> Iterator[tuple[str, str]]:
 
 
 def _yaml_pairs(text: str) -> Iterator[tuple[str, str]]:
-    for document in yaml.safe_load_all(text):
-        entries = dict(_flatten(document))
-        if "spring.config.activate.on-profile" not in entries and "spring.profiles" not in entries:
-            yield from entries.items()
+    try:
+        for document in yaml.safe_load_all(text):
+            if document is not None and not isinstance(document, dict):
+                raise ValueError("Runtime YAML configuration must be a mapping")
+            entries = dict(_flatten(document))
+            if (
+                "spring.config.activate.on-profile" not in entries
+                and "spring.profiles" not in entries
+            ):
+                yield from entries.items()
+    except yaml.YAMLError as exc:
+        raise ValueError("Malformed runtime YAML configuration") from exc
 
 
 def read_config(directory: TargetPath) -> dict[str, str]:
-    directory = Path(directory)
+    directory = Path(directory).resolve()
     values: dict[str, set[str]] = {}
     for path in sorted(directory.rglob("*")):
         if any(part in IGNORED_DIRECTORIES for part in path.relative_to(directory).parts):
             continue
         if path.name not in CONFIG_NAMES:
             continue
+        # Parent-level configuration must not absorb nested application modules.
+        nested = path.parent
+        markers = (
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "pyproject.toml",
+            "package.json",
+            "Dockerfile",
+            "requirements.txt",
+        )
+        belongs_to_child = False
+        while nested != directory:
+            if any((nested / marker).is_file() for marker in markers):
+                belongs_to_child = True
+                break
+            nested = nested.parent
+        if belongs_to_child:
+            continue
+        if not path.resolve().is_relative_to(directory):
+            raise ValueError("Runtime configuration escapes service directory")
         text = path.read_text(encoding="utf-8")
         pairs = _property_pairs(text) if path.suffix == ".properties" else _yaml_pairs(text)
         for key, value in pairs:
