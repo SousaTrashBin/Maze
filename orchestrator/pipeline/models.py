@@ -49,6 +49,11 @@ class PillarReport:
             "warnings": self.analysis.warning_count if self.analysis else None,
             "results": [r.to_dict() for r in self.analysis.results] if self.analysis else [],
             "metrics": None,
+            "coverage_complete": (
+                not any(r.coverage or r.skipped_reason for r in self.analysis.results)
+            )
+            if self.analysis
+            else False,
         }
 
 

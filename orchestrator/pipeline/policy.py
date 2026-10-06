@@ -7,8 +7,14 @@ from orchestrator.pipeline.models import GateDecision, Pillar, PillarStatus
 
 
 class DecisionPolicy:
-    def __init__(self, required: frozenset[Pillar] = frozenset({Pillar.LOGICAL})) -> None:
+    def __init__(
+        self,
+        required: frozenset[Pillar] = frozenset({Pillar.LOGICAL}),
+        *,
+        require_complete_coverage: bool = False,
+    ) -> None:
         self.required = required
+        self.require_complete_coverage = require_complete_coverage
 
     def evaluate(
         self,
@@ -58,6 +64,11 @@ class DecisionPolicy:
                     if status is not PillarStatus.NOT_IMPLEMENTED or pillar in self.required:
                         reasons.append(f"{sample}/{pillar}: {status}")
                 elif pillar is Pillar.LOGICAL:
+                    if (
+                        self.require_complete_coverage
+                        and report.get("coverage_complete") is not True
+                    ):
+                        reasons.append(f"{sample}/{pillar}: static coverage is partial")
                     results = report.get("results")
                     if (
                         report.get("errors") != 0
@@ -69,22 +80,31 @@ class DecisionPolicy:
                         )
                     ):
                         raise ValueError("Invalid or incomplete logical results")
+                    complete = not any(
+                        r.get("coverage") or r.get("skipped_reason") for r in results
+                    )
+                    if (
+                        "coverage_complete" in report
+                        and report["coverage_complete"] is not complete
+                    ):
+                        raise ValueError("Coverage flag contradicts logical results")
+
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 reasons.append(f"Invalid report: {exc}")
         for sample in expected:
             fingerprints = set()
             for pillar in Pillar:
-                report = indexed.get((sample, pillar))
-                if report is None:
+                pillar_report = indexed.get((sample, pillar))
+                if pillar_report is None:
                     coverage.discard(pillar)
                     reasons.append(f"Missing report: {sample}/{pillar}")
                 else:
                     fingerprints.add(
                         (
-                            report["source_fingerprint"],
-                            report["rule_fingerprint"],
-                            report.get("baseline_fingerprint"),
-                            tuple(report["affected_services"]),
+                            pillar_report["source_fingerprint"],
+                            pillar_report["rule_fingerprint"],
+                            pillar_report.get("baseline_fingerprint"),
+                            tuple(pillar_report["affected_services"]),
                         )
                     )
             if len(fingerprints) > 1:

@@ -7,6 +7,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+from orchestrator.core.scanner import ScanError
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import GateDecision, Pillar, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
@@ -37,6 +38,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--chain-length", type=int, default=4)
             command.add_argument("--hub-degree", type=int, default=5)
     gate = stages.add_parser("gate")
+    gate.add_argument("--require-complete-coverage", action="store_true")
     gate.add_argument("--input", required=True, type=Path)
     gate.add_argument("--output", required=True, type=Path)
     gate.add_argument(
@@ -72,9 +74,10 @@ async def execute(args: argparse.Namespace) -> int:
         jobs = json.loads(args.jobs.read_text()) if args.jobs else {}
         if not isinstance(expected, dict) or not isinstance(jobs, dict):
             raise ValueError("Expected samples and job statuses must be JSON objects")
-        decision = DecisionPolicy(frozenset(args.require or [Pillar.LOGICAL])).evaluate(
-            reports, expected, jobs
-        )
+        decision = DecisionPolicy(
+            frozenset(args.require or [Pillar.LOGICAL]),
+            require_complete_coverage=args.require_complete_coverage,
+        ).evaluate(reports, expected, jobs)
         if errors:
             decision = GateDecision(False, decision.coverage, (*decision.reasons, *errors))
         write_decision(decision, args.output, reports)
@@ -106,12 +109,12 @@ async def execute(args: argparse.Namespace) -> int:
         return 0
     args.output.mkdir(parents=True, exist_ok=True)
     prepared.save(args.output / "prepared.json")
-    reports = await asyncio.gather(
+    pillar_reports = await asyncio.gather(
         *(analyze(prepared, pillar, args.chain_length, args.hub_degree) for pillar in Pillar)
     )
-    for report in reports:
-        write_pillar(report, args.output / report.pillar.value)
-    serialized = [report.to_dict() for report in reports]
+    for pillar_report in pillar_reports:
+        write_pillar(pillar_report, args.output / pillar_report.pillar.value)
+    serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]
     decision = DecisionPolicy().evaluate(serialized, {args.sample: args.revision})
     write_decision(decision, args.output / "decision", serialized)
     print((args.output / "decision/summary.md").read_text())
@@ -122,7 +125,7 @@ def main() -> int:
     args = parser().parse_args()
     try:
         return asyncio.run(execute(args))
-    except (ValueError, OSError, KeyError, TypeError) as exc:
+    except (ValueError, OSError, KeyError, TypeError, ScanError) as exc:
         print(f"Pipeline incomplete: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
 

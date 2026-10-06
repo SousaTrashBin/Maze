@@ -44,6 +44,14 @@ class PipelinePolicyTests(unittest.TestCase):
         self.assertFalse(policy.evaluate(reports, expected, {"prepare": "failure"}).allowed)
         strict = DecisionPolicy(frozenset(Pillar))
         self.assertFalse(strict.evaluate(reports, expected).allowed)
+        full = DecisionPolicy(require_complete_coverage=True)
+        self.assertTrue(full.evaluate(reports, expected).allowed)
+        partial = deepcopy(reports)
+        partial[0]["coverage_complete"] = False
+        self.assertFalse(full.evaluate(partial, expected).allowed)
+        forged = deepcopy(reports)
+        forged[0]["results"][0]["coverage"] = [{"reason": "UNSUPPORTED"}]
+        self.assertFalse(full.evaluate(forged, expected).allowed)
         malformed = deepcopy(reports)
         malformed[0]["results"][0]["status"] = "INCOMPLETE"
         self.assertFalse(policy.evaluate(malformed, expected).allowed)

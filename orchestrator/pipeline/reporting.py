@@ -30,6 +30,13 @@ def write_pillar(report: PillarReport, directory: Path) -> None:
             + "\n"
         )
         summary += "\n" + "\n".join(report.analysis.notes) + "\n"
+        summary += (
+            "\nStatic coverage complete: **" + str(report.to_dict()["coverage_complete"]) + "**\n"
+        )
+        for result in report.analysis.results:
+            for issue in result.coverage:
+                summary += f"\n- {issue.reason.value}: {issue.file}:{issue.line} — {issue.detail}"
+
     else:
         summary += report.reason or ""
     (directory / "summary.md").write_text(summary + "\n")
