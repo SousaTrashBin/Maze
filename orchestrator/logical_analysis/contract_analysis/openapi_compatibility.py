@@ -258,12 +258,14 @@ class OpenApiCompatibility:
                                     location + "/response/" + str(status),
                                     SchemaDirection.RESPONSE,
                                 )
-                    for key in ("security", "servers"):
-                        if old_op.get(key, old.get(key)) != new_op.get(key, new.get(key)):
+                    for option in ("security", "servers"):
+                        if old_op.get(option, old.get(option)) != new_op.get(
+                            option, new.get(option)
+                        ):
                             self._report(
                                 service,
                                 location,
-                                f"Operation {key} changed; review consumers.",
+                                f"Operation {option} changed; review consumers.",
                                 Severity.WARNING,
                             )
         return tuple(self._violations)

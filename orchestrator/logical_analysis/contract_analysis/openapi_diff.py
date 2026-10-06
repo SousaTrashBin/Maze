@@ -1,13 +1,12 @@
 """Coordinate static spec loading and baseline compatibility checks."""
 
+from dataclasses import replace
 from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.models import ValidationResult
+from orchestrator.core.oasdiff import compare_openapi
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
-from orchestrator.logical_analysis.contract_analysis.openapi_compatibility import (
-    OpenApiCompatibility,
-)
 from orchestrator.logical_analysis.contract_analysis.openapi_specs import OpenApiSpecRepository
 
 
@@ -40,7 +39,24 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             raise ValueError("OpenAPI baseline must be an existing directory.")
         repository = OpenApiSpecRepository()
         baseline = repository.load(self.baseline_dir)
+        baseline_coverage = tuple(
+            replace(issue, detail="Baseline contract: " + issue.detail)
+            for issue in repository.coverage
+        )
         current = repository.load(target_dir)
+        if not baseline and baseline_coverage:
+            return ValidationResult(
+                validator_name=self.name,
+                failure_reason="No owned baseline OpenAPI specifications could be compared.",
+                coverage=(*baseline_coverage, *repository.coverage),
+            )
         if not baseline:
             raise ValueError("No OpenAPI specifications found in baseline.")
-        return self.result(OpenApiCompatibility().compare(baseline, current))
+        return ValidationResult(
+            validator_name=self.name,
+            violations=await compare_openapi(baseline, current),
+            coverage=(*baseline_coverage, *repository.coverage),
+            notes=(
+                "Compared existing local contracts with pinned oasdiff; consumer bindings remain a separate check.",
+            ),
+        )
