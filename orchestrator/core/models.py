@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from orchestrator.core.coverage import CoverageIssue
+
 
 class Severity(StrEnum):
     ERROR = "ERROR"
@@ -51,6 +53,7 @@ class ValidationResult:
     notes: tuple[str, ...] = ()
     skipped_reason: str | None = None
     failure_reason: str | None = None
+    coverage: tuple[CoverageIssue, ...] = ()
 
     def __post_init__(self) -> None:
         if self.skipped_reason is not None and (self.violations or self.failure_reason is not None):
@@ -96,6 +99,7 @@ class ValidationResult:
             "notes": list(self.notes),
             "skipped_reason": self.skipped_reason,
             "failure_reason": self.failure_reason,
+            "coverage": [issue.to_dict() for issue in self.coverage],
         }
 
 
