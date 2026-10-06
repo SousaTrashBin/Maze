@@ -5,3 +5,14 @@ git_setup.sh
 __pycache__/
 *.py[cod]
 .venv/
+.mypy_cache/
+.ruff_cache/
+
+.tools/
+.hypothesis/
+
+# Analysis reports
+reports/
+
+# Local research papers (not for GitHub)
+/papers/
