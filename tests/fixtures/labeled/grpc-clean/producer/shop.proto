@@ -1,0 +1,5 @@
+syntax = "proto3";
+package shop;
+message Request { string id = 1; }
+message Reply { int32 count = 1; }
+service Shop { rpc Get (Request) returns (Reply); }
