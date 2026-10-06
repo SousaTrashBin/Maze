@@ -14,6 +14,9 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
     parser.add_argument("--all", "-a", action="store_true", help="Run all validators")
     parser.add_argument("--no-color", action="store_true", help="Disable colored output")
     parser.add_argument(
+        "--debug", action="store_true", help="Show coverage details and all validator statuses"
+    )
+    parser.add_argument(
         "--baseline", "-b", type=Path, help="Baseline directory of existing OpenAPI specs"
     )
     parser.add_argument(
@@ -50,6 +53,7 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
             chain_length=args.chain_length,
             hub_degree=args.hub_degree,
             no_color=args.no_color,
+            debug=args.debug,
         )
     except ValueError as exc:
         parser.error(str(exc))

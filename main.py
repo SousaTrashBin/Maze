@@ -16,7 +16,9 @@ async def main(argv: Sequence[str] | None = None) -> int:
     print(f"Scanning target: {options.target}")
     with extraction_scope(ExtractionCache(options.target)):
         report = await run_validators(build_validators(options), options.target)
-    TextReporter(use_color=not options.no_color and sys.stdout.isatty()).render(report)
+    TextReporter(
+        use_color=not options.no_color and sys.stdout.isatty(), debug=options.debug
+    ).render(report)
     return report.exit_code
 
 
