@@ -1,0 +1,304 @@
+{
+  "schema_version": 2,
+  "label_provenance": "Hand-authored synthetic Spring/Quarkus source and configuration fragments. Labels follow explicit contract/dependency mutations documented per case; not expert-reviewed deployment labels or dynamic ground truth.",
+  "cases": [
+    {
+      "id": "spring-rest-clean",
+      "target": "spring-rest-clean",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Literal Feign base URL plus an empty fixed query matches the server prefix and required query; the broken variant changes only the consumer route.",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "spring-rest-removed-route",
+      "target": "spring-rest-removed-route",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Literal Feign base URL plus an empty fixed query matches the server prefix and required query; the broken variant changes only the consumer route.",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/Client.java",
+          "issue": "producer does not declare REST path /api/removed."
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "quarkus-rest-clean",
+      "target": "quarkus-rest-clean",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "A scalar client matches the 200 integer response; the broken variant adds an incompatible 202 object response, which must also be checked.",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "quarkus-rest-mixed-response",
+      "target": "quarkus-rest-mixed-response",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "A scalar client matches the 200 integer response; the broken variant adds an incompatible 202 object response, which must also be checked.",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/Client.java",
+          "issue": "producer success response 202 (application/json) schema is incompatible with consumer java.lang.Integer."
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "http-topology-clean",
+      "target": "http-topology-clean",
+      "detector": "cycle",
+      "frameworks": [
+        "spring",
+        "quarkus"
+      ],
+      "rationale": "One resolved HTTP edge is acyclic; adding a Quarkus client returning to the Spring consumer forms one directed dependency cycle, without proving runtime deadlock.",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "http-topology-cycle",
+      "target": "http-topology-cycle",
+      "detector": "cycle",
+      "frameworks": [
+        "spring",
+        "quarkus"
+      ],
+      "rationale": "One resolved HTTP edge is acyclic; adding a Quarkus client returning to the Spring consumer forms one directed dependency cycle, without proving runtime deadlock.",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "Topology Graph",
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock."
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "database-isolated",
+      "target": "database-isolated",
+      "detector": "shared_database",
+      "frameworks": [
+        "spring",
+        "quarkus"
+      ],
+      "rationale": "The two services use separate databases; the mutation changes only the Quarkus database name to share the Spring database identity.",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "database-shared",
+      "target": "database-shared",
+      "detector": "shared_database",
+      "frameworks": [
+        "spring",
+        "quarkus"
+      ],
+      "rationale": "The two services use separate databases; the mutation changes only the Quarkus database name to share the Spring database identity.",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "Multiple Services",
+          "issue": "Shared database: 'postgres://data:5432/orders' is referenced by 2 services."
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "kafka-topology-clean",
+      "target": "kafka-topology-clean",
+      "detector": "cycle",
+      "frameworks": [
+        "spring",
+        "quarkus"
+      ],
+      "rationale": "An explicitly matched Kafka topic creates one edge; adding a matched reply topic creates one possible cycle. No broker or delivery behavior is exercised.",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "kafka-topology-cycle",
+      "target": "kafka-topology-cycle",
+      "detector": "cycle",
+      "frameworks": [
+        "spring",
+        "quarkus"
+      ],
+      "rationale": "An explicitly matched Kafka topic creates one edge; adding a matched reply topic creates one possible cycle. No broker or delivery behavior is exercised.",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "Topology Graph",
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock."
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "rest-unresolved-destination",
+      "target": "rest-unresolved-destination",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "A required destination property is absent; an unresolved call must retain coverage and must not become clean or a definite missing-route error. The client binding and operation retain destination gaps, and the effective path retains a schema gap.",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "DYNAMIC_DESTINATION",
+          "file": "consumer/src/main/java/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/Client.java"
+        },
+        {
+          "reason": "DYNAMIC_DESTINATION",
+          "file": "consumer/src/main/java/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "rest-unresolved-response",
+      "target": "rest-unresolved-response",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Generic map response shape is unsupported; uncertainty must remain coverage, without an asserted type mismatch or a clean result.",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "spring-request-integer",
+      "target": "spring-request-integer",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Explicit JSON request body with a scalar or flat record shape; mutation changes the required producer type or removes the client body. Values and custom serialization remain uncertain.",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "spring-request-number-mismatch",
+      "target": "spring-request-number-mismatch",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Explicit JSON request body with a scalar or flat record shape; mutation changes the required producer type or removes the client body. Values and custom serialization remain uncertain.",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/Client.java",
+          "issue": "producer request schema (integer) is incompatible with consumer body java.lang.Double.",
+          "rule_id": "rest.request_compatibility"
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-request-dto",
+      "target": "quarkus-request-dto",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Explicit JSON request body with a scalar or flat record shape; mutation changes the required producer type or removes the client body. Values and custom serialization remain uncertain.",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-request-dto-mismatch",
+      "target": "quarkus-request-dto-mismatch",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Explicit JSON request body with a scalar or flat record shape; mutation changes the required producer type or removes the client body. Values and custom serialization remain uncertain.",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/Client.java",
+          "issue": "producer request field name (boolean) is incompatible with consumer Item.name (java.lang.String).",
+          "rule_id": "rest.request_compatibility"
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-request-body-absent",
+      "target": "quarkus-request-body-absent",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Explicit JSON request body with a scalar or flat record shape; mutation changes the required producer type or removes the client body. Values and custom serialization remain uncertain.",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/Client.java",
+          "issue": "producer requires a request body for POST /api/items, but the consumer declares none.",
+          "rule_id": "rest.request_compatibility"
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "spring-request-custom-serialization",
+      "target": "spring-request-custom-serialization",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Explicit JSON request body with a scalar or flat record shape; mutation changes the required producer type or removes the client body. Values and custom serialization remain uncertain.",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/Client.java"
+        }
+      ]
+    }
+  ]
+}

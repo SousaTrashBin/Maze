@@ -4,96 +4,103 @@ import argparse
 import asyncio
 import hashlib
 import json
+import shutil
+import tempfile
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
+from orchestrator.core.base_validator import BaseValidator
+from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.runner import run_validators
 from orchestrator.core.toolchain import ROOT, tool_versions
+from orchestrator.evaluation.manifest import Detector, LabeledCase, load_manifest
+from orchestrator.evaluation.results import CaseResult, Counts, count_case
 from orchestrator.logical_analysis.contract_analysis.grpc_compatibility import (
     GrpcCompatibilityValidator,
 )
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
+from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import CyclicDependencyValidator
+from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
+    SharedPersistencyValidator,
+)
 from orchestrator.pipeline.preparation import fingerprint
 
 
-async def evaluate(manifest: Path) -> dict[str, Any]:
-    labels = json.loads(manifest.read_text())
-    if labels.get("schema_version") != 1 or not labels.get("cases"):
-        raise ValueError("A versioned non-empty evaluation manifest is required")
-    rows = []
-    totals = {
-        "true_positive": 0,
-        "false_positive": 0,
-        "false_negative": 0,
-        "true_negative_cases": 0,
-        "unevaluated_cases": 0,
+def detector_for(case: LabeledCase) -> BaseValidator:
+    factories: dict[Detector, Callable[[], BaseValidator]] = {
+        Detector.REST: RestCompatibilityValidator,
+        Detector.LEGACY_GRPC: GrpcCompatibilityValidator,
+        Detector.CYCLE: CyclicDependencyValidator,
+        Detector.SHARED_DATABASE: SharedPersistencyValidator,
     }
-    for case in labels["cases"]:
-        target = (manifest.parent / case["target"]).resolve()
-        if not target.is_relative_to(manifest.parent.resolve()) or not target.is_dir():
-            raise ValueError("Evaluation target must be inside the dataset")
-        detector = {"rest": RestCompatibilityValidator, "grpc": GrpcCompatibilityValidator}[
-            case["detector"]
-        ]()
-        started = perf_counter()
-        result = await detector.validate(target)
-        seconds = perf_counter() - started
-        if result.failure_reason:
-            raise ValueError(f"Detector incomplete: {result.failure_reason}")
-        expected = list(case["expected_issues"])
-        actual = [v.issue for v in result.violations]
-        remaining = list(actual)
-        matched = 0
-        for issue in expected:
-            candidate = next((i for i, value in enumerate(remaining) if issue == value), None)
-            if candidate is not None:
-                remaining.pop(candidate)
-                matched += 1
-        counts = {
-            "true_positive": matched,
-            "false_positive": len(remaining),
-            "false_negative": len(expected) - matched,
-            "true_negative_cases": int(
-                not expected and not actual and not result.coverage and not result.skipped_reason
-            ),
-            "unevaluated_cases": int(bool(result.coverage or result.skipped_reason)),
-        }
-        for key, value in counts.items():
-            totals[key] += value
-        rows.append(
-            {
-                "id": case["id"],
-                "source_fingerprint": fingerprint(target),
-                "detector": case["detector"],
-                "counts": counts,
-                "elapsed_seconds": seconds,
-                "actual_issues": actual,
-                "coverage": [c.to_dict() for c in result.coverage],
-            }
-        )
-    tp, fp, fn = totals["true_positive"], totals["false_positive"], totals["false_negative"]
+    return factories[case.detector]()
+
+
+def detector_fingerprint() -> str:
+    digest = hashlib.sha256()
+    inputs = (
+        *sorted((ROOT / "orchestrator").rglob("*.py")),
+        *sorted((ROOT / "orchestrator/rules").glob("*.yml")),
+        ROOT / "toolchain.lock.json",
+        ROOT / "uv.lock",
+        ROOT / "tools/java/MazeJavaFacts.java",
+    )
+    for path in inputs:
+        digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+async def evaluate(manifest: Path) -> dict[str, Any]:
+    dataset = load_manifest(manifest)
+    detector_identity = detector_fingerprint()
+    rows = []
+    totals = Counts()
+    for case in dataset.cases:
+        source_identity = fingerprint(case.target)
+        with tempfile.TemporaryDirectory(prefix="maze-evaluation-") as directory:
+            target = Path(directory).resolve() / "source"
+            shutil.copytree(case.target, target, symlinks=True)
+            isolated = replace(case, target=target)
+            if fingerprint(target) != source_identity:
+                raise ValueError(f"Evaluation source changed during copying: {case.id}")
+            started = perf_counter()
+            with extraction_scope(ExtractionCache(target)):
+                report = await run_validators((detector_for(isolated),), target)
+            result = report.results[0]
+            seconds = perf_counter() - started
+            if (
+                fingerprint(target) != source_identity
+                or fingerprint(case.target) != source_identity
+            ):
+                raise ValueError(f"Evaluation source changed during analysis: {case.id}")
+            counts = count_case(isolated, result)
+            totals += counts
+            rows.append(CaseResult(isolated, result, source_identity, seconds, counts).to_dict())
+    if hashlib.sha256(manifest.read_bytes()).hexdigest() != dataset.manifest_fingerprint:
+        raise ValueError("Evaluation manifest changed during analysis")
+    if detector_fingerprint() != detector_identity:
+        raise ValueError("Evaluation detector changed during analysis")
+    tp, fp, fn = totals.true_positive, totals.false_positive, totals.false_negative
+    fully_evaluated = not (
+        totals.unevaluated_cases or totals.missing_coverage or totals.unexpected_coverage
+    )
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "toolchain": dict(tool_versions()),
-        "manifest_fingerprint": hashlib.sha256(manifest.read_bytes()).hexdigest(),
-        "detector_fingerprint": hashlib.sha256(
-            b"".join(
-                p.read_bytes()
-                for p in (
-                    *sorted((Path(__file__).resolve().parents[1]).rglob("*.py")),
-                    ROOT / "toolchain.lock.json",
-                    ROOT / "tools/java/MazeJavaFacts.java",
-                )
-            )
-        ).hexdigest(),
-        "label_provenance": labels["label_provenance"],
-        "counts": totals,
-        "precision": tp / (tp + fp) if tp + fp else None,
-        "recall": tp / (tp + fn) if tp + fn else None,
+        "manifest_fingerprint": dataset.manifest_fingerprint,
+        "detector_fingerprint": detector_identity,
+        "label_provenance": dataset.provenance,
+        "counts": totals.to_dict(),
+        "precision": tp / (tp + fp) if fully_evaluated and tp + fp else None,
+        "recall": tp / (tp + fn) if fully_evaluated and tp + fn else None,
         "cases": rows,
-        "scope": "Synthetic static cases; no dynamic ground truth or general accuracy claim.",
+        "scope": "Hand-authored static regression cases; framework source fragments, not dynamic ground truth or general accuracy evidence.",
     }
 
 
@@ -102,6 +109,8 @@ def main() -> int:
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
+    if args.output.resolve().is_relative_to(args.manifest.parent.resolve()):
+        parser.error("Evaluation output must be outside the dataset")
     result = asyncio.run(evaluate(args.manifest))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
@@ -109,6 +118,8 @@ def main() -> int:
         result["counts"]["false_positive"] > 0
         or result["counts"]["false_negative"] > 0
         or result["counts"]["unevaluated_cases"] > 0
+        or result["counts"]["missing_coverage"] > 0
+        or result["counts"]["unexpected_coverage"] > 0
     )
 
 
