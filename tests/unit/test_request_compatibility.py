@@ -1,0 +1,85 @@
+"""Request shape comparison must preserve direction and unresolved serialization."""
+
+import unittest
+from dataclasses import replace
+
+from orchestrator.core.java_facts import JavaDto, JavaField
+from orchestrator.core.rest import RestOperation
+from orchestrator.logical_analysis.contract_analysis.request_compatibility import (
+    request_compatibility,
+)
+
+
+class RequestCompatibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.call = RestOperation(
+            "consumer",
+            "producer",
+            "Client.java",
+            1,
+            "POST",
+            "/items",
+            request_type="java.lang.Integer",
+            request_present=True,
+            request_body_known=True,
+            request_media=("application/json",),
+        )
+
+    def body(self, schema, extra=None):
+        return {
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": schema}, **(extra or {})},
+            }
+        }
+
+    def test_scalar_direction_and_composed_or_raw_shapes_are_conservative(self):
+        integer = self.call
+        number = replace(integer, request_type="java.lang.Double")
+        clean, gaps = request_compatibility(integer, (), self.body({"type": "number"}), {})
+        self.assertFalse(clean)
+        self.assertTrue(gaps)
+        issues, _ = request_compatibility(number, (), self.body({"type": "integer"}), {})
+        self.assertEqual(len(issues), 1)
+        for call, schema in [
+            (number, {"type": "integer", "oneOf": []}),
+            (replace(integer, request_type="java.lang.String"), {"type": "integer"}),
+        ]:
+            issues, gaps = request_compatibility(call, (), self.body(schema), {})
+            self.assertFalse(issues)
+            self.assertTrue(gaps)
+
+    def test_required_fields_and_unknown_dto_policy_are_separate(self):
+        call = replace(self.call, request_type="Item")
+        dto = JavaDto(
+            "consumer", "Item.java", 1, "Item", (JavaField("name", "java.lang.String", 1),)
+        )
+        operation = self.body(
+            {
+                "type": "object",
+                "required": ["id"],
+                "properties": {"id": {"type": "integer"}, "name": {"type": "boolean"}},
+            }
+        )
+        issues, gaps = request_compatibility(call, (dto,), operation, {})
+        self.assertEqual(len(issues), 2)
+        self.assertTrue(gaps)
+        unknown = replace(dto, limits=("Custom serialization is unsupported.",))
+        issues, gaps = request_compatibility(call, (unknown,), operation, {})
+        self.assertFalse(issues)
+        self.assertEqual(gaps, unknown.limits)
+
+    def test_absent_body_and_media_selection_do_not_guess(self):
+        operation = self.body({"type": "boolean"}, {"text/plain": {"schema": {"type": "string"}}})
+        absent = replace(self.call, request_present=False, request_type=None)
+        issues, gaps = request_compatibility(absent, (), operation, {})
+        self.assertEqual(len(issues), 1)
+        self.assertFalse(gaps)
+        unknown = replace(self.call, request_media=None)
+        issues, gaps = request_compatibility(unknown, (), operation, {})
+        self.assertFalse(issues)
+        self.assertTrue(gaps)
+        alternatives = replace(self.call, request_media=("application/json", "text/plain"))
+        issues, gaps = request_compatibility(alternatives, (), operation, {})
+        self.assertFalse(issues)
+        self.assertTrue(any("alternatives" in gap for gap in gaps))

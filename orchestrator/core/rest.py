@@ -38,6 +38,9 @@ class RestOperation:
     request_body_known: bool = False
     response_kind: JavaResponseKind = JavaResponseKind.DECLARATION
     call_name: str | None = None
+    request_type: str | None = None
+    request_present: bool | None = None
+    request_media: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -498,7 +501,11 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
             class_path = None
         configured = value
         if "://" in configured and class_path is not None:
-            class_path = "/".join((urlsplit(configured).path.strip("/"), class_path.strip("/")))
+            class_path = "/".join(
+                prefix
+                for prefix in (urlsplit(configured).path.strip("/"), class_path.strip("/"))
+                if prefix
+            )
         elif "${" in configured:
             class_path = "${unresolved}"
         class_path, class_query, class_query_known = _route_uri(class_path)
@@ -557,7 +564,8 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
                 continue
             method_path, method_query, method_query_known = _route_uri(method_path)
             path = (
-                "/" + "/".join(p.strip("/") for p in (class_path, method_path) if p)
+                "/"
+                + "/".join(p.strip("/") for p in (class_path, method_path) if p and p.strip("/"))
                 if method_path is not None and class_path is not None
                 else None
             )
@@ -653,7 +661,33 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
             response_type = next(iter(types)) if len(types) == 1 else "?ambiguous"
         else:
             response_type = "?" + operation.response_type if operation.response_type else None
-        operations.append(replace(operation, response_type=response_type))
+        requests = [
+            r
+            for r in java.requests
+            if r.file == operation.file
+            and r.kind is operation.response_kind
+            and r.first <= operation.line <= r.last
+        ]
+        if requests:
+            width = min(r.last - r.first for r in requests)
+            signatures = {
+                (r.type, r.present, r.media) for r in requests if r.last - r.first == width
+            }
+        else:
+            signatures = set()
+        request_type, present, media = (
+            next(iter(signatures)) if len(signatures) == 1 else (None, None, None)
+        )
+        operations.append(
+            replace(
+                operation,
+                response_type=response_type,
+                request_type=request_type,
+                request_present=present,
+                request_media=media,
+                request_body_known=present is not None,
+            )
+        )
     return replace(
         rest,
         operations=tuple(operations),
