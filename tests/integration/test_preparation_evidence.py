@@ -99,11 +99,7 @@ class PreparationEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 logical, analysis=AnalysisReport(clean_results, logical.analysis.scope)
             )
             serialized = [report.to_dict() for report in reports]
-            self.assertTrue(
-                DecisionPolicy()
-                .evaluate(serialized, {"local": "local"})
-                .allowed
-            )
+            self.assertTrue(DecisionPolicy().evaluate(serialized, {"local": "local"}).allowed)
             self.assertFalse(
                 DecisionPolicy(require_complete_coverage=True)
                 .evaluate(serialized, {"local": "local"})

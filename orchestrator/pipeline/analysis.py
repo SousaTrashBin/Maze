@@ -100,7 +100,8 @@ async def _analyze_logical(
 ) -> PillarReport:
     scope = (
         LogicalScope.CORE_AND_SUPPORTING_CHECKS
-        if include_supporting_checks else LogicalScope.MICROSERVICE_CORE
+        if include_supporting_checks
+        else LogicalScope.MICROSERVICE_CORE
     )
     identity = report_identity(prepared, Pillar.LOGICAL)
     baseline = prepared.baseline

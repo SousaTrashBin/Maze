@@ -135,9 +135,7 @@ async def execute(args: argparse.Namespace) -> int:
     for pillar_report in pillar_reports:
         write_pillar(pillar_report, args.output / pillar_report.pillar.value)
     serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]
-    decision = DecisionPolicy().evaluate(
-        serialized, {args.sample: args.revision}
-    )
+    decision = DecisionPolicy().evaluate(serialized, {args.sample: args.revision})
     write_decision(decision, args.output / "decision", serialized)
     print((args.output / "decision/summary.md").read_text())
     return int(not decision.allowed)

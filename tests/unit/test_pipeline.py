@@ -156,9 +156,7 @@ class PipelinePolicyTests(unittest.TestCase):
             skipped[0]["coverage_complete"] = False
             self.assertTrue(policy.evaluate(skipped, expected).allowed)
             self.assertFalse(
-                DecisionPolicy(require_complete_coverage=True)
-                .evaluate(skipped, expected)
-                .allowed
+                DecisionPolicy(require_complete_coverage=True).evaluate(skipped, expected).allowed
             )
         core = reports(LogicalScope.MICROSERVICE_CORE)
         extended = reports(LogicalScope.CORE_AND_SUPPORTING_CHECKS)
@@ -180,4 +178,3 @@ class PipelinePolicyTests(unittest.TestCase):
                 expected,
             ).allowed
         )
-

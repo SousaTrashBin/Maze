@@ -60,4 +60,3 @@ class GateInventoryCliTests(unittest.TestCase):
                         for reason in decision["reasons"]
                     )
                 )
-
