@@ -11,6 +11,13 @@ def write_pillar(report: PillarReport, directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "report.json").write_text(json.dumps(report.to_dict(), indent=2) + "\n")
     with (directory / "report.txt").open("w") as stream:
+        if report.analysis_settings:
+            print(
+                f"Analysis settings: scope={report.analysis_settings.scope.value}, "
+                f"chain length={report.analysis_settings.chain_length}, "
+                f"hub degree={report.analysis_settings.hub_degree}\n",
+                file=stream,
+            )
         if report.analysis:
             TextReporter().render(report.analysis, stream=stream)
         else:
@@ -20,6 +27,12 @@ def write_pillar(report: PillarReport, directory: Path) -> None:
         f"Source revision: `{report.source_revision}`\n\n"
         f"Affected services: {', '.join(report.affected_services) or 'none'}\n\n"
     )
+    if report.analysis_settings:
+        summary += (
+            f"Chain length: {report.analysis_settings.chain_length}; "
+            f"hub degree: {report.analysis_settings.hub_degree}.\n\n"
+            f"Settings fingerprint: `{report.analysis_settings.fingerprint}`\n\n"
+        )
     if report.analysis:
         if report.analysis.scope is not None:
             summary += f"Logical scope: `{report.analysis.scope.value}`\n\n"
