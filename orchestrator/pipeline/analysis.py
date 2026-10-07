@@ -10,6 +10,7 @@ from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import AnalysisReport, AnalysisStatus, LogicalScope, ValidationResult
 from orchestrator.core.runner import run_validators
 from orchestrator.core.services import owner
+from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.core.toolchain import tool_versions
 from orchestrator.logical_analysis.registry import build_validators
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
@@ -98,10 +99,12 @@ class LogicalAnalyzer:
 async def _analyze_logical(
     prepared: PreparedAnalysis, chain_length: int, hub_degree: int, include_supporting_checks: bool
 ) -> PillarReport:
-    scope = (
+    settings = LogicalAnalysisSettings(
+        chain_length,
+        hub_degree,
         LogicalScope.CORE_AND_SUPPORTING_CHECKS
         if include_supporting_checks
-        else LogicalScope.MICROSERVICE_CORE
+        else LogicalScope.MICROSERVICE_CORE,
     )
     identity = report_identity(prepared, Pillar.LOGICAL)
     baseline = prepared.baseline
@@ -117,9 +120,9 @@ async def _analyze_logical(
         )
     validators = build_validators(
         baseline=baseline,
-        chain_length=chain_length,
-        hub_degree=hub_degree,
-        include_supporting_checks=include_supporting_checks,
+        chain_length=settings.chain_length,
+        hub_degree=settings.hub_degree,
+        include_supporting_checks=settings.scope is LogicalScope.CORE_AND_SUPPORTING_CHECKS,
     )
     # Legacy validators still read source through invocation-scoped adapters.
     # This bridge is confined to logical analysis; future pillars receive the model
@@ -160,7 +163,7 @@ async def _analyze_logical(
         )
     report = AnalysisReport(
         results,
-        scope,
+        settings.scope,
     )
     status = (
         PillarStatus.INCOMPLETE
@@ -169,7 +172,7 @@ async def _analyze_logical(
         if report.exit_code
         else PillarStatus.PASSED
     )
-    return replace(identity, status=status, analysis=report)
+    return replace(identity, status=status, analysis=report, analysis_settings=settings)
 
 
 async def analyze(

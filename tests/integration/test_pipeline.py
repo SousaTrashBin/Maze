@@ -87,6 +87,16 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ):
                 reports = await asyncio.gather(*(analyze(restored, pillar) for pillar in Pillar))
                 extended = await analyze(restored, Pillar.LOGICAL, include_supporting_checks=True)
+                sensitive = await analyze(restored, Pillar.LOGICAL, chain_length=2, hub_degree=1)
+                relaxed = await analyze(restored, Pillar.LOGICAL, chain_length=7, hub_degree=9)
+            for check in ("graph.message_chains", "graph.hublike_dependency"):
+                with self.subTest(check=check):
+                    low = next(r for r in sensitive.analysis.results if r.check_id == check)
+                    high = next(r for r in relaxed.analysis.results if r.check_id == check)
+                    self.assertTrue(low.violations)
+                    self.assertFalse(high.violations)
+            self.assertEqual(sensitive.to_dict()["analysis_settings"]["chain_length"], 2)
+            self.assertEqual(relaxed.to_dict()["analysis_settings"]["hub_degree"], 9)
             self.assertEqual(reports[0].to_dict()["logical_scope"], "microservice_core")
             self.assertEqual(extended.to_dict()["logical_scope"], "core_and_supporting_checks")
             default_names = {r["validator_name"] for r in reports[0].to_dict()["results"]}

@@ -5,6 +5,7 @@ from typing import Any
 
 from orchestrator.core.checks import LogicalCheckId, required_check_ids
 from orchestrator.core.models import LogicalScope
+from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.models import (
     PILLAR_REPORT_SCHEMA_VERSION,
     GateDecision,
@@ -54,7 +55,9 @@ class DecisionPolicy:
         required: frozenset[Pillar] = frozenset({Pillar.LOGICAL}),
         *,
         require_complete_coverage: bool = False,
+        expected_settings: LogicalAnalysisSettings | None = None,
     ) -> None:
+        self.expected_settings = expected_settings or LogicalAnalysisSettings()
         self.required = required
         self.require_complete_coverage = require_complete_coverage
 
@@ -103,7 +106,26 @@ class DecisionPolicy:
                 ):
                     raise ValueError("Unavailable analyzer must not invent metrics or results")
                 if pillar is Pillar.LOGICAL and status is not PillarStatus.NOT_IMPLEMENTED:
+                    settings = LogicalAnalysisSettings.from_dict(report.get("analysis_settings"))
+                    if report.get("settings_fingerprint") != settings.fingerprint:
+                        raise ValueError(
+                            "Analysis settings fingerprint differs from recorded settings"
+                        )
+                    if report.get("logical_scope") != settings.scope.value:
+                        raise ValueError("Logical scope contradicts recorded analysis settings")
+                    if settings != self.expected_settings:
+                        raise ValueError(
+                            "Analysis settings differ from scan plan: "
+                            f"expected {self.expected_settings.to_dict()}, recorded {settings.to_dict()}"
+                        )
                     _verify_check_inventory(report)
+                elif (
+                    report.get("analysis_settings") is not None
+                    or report.get("settings_fingerprint") is not None
+                ):
+                    raise ValueError(
+                        "Unavailable or non-logical analyzer must not claim logical settings"
+                    )
                 key = sample, pillar
                 if key in indexed:
                     raise ValueError("Duplicate pillar report")

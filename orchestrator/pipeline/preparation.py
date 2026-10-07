@@ -72,6 +72,7 @@ def rules_fingerprint() -> str:
             "diagnostics.py",
             "models.py",
             "checks.py",
+            "settings.py",
             "base_validator.py",
             "runner.py",
         )
