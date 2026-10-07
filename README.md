@@ -49,6 +49,30 @@ possible dependencies when explicit broker/topic configuration matches. Custom
 factories, unresolved peers and other messaging systems retain coverage gaps;
 delivery, consumer-group routing and messaging payload compatibility are not inferred.
 
+### Service identity convention
+
+Use a consistent service name across its folder, application configuration, Compose
+entry and client destination. Lowercase names with hyphens are recommended for new
+services; existing underscore and CamelCase spellings are supported. For local-name
+lookup, `payment_service`, `PaymentService` and `payment-service` all use the key
+`paymentservice`. Original service IDs remain in findings, graph nodes and artifacts. This normalizes
+lookup values; source declarations and configuration property keys are not rewritten.
+
+| Where | Convention |
+| --- | --- |
+| Service folder and `spring.application.name` / `quarkus.application.name` | Use the same logical service name; case, underscores and hyphens may vary |
+| Compose service aliases, literal URL hosts, Feign names and Quarkus configured destinations | Match a discovered local service or a known application/Compose alias |
+| Generated contract filename prefix, such as `PaymentService_openapi.json` | Uses the same resolver and collision rules as HTTP destinations |
+| Explicit `maze-contracts.json` ownership keys | Use the exact discovered service ID |
+| Java classes/variables, routes, query parameters, Kafka topics and broker addresses | Keep their own naming rules; they do not establish service identity |
+
+Normalized aliases must identify one service. When two owners share a lookup key,
+even an exact spelling stays ambiguous. External Compose services remain excluded
+from local dependency inference. Domains, paths and unresolved expressions are not
+flattened into local names. Suffix matching remains a conservative fallback after
+full alias matching. The convention does not resolve dynamic wiring or establish
+which calls execute. Regenerate saved preparation after these resolver changes.
+
 ### Infrastructure Analysis
 
 | Validator | Description | Spring | Quarkus |
