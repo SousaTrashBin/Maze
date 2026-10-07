@@ -277,7 +277,7 @@ schema 10; regenerate artifacts produced by earlier versions.
 uv run python -m orchestrator.pipeline run --target services --output reports
 ```
 
-Pillar reports use schema 2 and include a stable `check_id` on each logical result.
+Pillar reports use schema 3 and include a stable `check_id` on each logical result.
 The gate requires exactly eleven checks for `microservice_core`, or fifteen for
 `core_and_supporting_checks`. Missing, duplicate, unknown or out-of-scope checks
 block the gate, independently of display names and result ordering. The
@@ -288,6 +288,25 @@ Explicit skips retain their check ID and reason. They satisfy inventory presence
 but `--require-complete-coverage` rejects them. Scanner failures retain their identity
 and remain incomplete. Older pillar reports are rejected; regenerate preparation
 and reports after upgrading. Preparation schema remains 10.
+
+Logical reports record versioned `analysis_settings` and a `settings_fingerprint`.
+These settings include scope, chain length (default 4) and hub degree (default 5).
+The gate checks the recorded settings against its own configuration, including scope;
+missing, malformed or mismatched settings block acceptance. Security and energy
+placeholders record null settings.
+
+Use the same flags on separate analysis and gate stages:
+
+```bash
+uv run python -m orchestrator.pipeline gate --input reports --output decision \
+  --expected expected.json --chain-length 6 --hub-degree 8
+```
+
+Here `expected.json` maps sample names to expected revisions. The example expects
+core scope; add `--include-supporting-checks` to expect the extended scope.
+`run` uses its analysis flags as the intended gate configuration automatically.
+A gate invocation expects one configuration for all samples. The fingerprint detects
+settings inconsistencies; it does not authenticate the report or prove correct execution.
 
 Logical validation also includes bounded REST consumer-to-producer checks and
 replicated proto3 contract comparisons. Findings and explicit coverage gaps are

@@ -5,8 +5,9 @@ from enum import StrEnum
 from typing import Any
 
 from orchestrator.core.models import AnalysisReport
+from orchestrator.core.settings import LogicalAnalysisSettings
 
-PILLAR_REPORT_SCHEMA_VERSION = 2
+PILLAR_REPORT_SCHEMA_VERSION = 3
 
 
 class Pillar(StrEnum):
@@ -34,6 +35,7 @@ class PillarReport:
     baseline_fingerprint: str | None = None
     sample: str = "local"
     source_revision: str = "local"
+    analysis_settings: LogicalAnalysisSettings | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -51,6 +53,12 @@ class PillarReport:
             "warnings": self.analysis.warning_count if self.analysis else None,
             "results": [r.to_dict() for r in self.analysis.results] if self.analysis else [],
             "metrics": None,
+            "analysis_settings": self.analysis_settings.to_dict()
+            if self.analysis_settings
+            else None,
+            "settings_fingerprint": self.analysis_settings.fingerprint
+            if self.analysis_settings
+            else None,
             "logical_scope": self.analysis.scope.value
             if self.analysis and self.analysis.scope
             else None,

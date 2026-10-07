@@ -7,7 +7,9 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+from orchestrator.core.models import LogicalScope
 from orchestrator.core.scanner import ScanError
+from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import GateDecision, Pillar, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
@@ -44,6 +46,11 @@ def parser() -> argparse.ArgumentParser:
             )
     gate = stages.add_parser("gate")
     gate.add_argument("--require-complete-coverage", action="store_true")
+    gate.add_argument("--chain-length", type=int, default=4, help="Expected chain threshold")
+    gate.add_argument("--hub-degree", type=int, default=5, help="Expected hub threshold")
+    gate.add_argument(
+        "--include-supporting-checks", action="store_true", help="Expect supporting checks"
+    )
     gate.add_argument("--input", required=True, type=Path)
     gate.add_argument("--output", required=True, type=Path)
     gate.add_argument(
@@ -64,6 +71,17 @@ def parser() -> argparse.ArgumentParser:
 
 
 async def execute(args: argparse.Namespace) -> int:
+    settings = (
+        LogicalAnalysisSettings(
+            args.chain_length,
+            args.hub_degree,
+            LogicalScope.CORE_AND_SUPPORTING_CHECKS
+            if args.include_supporting_checks
+            else LogicalScope.MICROSERVICE_CORE,
+        )
+        if args.stage != "prepare"
+        else None
+    )
     if args.stage == "gate":
         reports = []
         errors = []
@@ -82,6 +100,7 @@ async def execute(args: argparse.Namespace) -> int:
         decision = DecisionPolicy(
             frozenset(args.require or [Pillar.LOGICAL]),
             require_complete_coverage=args.require_complete_coverage,
+            expected_settings=settings or LogicalAnalysisSettings(),
         ).evaluate(reports, expected, jobs)
         if errors:
             decision = GateDecision(False, decision.coverage, (*decision.reasons, *errors))
@@ -135,7 +154,9 @@ async def execute(args: argparse.Namespace) -> int:
     for pillar_report in pillar_reports:
         write_pillar(pillar_report, args.output / pillar_report.pillar.value)
     serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]
-    decision = DecisionPolicy().evaluate(serialized, {args.sample: args.revision})
+    decision = DecisionPolicy(expected_settings=settings or LogicalAnalysisSettings()).evaluate(
+        serialized, {args.sample: args.revision}
+    )
     write_decision(decision, args.output / "decision", serialized)
     print((args.output / "decision/summary.md").read_text())
     return int(not decision.allowed)

@@ -5,6 +5,7 @@ from copy import deepcopy
 
 from orchestrator.core.checks import LogicalCheckId, required_check_ids
 from orchestrator.core.models import AnalysisReport, LogicalScope, ValidationResult
+from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
 
@@ -40,6 +41,7 @@ class PipelinePolicyTests(unittest.TestCase):
                 rule_fingerprint="rules",
                 sample="orders",
                 source_revision="abc",
+                analysis_settings=LogicalAnalysisSettings() if pillar is Pillar.LOGICAL else None,
                 analysis=AnalysisReport(
                     tuple(
                         ValidationResult(validator_name="Display label", check_id=check.value)
@@ -108,6 +110,9 @@ class PipelinePolicyTests(unittest.TestCase):
                     source_fingerprint="source",
                     rule_fingerprint="rules",
                     analysis=analysis if p is Pillar.LOGICAL else None,
+                    analysis_settings=LogicalAnalysisSettings(scope=scope)
+                    if p is Pillar.LOGICAL
+                    else None,
                 ).to_dict()
                 for p in Pillar
             ]
@@ -115,6 +120,8 @@ class PipelinePolicyTests(unittest.TestCase):
         policy = DecisionPolicy()
         expected = {"local": "local"}
         for scope in LogicalScope:
+            settings = LogicalAnalysisSettings(scope=scope)
+            policy = DecisionPolicy(expected_settings=settings)
             clean = reports(scope)
             self.assertTrue(policy.evaluate(clean, expected).allowed)
             for kind in (
@@ -156,7 +163,9 @@ class PipelinePolicyTests(unittest.TestCase):
             skipped[0]["coverage_complete"] = False
             self.assertTrue(policy.evaluate(skipped, expected).allowed)
             self.assertFalse(
-                DecisionPolicy(require_complete_coverage=True).evaluate(skipped, expected).allowed
+                DecisionPolicy(require_complete_coverage=True, expected_settings=settings)
+                .evaluate(skipped, expected)
+                .allowed
             )
         core = reports(LogicalScope.MICROSERVICE_CORE)
         extended = reports(LogicalScope.CORE_AND_SUPPORTING_CHECKS)
@@ -177,4 +186,86 @@ class PipelinePolicyTests(unittest.TestCase):
                 ],
                 expected,
             ).allowed
+        )
+
+    def test_settings_must_match_independent_plan_and_recorded_scope(self):
+        settings = LogicalAnalysisSettings(chain_length=7, hub_degree=9)
+        reports = [
+            PillarReport(
+                pillar=pillar,
+                status=PillarStatus.PASSED
+                if pillar is Pillar.LOGICAL
+                else PillarStatus.NOT_IMPLEMENTED,
+                source_fingerprint="source",
+                rule_fingerprint="rules",
+                analysis=AnalysisReport(
+                    tuple(
+                        ValidationResult(validator_name="Check", check_id=check.value)
+                        for check in sorted(required_check_ids(settings.scope))
+                    ),
+                    settings.scope,
+                )
+                if pillar is Pillar.LOGICAL
+                else None,
+                analysis_settings=settings if pillar is Pillar.LOGICAL else None,
+            ).to_dict()
+            for pillar in Pillar
+        ]
+        expected = {"local": "local"}
+        policy = DecisionPolicy(expected_settings=settings)
+        self.assertTrue(policy.evaluate(reports, expected).allowed)
+        self.assertFalse(DecisionPolicy().evaluate(reports, expected).allowed)
+        for mutation in (
+            "missing",
+            "fingerprint",
+            "changed threshold",
+            "scope",
+            "bool",
+            "version",
+            "extra",
+        ):
+            bad = deepcopy(reports)
+            config = bad[0]["analysis_settings"]
+            if mutation == "missing":
+                bad[0].pop("analysis_settings")
+            elif mutation == "fingerprint":
+                bad[0]["settings_fingerprint"] = "other"
+            elif mutation == "changed threshold":
+                config["hub_degree"] = 10
+                bad[0]["settings_fingerprint"] = LogicalAnalysisSettings.from_dict(
+                    config
+                ).fingerprint
+            elif mutation == "scope":
+                bad[0]["logical_scope"] = LogicalScope.CORE_AND_SUPPORTING_CHECKS.value
+            elif mutation == "bool":
+                config["chain_length"] = True
+            elif mutation == "version":
+                config["schema_version"] = True
+            else:
+                config["unknown"] = 1
+            with self.subTest(mutation=mutation):
+                decision = policy.evaluate(bad, expected)
+                self.assertFalse(decision.allowed)
+                self.assertNotIn(Pillar.LOGICAL, decision.coverage)
+        bad = deepcopy(reports)
+        bad[1]["analysis_settings"] = settings.to_dict()
+        self.assertFalse(policy.evaluate(bad, expected).allowed)
+
+    def test_settings_reject_invalid_thresholds_and_have_stable_identity(self):
+        for field, values in (
+            ("chain_length", (True, 1, 4.0, "4")),
+            ("hub_degree", (False, 0, 5.0, "5")),
+        ):
+            for value in values:
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    LogicalAnalysisSettings.from_dict(
+                        LogicalAnalysisSettings().to_dict() | {field: value}
+                    )
+        settings = LogicalAnalysisSettings()
+        reordered = dict(reversed(list(settings.to_dict().items())))
+        self.assertEqual(
+            LogicalAnalysisSettings.from_dict(reordered).fingerprint, settings.fingerprint
+        )
+        self.assertNotEqual(
+            LogicalAnalysisSettings(chain_length=5).fingerprint, settings.fingerprint
         )

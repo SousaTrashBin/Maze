@@ -11,7 +11,8 @@ from unittest.mock import patch
 import yaml
 
 from orchestrator.core.cache import extraction_scope
-from orchestrator.core.models import AnalysisReport
+from orchestrator.core.models import AnalysisReport, LogicalScope
+from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
 from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import CyclicDependencyValidator
 from orchestrator.pipeline import DecisionPolicy, Pillar, PreparedAnalysis, analyze, prepare
@@ -99,9 +100,22 @@ class PreparationEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 logical, analysis=AnalysisReport(clean_results, logical.analysis.scope)
             )
             serialized = [report.to_dict() for report in reports]
-            self.assertTrue(DecisionPolicy().evaluate(serialized, {"local": "local"}).allowed)
+            self.assertTrue(
+                DecisionPolicy(
+                    expected_settings=LogicalAnalysisSettings(
+                        scope=LogicalScope.CORE_AND_SUPPORTING_CHECKS
+                    )
+                )
+                .evaluate(serialized, {"local": "local"})
+                .allowed
+            )
             self.assertFalse(
-                DecisionPolicy(require_complete_coverage=True)
+                DecisionPolicy(
+                    require_complete_coverage=True,
+                    expected_settings=LogicalAnalysisSettings(
+                        scope=LogicalScope.CORE_AND_SUPPORTING_CHECKS
+                    ),
+                )
                 .evaluate(serialized, {"local": "local"})
                 .allowed
             )
