@@ -41,7 +41,7 @@ Supported dependency extraction patterns: `@FeignClient` (including literal URLs
 Supported Spring Kafka and Quarkus reactive messaging declarations also contribute
 possible dependencies when explicit broker/topic configuration matches. Custom
 factories, unresolved peers and other messaging systems retain coverage gaps;
-delivery and consumer-group routing are not inferred. See [messaging scope](docs/pipeline.md#literature-driven-logical-checks).
+delivery and consumer-group routing are not inferred.
 
 ### Infrastructure Analysis
 
@@ -77,8 +77,7 @@ make setup
 ```
 
 Setup installs locked Python dependencies and checksum-pinned oasdiff, Buf and
-JavaParser tools. Target applications are never built or started. See
-[toolchain setup and coverage limits](docs/pipeline.md#pinned-analyzer-setup).
+JavaParser tools. Target applications are never built or started.
 
 ---
 
@@ -238,8 +237,8 @@ uv run python -m unittest discover -s tests/e2e -v
 
 ## Staged CI pipeline
 
-See [pipeline architecture and CLI](docs/pipeline.md) for shared extraction, parallel
-analysis pillars, affected-service scope, baseline checks, and unified decision reports.
+The staged pipeline shares extraction across analysis pillars and preserves affected-service
+scope, baseline checks and unified decision reports.
 
 ```bash
 uv run python -m orchestrator.pipeline run --target services --output reports
