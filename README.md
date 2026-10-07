@@ -248,9 +248,9 @@ filename pattern or custom runner is required.
 
 | Layer | Tests | What runs |
 |---|---:|---|
-| Unit | — | Result/report invariants, normal/debug text presentation, database identity, service resolution, REST extraction, runner failure/cancellation and fail-closed pipeline/runtime evidence policy |
-| Integration | — | Real oasdiff, JavaParser and Buf; REST query/server/response regressions; shared REST/topology extraction, Kafka bindings/cycles/fan-out/ambiguity, declaration-owned version/layering and loop candidates; portable preparation without rescanning; portable request facts |
-| E2E | — | Fresh CLI scans with passing/failing repositories and a runtime plan that makes no endpoint calls |
+| Unit | — | Result/report invariants, normal/debug text presentation, database identity, service resolution, REST extraction, runner failure/cancellation and fail-closed pipeline/runtime evidence policy; evaluation label/count invariants |
+| Integration | — | Real oasdiff, JavaParser and Buf; REST query/server/response regressions; shared REST/topology extraction, Kafka bindings/cycles/fan-out/ambiguity, declaration-owned version/layering and loop candidates; portable preparation without rescanning; eighteen labeled cross-service cases; portable request facts |
+| E2E | — | Fresh CLI scans with passing/failing repositories and a runtime plan that makes no endpoint calls; partial evaluation evidence and dataset isolation |
 
 The integration and E2E tests require the installed Semgrep dependency and pinned
 analyzer tools from `make setup`. Missing tools
@@ -301,6 +301,21 @@ media remain unknown. Explicit custom client serializers, unsupported DTO annota
 composed schemas, generic/nested shapes and ambiguous media preserve coverage gaps.
 Runtime field values, nullability and serializer behavior are not guaranteed.
 JSON reports identify request findings with `rest.request_compatibility`.
+
+The hand-authored corpus contains eighteen cross-service source-fragment cases:
+
+```bash
+uv run python -m orchestrator.evaluation \
+  --manifest tests/fixtures/labeled/cross-service/manifest.json \
+  --output /tmp/maze-evaluation.json
+```
+
+Eight expected findings match, five cases are clean and seven retain expected coverage
+gaps, with no label mismatches or scanner failures. The command exits 1 for partial
+evidence; aggregate precision/recall remain null. Four legacy cases are separate.
+These are regression labels, not representative accuracy or runtime ground truth.
+Reports include fingerprints, timing, findings and coverage. Sources are scanned from
+isolated temporary copies; target applications are never built or executed.
 
 Project documentation and research notes are kept locally under the ignored documentation
 directory; they are not distributed through Git. This README records the public usage
