@@ -5,6 +5,7 @@ from io import StringIO
 
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.diagnostics import buf_message
 from orchestrator.core.models import AnalysisReport, Severity, ValidationResult, Violation
 
 
@@ -43,7 +44,7 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("[WARNING] Client.java:10 - Finding WARNING", output)
         self.assertIn("[ERROR] Scanner - Analysis incomplete: Scanner unavailable", output)
         self.assertIn("Summary: 2 error(s), 1 warning(s).", output)
-        self.assertIn("CI/CD Pipeline Failed", output)
+        self.assertIn("Validation failed", output)
         self.assertIn("    > call();\n    > next();", output)
         for hidden in ("[INFO]", "[COVERAGE", "Bounded policy", "Clean", "No baseline", "\033["):
             self.assertNotIn(hidden, output)
@@ -88,7 +89,13 @@ class ReportingTests(unittest.TestCase):
                     file="history/src/main/proto/training.proto",
                     line_number=0,
                     line_content="app.TrainingService",
-                    issue=f"Buf {rule}: {message} (analysis -> history; app.TrainingService)",
+                    issue=f"gRPC schema mismatch: {buf_message(message)}",
+                    details=(
+                        "RPC service: app.TrainingService",
+                        "Schema comparison: history against reference analysis",
+                    ),
+                    rule_id=f"buf.{rule}",
+                    tool_message=message,
                 )
                 for rule, message in messages
             ),
@@ -103,18 +110,17 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("missing field source (#2)", output)
         self.assertIn("uses field #1 named 'matchId'", output)
         self.assertIn("Schema comparison: history against reference analysis", output)
-        self.assertIn("RPC: app.TrainingService", output)
+        self.assertIn("RPC service: app.TrainingService", output)
         finding_lines = [line for line in output.splitlines() if line.startswith("  [ERROR]")]
         self.assertEqual(len(finding_lines), 2)
         self.assertIn("missing field source (#2)", finding_lines[0])
         self.assertIn("uses field #1 named 'matchId'", finding_lines[1])
-        self.assertIn("    > RPC: app.TrainingService", output)
+        self.assertIn("    > RPC service: app.TrainingService", output)
         self.assertNotIn("\n      ", output)
-        self.assertEqual(output.count("runtime client/server roles are unknown"), 1)
         self.assertNotIn("FIELD_SAME_NAME", output)
         self.assertNotIn("analysis -> history", output)
         debug = StringIO()
         TextReporter(debug=True).render(report, stream=debug)
-        self.assertIn("Rule: Buf FIELD_SAME_NAME", debug.getvalue())
+        self.assertIn("Rule: buf.FIELD_SAME_NAME", debug.getvalue())
         self.assertEqual(result.to_dict(), evidence)
         self.assertEqual(report.error_count, 2)

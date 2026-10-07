@@ -46,7 +46,7 @@ class GrpcSchemaValidator(ContractAnalysisValidator):
 
     @property
     def specificity_name(self) -> str:
-        return "GRPC Schema"
+        return "Protobuf Declaration Hygiene"
 
     @property
     def description(self) -> str:

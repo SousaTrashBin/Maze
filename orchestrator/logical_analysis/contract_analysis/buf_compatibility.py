@@ -17,7 +17,7 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
 
     @property
     def specificity_name(self) -> str:
-        return "GRPC Compatibility"
+        return "gRPC Compatibility"
 
     @property
     def description(self) -> str:
@@ -38,7 +38,8 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
                 )
         if not facts.images and not facts.baseline_images and not facts.coverage:
             return ValidationResult(
-                validator_name=self.name, skipped_reason="No existing protobuf contracts found."
+                validator_name=self.name,
+                skipped_reason="No existing protobuf contracts found.",
             )
         violations, coverage, _ = await compare_buf(facts)
         binding = CoverageIssue(

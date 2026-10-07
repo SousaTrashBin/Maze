@@ -76,7 +76,9 @@ async def compare_openapi(
                         file=f"{service} OpenAPI Spec",
                         line_number=0,
                         line_content=location,
-                        issue=f"{row['id']}: {row['text']}",
+                        issue=f"OpenAPI compatibility: {row['text']}",
+                        rule_id=f"oasdiff.{row['id']}",
+                        tool_message=row["text"],
                     )
                 )
     return tuple(findings)

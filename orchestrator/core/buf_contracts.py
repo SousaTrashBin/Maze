@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.diagnostics import buf_message
 from orchestrator.core.models import Severity, Violation
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import IGNORED, Service, discover_services, owner
@@ -168,7 +169,13 @@ async def _compare(left: ProtoImage, right: ProtoImage, identity: str) -> tuple[
                     file=location,
                     line_number=0,
                     line_content=identity,
-                    issue=f"Buf {row['type']}: {row['message']} ({left.service} -> {right.service}; {identity})",
+                    issue=f"gRPC schema mismatch: {buf_message(row['message'])}",
+                    details=(
+                        f"RPC service: {identity}",
+                        f"Schema comparison: {right.service} against reference {left.service}",
+                    ),
+                    rule_id=f"buf.{row['type']}",
+                    tool_message=row["message"],
                 )
             )
         return tuple(findings)

@@ -12,7 +12,7 @@ import networkx as nx
 
 from orchestrator.core.base_validator import BaseValidator, TargetPath
 from orchestrator.core.cache import CURRENT_EXTRACTION
-from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.models import ValidationResult, Violation
 from orchestrator.core.topology import (
     CommunicationKind,
@@ -69,12 +69,15 @@ class GraphAnalysisValidator(BaseValidator):
     async def _build_graph(target: Path) -> nx.DiGraph:
         return await extract_topology(target)
 
-    def graph_result(self, graph: nx.DiGraph, violations: Iterable[Violation]) -> ValidationResult:
+    def graph_result(
+        self,
+        graph: nx.DiGraph,
+        violations: Iterable[Violation],
+        *,
+        additional_coverage: tuple[CoverageIssue, ...] = (),
+    ) -> ValidationResult:
         violations = tuple(violations)
-        coverage = list(graph.graph.get("coverage", ()))
-        for violation in violations:
-            if violation.issue.startswith(("Cycle findings capped", "Chain search budget reached")):
-                coverage.append(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 1, violation.issue))
+        coverage = (*graph.graph.get("coverage", ()), *additional_coverage)
         unresolved = graph.graph.get("unresolved_calls", ())
         notes: tuple[str, ...] = (
             "Topology edges express possible dependencies; execution conditions and request-level chains are unknown.",

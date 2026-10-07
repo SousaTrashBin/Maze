@@ -99,6 +99,12 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             findings, _, _ = await compare_buf(changed)
             self.assertTrue(any("stream" in finding.issue.lower() for finding in findings))
             self.assertTrue(all(finding.file.endswith("shop.proto") for finding in findings))
+            for finding in findings:
+                self.assertTrue(finding.issue.startswith("gRPC schema mismatch:"))
+                self.assertTrue(finding.rule_id.startswith("buf."))
+                self.assertTrue(finding.tool_message)
+                self.assertEqual(finding.to_dict()["issue"], finding.issue)
+                self.assertIn("RPC service: shop.Shop", finding.details)
             self.assertEqual(list(target.rglob("*.class")), [])
 
     async def test_buf_baseline_additions_are_directional_and_unrelated_types_are_ignored(self):

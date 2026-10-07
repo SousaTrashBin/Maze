@@ -69,6 +69,11 @@ def rules_fingerprint() -> str:
             "protobuf.py",
             "application.py",
             "coverage.py",
+            "diagnostics.py",
+            "models.py",
+            "checks.py",
+            "base_validator.py",
+            "runner.py",
         )
     )
     inputs.extend(

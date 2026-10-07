@@ -1,4 +1,5 @@
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
@@ -6,7 +7,7 @@ from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysi
 class MessageChainsValidator(GraphAnalysisValidator):
     """
     Concrete Validator to detect the Message Chains bad smell.
-    Uses NetworkX to find simple paths that exceed a safe threshold length.
+    Uses NetworkX to find simple paths that reach a configurable service count.
     """
 
     MAX_FINDINGS = 1000
@@ -27,6 +28,7 @@ class MessageChainsValidator(GraphAnalysisValidator):
 
     async def validate(self, target_dir: TargetPath) -> ValidationResult:
         violations = []
+        coverage = []
         graph = await self.get_graph(target_dir)
         unique_chains = set()
         expansions = 0
@@ -49,8 +51,16 @@ class MessageChainsValidator(GraphAnalysisValidator):
                         stack.append((*path, successor))
             if len(unique_chains) >= self.MAX_FINDINGS or truncated:
                 break
-        maximal_chains = [" ➔ ".join(path) for path in sorted(unique_chains)]
+        maximal_chains = [" -> ".join(path) for path in sorted(unique_chains)]
         if len(unique_chains) >= self.MAX_FINDINGS or truncated:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    ".",
+                    0,
+                    "Chain search budget reached; additional chains may exist.",
+                )
+            )
             violations.append(
                 Violation(
                     severity=Severity.WARNING,
@@ -67,7 +77,7 @@ class MessageChainsValidator(GraphAnalysisValidator):
                     file="Topology Graph",
                     line_number=0,
                     line_content=chain_str,
-                    issue="Message Chain Smell: Static dependency path reaches the configured depth (runtime synchrony is unknown). Runtime latency and failure propagation are not established.",
+                    issue=f"Message-chain candidate: dependency path includes {self.chain_length} services (configured threshold). Execution order, latency and failure propagation are unknown.",
                 )
             )
-        return self.graph_result(graph, violations)
+        return self.graph_result(graph, violations, additional_coverage=tuple(coverage))

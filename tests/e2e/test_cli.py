@@ -46,7 +46,7 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("[COVERAGE", output)
         self.assertNotIn("[SKIPPED]", output)
         self.assertIn("Summary: 0 error(s), 0 warning(s).", output)
-        self.assertIn("CI/CD Pipeline Passed.", output)
+        self.assertIn("Validation passed for the selected checks.", output)
         self.assertNotIn("[INCOMPLETE]", output)
         self.assertNotIn("\033[", output)
         self.assertNotIn("TestOnly.java", output)
@@ -54,7 +54,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(debug_result.returncode, result.returncode, debug_output)
         self.assertEqual(debug_result.stdout.count("[PASSED]"), 14, debug_output)
         self.assertIn("[COVERAGE] 1 extracted call(s)", debug_output)
-        self.assertIn("[SKIPPED] Contract Analysis: GRPC Compatibility", debug_output)
+        self.assertIn("[SKIPPED] Contract Analysis: gRPC Compatibility", debug_output)
         self.assertNotIn("\033[", debug_output)
 
     def test_broken_repository_reports_cross_service_errors_and_fails_ci(self) -> None:
@@ -78,7 +78,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, output)
         expected_failures = (
             "Contract Analysis: No API Versioning",
-            "Contract Analysis: JSON Schema Validator",
+            "Contract Analysis: JSON Body Validation Annotations",
             "Graph Analysis: Cyclic Dependency",
             "Infrastructure Analysis: Shared Persistency Analysis",
             "Contract Analysis: OpenAPI Contract Diff",
@@ -88,8 +88,8 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("[COVERAGE", output)
         self.assertNotIn("[PASSED]", output)
         self.assertIn("[ERROR]", output)
-        self.assertIn("api-path-removed-without-deprecation:", output)
+        self.assertIn("OpenAPI compatibility: api path removed without deprecation", output)
         self.assertIn("Summary: 5 error(s), 0 warning(s).", output)
-        self.assertIn("CI/CD Pipeline Failed", output)
+        self.assertIn("Validation failed", output)
         self.assertNotIn("[INCOMPLETE]", output)
         self.assertNotIn("\033[", output)
