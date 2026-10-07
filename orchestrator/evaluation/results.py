@@ -1,5 +1,6 @@
 """Static regression evidence, kept separate from runtime accuracy claims."""
 
+from collections import deque
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -80,20 +81,48 @@ class CaseResult:
         }
 
 
+def _maximum_matching_count(
+    expected: tuple[ExpectedFinding, ...], actual: tuple[Violation, ...], target: Path
+) -> int:
+    """Find maximum one-to-one label matches using alternating augmenting paths."""
+    candidates = [
+        tuple(i for i, finding in enumerate(actual) if matches(label, finding, target))
+        for label in expected
+    ]
+    by_actual: dict[int, int] = {}
+    by_expected: dict[int, int] = {}
+    for root in range(len(expected)):
+        pending = deque([root])
+        parents: dict[int, int] = {}
+        augmented = False
+        while pending and not augmented:
+            label_index = pending.popleft()
+            for actual_index in candidates[label_index]:
+                if actual_index in parents:
+                    continue
+                parents[actual_index] = label_index
+                owner = by_actual.get(actual_index)
+                if owner is not None:
+                    pending.append(owner)
+                    continue
+                # Reassign earlier broad matches to free a finding for this label.
+                current: int | None = actual_index
+                while current is not None:
+                    label_index = parents[current]
+                    previous = by_expected.get(label_index)
+                    by_actual[current] = label_index
+                    by_expected[label_index] = current
+                    current = previous
+                augmented = True
+                break
+    return len(by_actual)
+
+
 def count_case(case: LabeledCase, result: ValidationResult) -> Counts:
     # Tool failure is not evidence that a smell was missed or absent.
     if result.failure_reason is not None or result.skipped_reason is not None:
         return Counts(unevaluated_cases=1, incomplete_cases=int(result.failure_reason is not None))
-    remaining = list(result.violations)
-    matched = 0
-    for expected in case.findings:
-        index = next(
-            (i for i, actual in enumerate(remaining) if matches(expected, actual, case.target)),
-            None,
-        )
-        if index is not None:
-            remaining.pop(index)
-            matched += 1
+    matched = _maximum_matching_count(case.findings, result.violations, case.target)
     coverage = [
         ExpectedCoverage(c.reason, relative_location(c.file, case.target)) for c in result.coverage
     ]
@@ -105,7 +134,7 @@ def count_case(case: LabeledCase, result: ValidationResult) -> Counts:
             missing += 1
     return Counts(
         true_positive=matched,
-        false_positive=len(remaining),
+        false_positive=len(result.violations) - matched,
         false_negative=len(case.findings) - matched,
         true_negative_cases=int(
             not case.findings

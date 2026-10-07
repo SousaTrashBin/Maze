@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+from itertools import permutations
 from pathlib import Path
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -38,6 +39,42 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(counts.true_positive, 1)
         self.assertEqual(counts.false_negative, 1)
         self.assertEqual(counts.false_positive, 0)
+
+    def test_overlapping_labels_match_independently_of_finding_and_label_order(self):
+        target = Path("/dataset")
+        broad = ExpectedFinding(rule_id="rule", severity=Severity.ERROR, file="Client.java")
+        specific = ExpectedFinding(
+            issue="Specific issue", rule_id="rule", severity=Severity.ERROR, file="Client.java"
+        )
+        findings = tuple(
+            Violation(
+                severity=Severity.ERROR,
+                file="/dataset/Client.java",
+                line_number=1,
+                line_content="",
+                issue=issue,
+                rule_id="rule",
+            )
+            for issue in ("Specific issue", "Other issue")
+        )
+        for labels in permutations((broad, specific)):
+            case = LabeledCase(
+                "case", target, Detector.REST, labels, (), "Overlapping labels", ("spring",)
+            )
+            for actual in permutations(findings):
+                with self.subTest(labels=labels, actual=actual):
+                    counts = count_case(
+                        case, ValidationResult(validator_name="Detector", violations=actual)
+                    )
+                    self.assertEqual(counts.true_positive, 2)
+                    self.assertEqual(counts.false_positive, 0)
+                    self.assertEqual(counts.false_negative, 0)
+            # A single finding cannot satisfy both labels.
+            counts = count_case(
+                case, ValidationResult(validator_name="Detector", violations=(findings[0],))
+            )
+            self.assertEqual(counts.true_positive, 1)
+            self.assertEqual(counts.false_negative, 1)
 
     def test_expected_coverage_is_not_clean_and_scanner_failure_is_not_a_false_negative(
         self,
