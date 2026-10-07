@@ -86,6 +86,31 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 new=AsyncMock(side_effect=AssertionError("rescanned")),
             ):
                 reports = await asyncio.gather(*(analyze(restored, pillar) for pillar in Pillar))
+                extended = await analyze(restored, Pillar.LOGICAL, include_supporting_checks=True)
+            self.assertEqual(reports[0].to_dict()["logical_scope"], "microservice_core")
+            self.assertEqual(extended.to_dict()["logical_scope"], "core_and_supporting_checks")
+            default_names = {r["validator_name"] for r in reports[0].to_dict()["results"]}
+            extended_names = {r["validator_name"] for r in extended.to_dict()["results"]}
+            self.assertIn("REST consumer compatibility", default_names)
+            self.assertIn("Contract Analysis: gRPC Compatibility", default_names)
+            self.assertIn("Contract Analysis: OpenAPI Contract Diff", default_names)
+            self.assertNotIn("Contract Analysis: JSON Body Validation Annotations", default_names)
+            self.assertIn("REST consumer compatibility", extended_names)
+            self.assertTrue(default_names < extended_names)
+            # No usable baseline is one explicit OpenAPI skip, not an extra result.
+            empty_baseline = target.parent / "empty-baseline"
+            empty_baseline.mkdir()
+            empty_prepared = await prepare(target, empty_baseline)
+            empty_report = await analyze(empty_prepared, Pillar.LOGICAL)
+            self.assertEqual(len(empty_report.analysis.results), 11)
+            skipped_diff = next(
+                r for r in empty_report.analysis.results if r.check_id == "contract.openapi_diff"
+            )
+            self.assertIn(
+                "Baseline checkout has no existing OpenAPI specs", skipped_diff.skipped_reason
+            )
+            self.assertFalse(empty_report.to_dict()["coverage_complete"])
+
             self.assertTrue(
                 DecisionPolicy()
                 .evaluate([r.to_dict() for r in reports], {"local": "local"})

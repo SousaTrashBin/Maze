@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.scanner import run_semgrep
@@ -42,6 +43,8 @@ IGNORED_DIRECTORIES = frozenset(
 
 
 class SharedPersistencyValidator(InfraAnalysisValidator):
+    check_id = LogicalCheckId.SHARED_PERSISTENCY
+
     """Detects shared databases using identities that never contain credentials."""
 
     DB_URL_REGEX = re.compile(
@@ -117,6 +120,7 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
         ]
         return ValidationResult(
             validator_name=self.name,
+            check_id=self.check_id,
             violations=tuple(violations),
             coverage=(*coverage_issues, *coverage),
         )

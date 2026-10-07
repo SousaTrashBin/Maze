@@ -6,12 +6,15 @@ from pathlib import Path
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.buf_contracts import compare_buf, extract_buf
 from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import ValidationResult
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
 class BufCompatibilityValidator(ContractAnalysisValidator):
+    check_id = LogicalCheckId.GRPC_COMPATIBILITY
+
     def __init__(self, baseline: Path | None = None) -> None:
         self.baseline = baseline
 
@@ -39,6 +42,7 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
         if not facts.images and not facts.baseline_images and not facts.coverage:
             return ValidationResult(
                 validator_name=self.name,
+                check_id=self.check_id,
                 skipped_reason="No existing protobuf contracts found.",
             )
         violations, coverage, _ = await compare_buf(facts)
@@ -50,6 +54,7 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
         )
         return ValidationResult(
             validator_name=self.name,
+            check_id=self.check_id,
             violations=violations,
             coverage=(*coverage, binding),
             notes=(

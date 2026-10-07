@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.services import discover_services, owner
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
@@ -42,6 +43,8 @@ class ProtoDeclarations:
 
 
 class GrpcSchemaValidator(ContractAnalysisValidator):
+    check_id = LogicalCheckId.PROTOBUF_DECLARATIONS
+
     scope = ValidationScope.SERVICE
 
     @property

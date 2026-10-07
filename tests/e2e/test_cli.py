@@ -1,5 +1,6 @@
 """Launch the public CLI in a fresh process, using real scanners and fixture files."""
 
+import json
 import subprocess
 import sys
 import unittest
@@ -15,7 +16,9 @@ class CliTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         require_semgrep()
 
-    def run_cli(self, target: Path, *, debug: bool = False) -> subprocess.CompletedProcess[str]:
+    def run_cli(
+        self, target: Path, *, debug: bool = False, supporting: bool = True
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [
                 sys.executable,
@@ -23,6 +26,7 @@ class CliTests(unittest.TestCase):
                 "--target",
                 str(target),
                 "--all",
+                *(["--include-supporting-checks"] if supporting else []),
                 "--baseline",
                 str(BASELINE),
                 "--no-color",
@@ -57,6 +61,65 @@ class CliTests(unittest.TestCase):
         self.assertIn("[SKIPPED] Contract Analysis: gRPC Compatibility", debug_output)
         self.assertNotIn("\033[", debug_output)
 
+    def test_default_scope_checks_compatibility_and_excludes_local_validation(self) -> None:
+        with microservices() as target:
+            controller = target / "orders/src/main/java/OrdersController.java"
+            controller.write_text(controller.read_text().replace("@Valid ", ""))
+            default = self.run_cli(target, debug=True, supporting=False)
+            extended = self.run_cli(target)
+        self.assertEqual(default.returncode, 0, default.stdout + default.stderr)
+        self.assertEqual(default.stdout.count("[PASSED]"), 10)
+        self.assertNotIn("JSON Body Validation Annotations", default.stdout)
+        self.assertIn("OpenAPI Contract Diff", default.stdout)
+        self.assertIn("REST consumer compatibility", default.stdout)
+        self.assertEqual(extended.returncode, 1, extended.stdout + extended.stderr)
+        self.assertIn("JSON Body Validation Annotations", extended.stdout)
+
+    def test_default_scope_detects_removed_producer_route(self) -> None:
+        with microservices() as target:
+            (target / "orders/src/main/java/PaymentsClient.java").write_text(
+                '@FeignClient(name="payments") interface Client { @GetMapping("/removed") Integer fetch(); }'
+            )
+            (target / "payments/openapi.yaml").write_text(
+                "openapi: 3.0.3\ninfo: {title: Payments, version: 1.0.0}\npaths: {}\n"
+            )
+            result = self.run_cli(target, supporting=False)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("REST consumer compatibility", result.stdout)
+        self.assertIn("does not declare REST path /removed", result.stdout)
+        self.assertNotIn("JSON Body Validation Annotations", result.stdout)
+
+    def test_staged_run_includes_core_compatibility_without_optional_flag(self) -> None:
+        with microservices() as target:
+            output = target.parent / "reports"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "orchestrator.pipeline",
+                    "run",
+                    "--target",
+                    str(target),
+                    "--output",
+                    str(output),
+                ],
+                cwd=PROJECT_ROOT,
+                env=tool_environment(),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            report = json.loads((output / "logical/report.json").read_text())
+            decision = json.loads((output / "decision/unified.json").read_text())
+        self.assertEqual(report["logical_scope"], "microservice_core")
+        names = {check["validator_name"] for check in report["results"]}
+        self.assertIn("REST consumer compatibility", names)
+        self.assertIn("Contract Analysis: gRPC Compatibility", names)
+        self.assertIn("Contract Analysis: OpenAPI Contract Diff", names)
+        self.assertNotIn("Contract Analysis: JSON Body Validation Annotations", names)
+        self.assertTrue(decision["decision"]["allowed"])
+
     def test_broken_repository_reports_cross_service_errors_and_fails_ci(self) -> None:
         with microservices() as target:
             controller = target / "orders/src/main/java/OrdersController.java"
@@ -88,7 +151,8 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("[COVERAGE", output)
         self.assertNotIn("[PASSED]", output)
         self.assertIn("[ERROR]", output)
-        self.assertIn("OpenAPI compatibility: api path removed without deprecation", output)
+        self.assertIn("OpenAPI compatibility:", output)
+        self.assertNotIn("api-path-removed-without-deprecation:", output)
         self.assertIn("Summary: 5 error(s), 0 warning(s).", output)
         self.assertIn("Validation failed", output)
         self.assertNotIn("[INCOMPLETE]", output)

@@ -1,9 +1,12 @@
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
 class HublikeDependencyValidator(GraphAnalysisValidator):
+    check_id = LogicalCheckId.HUBLIKE_DEPENDENCY
+
     """
     Detect configurable high-degree structural dependency candidates.
     Uses NetworkX to find nodes with excessively high in-degree or out-degree.

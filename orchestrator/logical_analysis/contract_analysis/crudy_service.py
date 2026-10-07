@@ -1,12 +1,15 @@
 from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.rest import rest_facts
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
 class CrudyServiceValidator(ContractAnalysisValidator):
+    check_id = LogicalCheckId.CONTROLLER_LAYERING
+
     """Legacy API name for controller layering, not CRUD service decomposition."""
 
     scope = ValidationScope.SERVICE
@@ -44,6 +47,7 @@ class CrudyServiceValidator(ContractAnalysisValidator):
                 )
         return ValidationResult(
             validator_name=self.name,
+            check_id=self.check_id,
             violations=tuple(violations),
             coverage=tuple(c for c in facts.coverage if "JavaParser" in c.detail),
             notes=(

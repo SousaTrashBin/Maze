@@ -6,7 +6,8 @@ from typing import Protocol
 
 from orchestrator.core.base_validator import ValidationScope
 from orchestrator.core.cache import extraction_scope
-from orchestrator.core.models import AnalysisReport, AnalysisStatus, ValidationResult
+from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.models import AnalysisReport, AnalysisStatus, LogicalScope, ValidationResult
 from orchestrator.core.runner import run_validators
 from orchestrator.core.services import owner
 from orchestrator.core.toolchain import tool_versions
@@ -25,6 +26,7 @@ def scope_result(
     if not prepared.affected:
         return ValidationResult(
             validator_name=result.validator_name,
+            check_id=result.check_id,
             skipped_reason="No affected services; repository checks still ran.",
         )
     violations = []
@@ -84,15 +86,23 @@ class UnimplementedAnalyzer:
 class LogicalAnalyzer:
     chain_length: int = 4
     hub_degree: int = 5
+    include_supporting_checks: bool = False
 
     async def analyze(self, prepared: PreparedAnalysis) -> PillarReport:
         prepared.verify()
-        return await _analyze_logical(prepared, self.chain_length, self.hub_degree)
+        return await _analyze_logical(
+            prepared, self.chain_length, self.hub_degree, self.include_supporting_checks
+        )
 
 
 async def _analyze_logical(
-    prepared: PreparedAnalysis, chain_length: int, hub_degree: int
+    prepared: PreparedAnalysis, chain_length: int, hub_degree: int, include_supporting_checks: bool
 ) -> PillarReport:
+    scope = (
+        LogicalScope.CORE_AND_SUPPORTING_CHECKS
+        if include_supporting_checks
+        else LogicalScope.MICROSERVICE_CORE
+    )
     identity = report_identity(prepared, Pillar.LOGICAL)
     baseline = prepared.baseline
     baseline_note = None
@@ -106,7 +116,10 @@ async def _analyze_logical(
             "Baseline checkout has no existing OpenAPI specs; compatibility was not checked."
         )
     validators = build_validators(
-        baseline=baseline, chain_length=chain_length, hub_degree=hub_degree
+        baseline=baseline,
+        chain_length=chain_length,
+        hub_degree=hub_degree,
+        include_supporting_checks=include_supporting_checks,
     )
     # Legacy validators still read source through invocation-scoped adapters.
     # This bridge is confined to logical analysis; future pillars receive the model
@@ -127,15 +140,28 @@ async def _analyze_logical(
     results = tuple(scoped_results)
     if results:
         results = (
-            replace(results[0], notes=(*results[0].notes, f"Analyzer toolchain: {versions}")),
+            replace(
+                results[0],
+                notes=(
+                    *results[0].notes,
+                    f"Analyzer toolchain: {versions}",
+                    "Logical scope: microservice smells and contract compatibility"
+                    + (" and supporting checks." if include_supporting_checks else "."),
+                ),
+            ),
             *results[1:],
         )
     if baseline_note:
-        results = (
-            *results,
-            ValidationResult(validator_name="Baseline coverage", skipped_reason=baseline_note),
+        results = tuple(
+            replace(result, skipped_reason=baseline_note)
+            if result.check_id == LogicalCheckId.OPENAPI_DIFF
+            else result
+            for result in results
         )
-    report = AnalysisReport(results)
+    report = AnalysisReport(
+        results,
+        scope,
+    )
     status = (
         PillarStatus.INCOMPLETE
         if any(r.status is AnalysisStatus.INCOMPLETE for r in results)
@@ -147,11 +173,16 @@ async def _analyze_logical(
 
 
 async def analyze(
-    prepared: PreparedAnalysis, pillar: Pillar, chain_length: int = 4, hub_degree: int = 5
+    prepared: PreparedAnalysis,
+    pillar: Pillar,
+    chain_length: int = 4,
+    hub_degree: int = 5,
+    *,
+    include_supporting_checks: bool = False,
 ) -> PillarReport:
     """Compatibility entry point for CLI and callers selecting a pillar by enum."""
     analyzer: Analyzer = (
-        LogicalAnalyzer(chain_length, hub_degree)
+        LogicalAnalyzer(chain_length, hub_degree, include_supporting_checks)
         if pillar is Pillar.LOGICAL
         else UnimplementedAnalyzer(pillar)
     )

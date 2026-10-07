@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import ValidationResult
 from orchestrator.core.oasdiff import compare_openapi
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
@@ -11,6 +12,8 @@ from orchestrator.logical_analysis.contract_analysis.openapi_specs import OpenAp
 
 
 class OpenApiDiffValidator(ContractAnalysisValidator):
+    check_id = LogicalCheckId.OPENAPI_DIFF
+
     def __init__(
         self, baseline_dir: TargetPath | None = None, generate_specs: bool = False
     ) -> None:
@@ -33,6 +36,7 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
         if self.baseline_dir is None:
             return ValidationResult(
                 validator_name=self.name,
+                check_id=self.check_id,
                 skipped_reason="No baseline provided; compatibility was not checked.",
             )
         if not self.baseline_dir.is_dir():
@@ -47,6 +51,7 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
         if not baseline and baseline_coverage:
             return ValidationResult(
                 validator_name=self.name,
+                check_id=self.check_id,
                 failure_reason="No owned baseline OpenAPI specifications could be compared.",
                 coverage=(*baseline_coverage, *repository.coverage),
             )
@@ -54,6 +59,7 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             raise ValueError("No OpenAPI specifications found in baseline.")
         return ValidationResult(
             validator_name=self.name,
+            check_id=self.check_id,
             violations=await compare_openapi(baseline, current),
             coverage=(*baseline_coverage, *repository.coverage),
             notes=(

@@ -11,4 +11,5 @@ def build_validators(options: AnalysisOptions) -> tuple[BaseValidator, ...]:
         baseline=options.baseline,
         chain_length=options.chain_length,
         hub_degree=options.hub_degree,
+        include_supporting_checks=options.include_supporting_checks,
     )

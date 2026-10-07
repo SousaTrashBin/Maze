@@ -1,10 +1,13 @@
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
 class MessageChainsValidator(GraphAnalysisValidator):
+    check_id = LogicalCheckId.MESSAGE_CHAINS
+
     """
     Concrete Validator to detect the Message Chains bad smell.
     Uses NetworkX to find simple paths that reach a configurable service count.

@@ -1,12 +1,15 @@
 from collections import defaultdict
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.maven import projects
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 
 
 class SharedLibrariesValidator(InfraAnalysisValidator):
+    check_id = LogicalCheckId.SHARED_LIBRARIES
+
     @property
     def specificity_name(self) -> str:
         return "Shared Libraries Analysis"

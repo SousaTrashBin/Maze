@@ -6,6 +6,8 @@ from typing import Any
 
 from orchestrator.core.models import AnalysisReport
 
+PILLAR_REPORT_SCHEMA_VERSION = 2
+
 
 class Pillar(StrEnum):
     LOGICAL = "logical"
@@ -35,7 +37,7 @@ class PillarReport:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema_version": 1,
+            "schema_version": PILLAR_REPORT_SCHEMA_VERSION,
             "sample": self.sample,
             "source_revision": self.source_revision,
             "pillar": self.pillar.value,
@@ -49,8 +51,14 @@ class PillarReport:
             "warnings": self.analysis.warning_count if self.analysis else None,
             "results": [r.to_dict() for r in self.analysis.results] if self.analysis else [],
             "metrics": None,
+            "logical_scope": self.analysis.scope.value
+            if self.analysis and self.analysis.scope
+            else None,
             "coverage_complete": (
-                not any(r.coverage or r.skipped_reason for r in self.analysis.results)
+                not any(
+                    r.coverage or r.skipped_reason is not None or r.failure_reason is not None
+                    for r in self.analysis.results
+                )
             )
             if self.analysis
             else False,

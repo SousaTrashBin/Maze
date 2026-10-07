@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from orchestrator.core.base_validator import BaseValidator, TargetPath
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import JavaResponseKind
 from orchestrator.core.models import Severity, ValidationResult, Violation
@@ -10,6 +11,8 @@ from orchestrator.core.rest import rest_facts
 
 
 class ChattyCallsValidator(BaseValidator):
+    check_id = LogicalCheckId.CHATTY_CALLS
+
     name = "Graph Analysis: Chatty Call Candidates"
     description = "Warn about supported outbound HTTP call sites inside imperative loops."
 
@@ -50,6 +53,7 @@ class ChattyCallsValidator(BaseValidator):
             )
         return ValidationResult(
             validator_name=self.name,
+            check_id=self.check_id,
             violations=tuple(violations),
             coverage=tuple(coverage),
             notes=(

@@ -3,7 +3,49 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from orchestrator.pipeline.models import GateDecision, Pillar, PillarStatus
+from orchestrator.core.checks import LogicalCheckId, required_check_ids
+from orchestrator.core.models import LogicalScope
+from orchestrator.pipeline.models import (
+    PILLAR_REPORT_SCHEMA_VERSION,
+    GateDecision,
+    Pillar,
+    PillarStatus,
+)
+
+
+def _verify_check_inventory(report: Mapping[str, Any]) -> None:
+    try:
+        declared_scope = report.get("logical_scope")
+        if not isinstance(declared_scope, str):
+            raise ValueError("Logical scope must be a string")
+        scope = LogicalScope(declared_scope)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(
+            "Missing or obsolete logical scope; regenerate the core analysis report"
+        ) from exc
+    results = report.get("results")
+    if not isinstance(results, list):
+        raise ValueError("Logical results must be a list")
+    observed: list[LogicalCheckId] = []
+    for result in results:
+        if not isinstance(result, Mapping) or not isinstance(result.get("check_id"), str):
+            raise ValueError("Missing logical check ID; regenerate analysis reports")
+        try:
+            observed.append(LogicalCheckId(result["check_id"]))
+        except ValueError as exc:
+            raise ValueError(f"Unknown logical check ID: {result['check_id']}") from exc
+    duplicates = sorted({check for check in observed if observed.count(check) > 1})
+    if duplicates:
+        raise ValueError("Duplicate logical checks: " + ", ".join(duplicates))
+    expected = required_check_ids(scope)
+    missing, unexpected = expected - set(observed), set(observed) - expected
+    if missing or unexpected:
+        details = []
+        if missing:
+            details.append("missing " + ", ".join(sorted(missing)))
+        if unexpected:
+            details.append("unexpected " + ", ".join(sorted(unexpected)))
+        raise ValueError("Logical check inventory differs from scope: " + "; ".join(details))
 
 
 class DecisionPolicy:
@@ -30,11 +72,16 @@ class DecisionPolicy:
             reasons.append("No expected samples supplied")
         indexed: dict[tuple[str, Pillar], Mapping[str, Any]] = {}
         for report in reports:
+            pillar: Pillar | None = None
             try:
                 sample, pillar = report["sample"], Pillar(report["pillar"])
                 status = PillarStatus(report["status"])
-                if report.get("schema_version") != 1 or sample not in expected:
-                    raise ValueError("Unknown schema or unexpected sample")
+                if report.get("schema_version") != PILLAR_REPORT_SCHEMA_VERSION:
+                    raise ValueError(
+                        "Unsupported pillar report schema; regenerate analysis reports"
+                    )
+                if sample not in expected:
+                    raise ValueError("Unexpected sample")
                 if report.get("source_revision") != expected[sample]:
                     raise ValueError("Source revision differs from scan plan")
                 if any(
@@ -55,6 +102,8 @@ class DecisionPolicy:
                     or report.get("errors") is not None
                 ):
                     raise ValueError("Unavailable analyzer must not invent metrics or results")
+                if pillar is Pillar.LOGICAL and status is not PillarStatus.NOT_IMPLEMENTED:
+                    _verify_check_inventory(report)
                 key = sample, pillar
                 if key in indexed:
                     raise ValueError("Duplicate pillar report")
@@ -76,12 +125,26 @@ class DecisionPolicy:
                         or not results
                         or any(
                             r.get("status") not in {"PASSED", "WARNINGS", "SKIPPED"}
+                            or r.get("failure_reason") is not None
+                            or (
+                                r.get("status") == "SKIPPED"
+                                and (
+                                    not isinstance(r.get("skipped_reason"), str)
+                                    or not r["skipped_reason"].strip()
+                                )
+                            )
+                            or (
+                                r.get("status") != "SKIPPED" and r.get("skipped_reason") is not None
+                            )
                             for r in results
                         )
                     ):
                         raise ValueError("Invalid or incomplete logical results")
                     complete = not any(
-                        r.get("coverage") or r.get("skipped_reason") for r in results
+                        r.get("coverage")
+                        or r.get("skipped_reason") is not None
+                        or r.get("failure_reason") is not None
+                        for r in results
                     )
                     if (
                         "coverage_complete" in report
@@ -90,6 +153,8 @@ class DecisionPolicy:
                         raise ValueError("Coverage flag contradicts logical results")
 
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
+                if pillar is not None:
+                    coverage.discard(pillar)
                 reasons.append(f"Invalid report: {exc}")
         for sample in expected:
             fingerprints = set()

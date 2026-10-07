@@ -96,6 +96,7 @@ class GraphAnalysisValidator(BaseValidator):
             )
         return ValidationResult(
             validator_name=self.name,
+            check_id=self.check_id,
             violations=tuple(violations),
             notes=notes,
             coverage=tuple(coverage),
