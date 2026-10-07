@@ -68,9 +68,7 @@ async def extract_topology(
     resolver = ServiceResolver(
         {name: read_config(path) for name, path in services.items()},
         aliases=service_aliases(target, inventory),
-        blocked_aliases=frozenset(
-            s.name.lower() for s in read_compose(target).services if s.root is None
-        ),
+        blocked_aliases=frozenset(s.name for s in read_compose(target).services if s.root is None),
     )
     graph: nx.DiGraph = nx.DiGraph()
     graph.add_nodes_from(services)
