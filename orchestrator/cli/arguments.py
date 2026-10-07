@@ -22,9 +22,6 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
         "--baseline", "-b", type=Path, help="Baseline directory of existing OpenAPI specs"
     )
     parser.add_argument(
-        "--generate-openapi", action="store_true", help="Deprecated: generation is rejected"
-    )
-    parser.add_argument(
         "--chain-length",
         type=int,
         default=4,
@@ -39,10 +36,6 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
         help="Also run schema tooling and local controller declaration checks",
     )
     args = parser.parse_args(argv)
-    if args.generate_openapi:
-        parser.error(
-            "--generate-openapi is disabled: Maven plugins may execute target code. Supply existing specs."
-        )
     target = args.target.resolve()
     if not target.is_dir():
         parser.error(f"Target directory not found: {target}")

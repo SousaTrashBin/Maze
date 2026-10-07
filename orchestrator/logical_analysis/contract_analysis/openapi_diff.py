@@ -14,11 +14,8 @@ from orchestrator.logical_analysis.contract_analysis.openapi_specs import OpenAp
 class OpenApiDiffValidator(ContractAnalysisValidator):
     check_id = LogicalCheckId.OPENAPI_DIFF
 
-    def __init__(
-        self, baseline_dir: TargetPath | None = None, generate_specs: bool = False
-    ) -> None:
+    def __init__(self, baseline_dir: TargetPath | None = None) -> None:
         self.baseline_dir = Path(baseline_dir) if baseline_dir is not None else None
-        self.generate_specs = generate_specs
 
     @property
     def specificity_name(self) -> str:
@@ -29,10 +26,6 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
         return "Compare existing OpenAPI specifications without executing application builds."
 
     async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        if self.generate_specs:
-            raise ValueError(
-                "OpenAPI generation is disabled: Maven plugins can execute target code. Supply pre-existing specifications."
-            )
         if self.baseline_dir is None:
             return ValidationResult(
                 validator_name=self.name,

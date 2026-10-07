@@ -127,7 +127,6 @@ python main.py --target /path/to/project [OPTIONS]
 | `--contract` | `-c` | Run contract validators only |
 | `--graph` | `-g` | Run graph topology validators only |
 | `--baseline` | `-b` | Path to baseline OpenAPI specs for contract diffing |
-| `--generate-openapi` | | Deprecated; rejected to preserve zero execution |
 | `--chain-length` | | Minimum suspicious path length in services (default 4) |
 | `--hub-degree` | | Minimum suspicious in/out degree (default 5) |
 | `--no-color` | | Disable coloured output (auto-disabled in CI environments) |
