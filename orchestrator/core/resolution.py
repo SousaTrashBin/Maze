@@ -5,8 +5,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 PROPERTY_PLACEHOLDER = re.compile(r"\$\{([^}:]+)(?::([^}]*))?\}")
-SERVICE_SUFFIX = re.compile(r"[-_](api|service|client)$", re.IGNORECASE)
-_CAMEL_SUFFIX = re.compile(r"(?<=[a-z0-9])(?:Api|API|Service|Client)$")
+SERVICE_SUFFIX = re.compile(r"(?<=[a-z0-9])(?:api|service|client)$")
 
 
 def service_alias_key(value: str) -> str:
@@ -17,7 +16,9 @@ def service_alias_key(value: str) -> str:
 
 
 def _stem(value: str) -> str:
-    return service_alias_key(SERVICE_SUFFIX.sub("", _CAMEL_SUFFIX.sub("", value)))
+    # URL hosts lose their original case. Strip suffixes after the shared spelling
+    # normalization so bare aliases and hosts use the same fallback and block list.
+    return SERVICE_SUFFIX.sub("", service_alias_key(value))
 
 
 @dataclass(slots=True)
