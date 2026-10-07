@@ -76,7 +76,9 @@ class PreparationEvidenceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 restored.model.baseline_contract_coverage, prepared.model.baseline_contract_coverage
             )
-            reports = [await analyze(restored, pillar) for pillar in Pillar]
+            reports = [
+                await analyze(restored, pillar, include_supporting_checks=True) for pillar in Pillar
+            ]
             logical = reports[0]
             diff = next(
                 result
@@ -85,9 +87,23 @@ class PreparationEvidenceTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(diff.coverage, direct.coverage)
             # Isolate ownership coverage so rejection cannot be caused by other gaps.
-            reports[0] = replace(logical, analysis=AnalysisReport((diff,)))
+            clean_results = tuple(
+                result
+                if result.check_id == diff.check_id
+                else replace(
+                    result, violations=(), coverage=(), skipped_reason=None, failure_reason=None
+                )
+                for result in logical.analysis.results
+            )
+            reports[0] = replace(
+                logical, analysis=AnalysisReport(clean_results, logical.analysis.scope)
+            )
             serialized = [report.to_dict() for report in reports]
-            self.assertTrue(DecisionPolicy().evaluate(serialized, {"local": "local"}).allowed)
+            self.assertTrue(
+                DecisionPolicy()
+                .evaluate(serialized, {"local": "local"})
+                .allowed
+            )
             self.assertFalse(
                 DecisionPolicy(require_complete_coverage=True)
                 .evaluate(serialized, {"local": "local"})
@@ -96,7 +112,7 @@ class PreparationEvidenceTests(unittest.IsolatedAsyncioTestCase):
             # A baseline with only unowned contracts must not become a skipped check.
             shutil.rmtree(baseline / "orders")
             unowned = await prepare(target, baseline)
-            report = await analyze(unowned, Pillar.LOGICAL)
+            report = await analyze(unowned, Pillar.LOGICAL, include_supporting_checks=True)
             result = next(
                 result
                 for result in report.analysis.results

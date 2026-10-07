@@ -37,6 +37,11 @@ def parser() -> argparse.ArgumentParser:
         if stage in {"analyze", "run"}:
             command.add_argument("--chain-length", type=int, default=4)
             command.add_argument("--hub-degree", type=int, default=5)
+            command.add_argument(
+                "--include-supporting-checks",
+                action="store_true",
+                help="Also run schema tooling and local controller declaration checks",
+            )
     gate = stages.add_parser("gate")
     gate.add_argument("--require-complete-coverage", action="store_true")
     gate.add_argument("--input", required=True, type=Path)
@@ -90,7 +95,13 @@ async def execute(args: argparse.Namespace) -> int:
         raise ValueError("Report output must be outside candidate and baseline source trees")
     if args.stage == "analyze":
         prepared = PreparedAnalysis.load(args.prepared, args.target, args.baseline)
-        report = await analyze(prepared, args.pillar, args.chain_length, args.hub_degree)
+        report = await analyze(
+            prepared,
+            args.pillar,
+            args.chain_length,
+            args.hub_degree,
+            include_supporting_checks=args.include_supporting_checks,
+        )
         write_pillar(report, args.output)
         print((args.output / "report.txt").read_text())
         return int(report.status in {PillarStatus.FAILED, PillarStatus.INCOMPLETE})
@@ -110,12 +121,23 @@ async def execute(args: argparse.Namespace) -> int:
     args.output.mkdir(parents=True, exist_ok=True)
     prepared.save(args.output / "prepared.json")
     pillar_reports = await asyncio.gather(
-        *(analyze(prepared, pillar, args.chain_length, args.hub_degree) for pillar in Pillar)
+        *(
+            analyze(
+                prepared,
+                pillar,
+                args.chain_length,
+                args.hub_degree,
+                include_supporting_checks=args.include_supporting_checks,
+            )
+            for pillar in Pillar
+        )
     )
     for pillar_report in pillar_reports:
         write_pillar(pillar_report, args.output / pillar_report.pillar.value)
     serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]
-    decision = DecisionPolicy().evaluate(serialized, {args.sample: args.revision})
+    decision = DecisionPolicy().evaluate(
+        serialized, {args.sample: args.revision}
+    )
     write_decision(decision, args.output / "decision", serialized)
     print((args.output / "decision/summary.md").read_text())
     return int(not decision.allowed)

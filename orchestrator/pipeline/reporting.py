@@ -21,6 +21,8 @@ def write_pillar(report: PillarReport, directory: Path) -> None:
         f"Affected services: {', '.join(report.affected_services) or 'none'}\n\n"
     )
     if report.analysis:
+        if report.analysis.scope is not None:
+            summary += f"Logical scope: `{report.analysis.scope.value}`\n\n"
         summary += "| Validator | Status | Findings |\n| --- | --- | --- |\n"
         summary += (
             "\n".join(
