@@ -42,7 +42,7 @@ class JsonSchemaValidator(ContractAnalysisValidator):
             elif not payload.validated:
                 violations.append(
                     Violation(
-                        severity=Severity.ERROR,
+                        severity=Severity.WARNING,
                         file=payload.file,
                         line_number=payload.line,
                         line_content=f"{payload.type} {payload.parameter}",

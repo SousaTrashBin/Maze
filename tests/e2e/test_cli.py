@@ -72,8 +72,10 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("JSON Body Validation Annotations", default.stdout)
         self.assertIn("OpenAPI Contract Diff", default.stdout)
         self.assertIn("REST consumer compatibility", default.stdout)
-        self.assertEqual(extended.returncode, 1, extended.stdout + extended.stderr)
+        self.assertEqual(extended.returncode, 0, extended.stdout + extended.stderr)
         self.assertIn("JSON Body Validation Annotations", extended.stdout)
+        self.assertIn("Summary: 0 error(s), 1 warning(s).", extended.stdout)
+        self.assertIn("[WARNING]", extended.stdout)
 
     def test_default_scope_detects_removed_producer_route(self) -> None:
         with microservices() as target:
@@ -91,6 +93,9 @@ class CliTests(unittest.TestCase):
 
     def test_staged_run_includes_core_compatibility_without_optional_flag(self) -> None:
         with microservices() as target:
+            (target / "payments/src/main/resources/application.properties").write_text(
+                "spring.application.name=payments\nspring.datasource.url=jdbc:postgresql://orders-db/orders\n"
+            )
             output = target.parent / "reports"
             result = subprocess.run(
                 [
@@ -119,6 +124,29 @@ class CliTests(unittest.TestCase):
         self.assertIn("Contract Analysis: OpenAPI Contract Diff", names)
         self.assertNotIn("Contract Analysis: JSON Body Validation Annotations", names)
         self.assertTrue(decision["decision"]["allowed"])
+        self.assertEqual(report["errors"], 0)
+        self.assertEqual(report["warnings"], 1)
+        shared = next(
+            check for check in report["results"] if check["check_id"] == "infra.shared_persistency"
+        )
+        self.assertEqual(shared["status"], "WARNINGS")
+
+    def test_structural_smells_warn_without_blocking_compatible_contracts(self) -> None:
+        with microservices() as target:
+            controller = target / "orders/src/main/java/OrdersController.java"
+            controller.write_text(
+                controller.read_text().replace("/api/v1/orders", "/orders").replace("@Valid ", "")
+            )
+            (target / "inventory/src/main/java/Inventory.java").write_text(
+                '@FeignClient(name="orders") interface Inventory {}'
+            )
+            (target / "payments/src/main/resources/application.properties").write_text(
+                "spring.application.name=payments\nspring.datasource.url=jdbc:postgresql://orders-db/orders\n"
+            )
+            result = self.run_cli(target)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Summary: 0 error(s), 4 warning(s).", result.stdout)
+        self.assertNotIn("[ERROR]", result.stdout)
 
     def test_broken_repository_reports_cross_service_errors_and_fails_ci(self) -> None:
         with microservices() as target:
@@ -153,7 +181,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("[ERROR]", output)
         self.assertIn("OpenAPI compatibility:", output)
         self.assertNotIn("api-path-removed-without-deprecation:", output)
-        self.assertIn("Summary: 5 error(s), 0 warning(s).", output)
+        self.assertIn("Summary: 1 error(s), 4 warning(s).", output)
         self.assertIn("Validation failed", output)
         self.assertNotIn("[INCOMPLETE]", output)
         self.assertNotIn("\033[", output)

@@ -182,6 +182,14 @@ Validators run concurrently via `asyncio`. `semgrep` is invoked once per rule se
 
 MAZE does not execute application code or Maven lifecycle hooks. Supply checked-in or separately produced OpenAPI specifications. Local hygiene checks require `--include-supporting-checks`; core contract comparisons run by default and baseline comparisons require `--baseline`. Without a baseline, an enabled comparison is explicitly skipped. Invalid specs, missing baseline directories, Semgrep failures, and incomplete scans fail CI; warnings alone do not.
 
+Severity reflects what the available evidence establishes:
+
+- **ERROR:** a supported REST consumer disagrees with its producer contract, or a baseline change violates the OpenAPI/gRPC compatibility policy. These findings fail CI; they do not prove an observed outage.
+- **WARNING:** a structural smell or declaration risk needs review. Cycles, shared databases/libraries, missing version routing or validation annotations, long chains, hubs and loop calls are warnings. gRPC replica differences are also warnings while client/server bindings remain unknown. Warnings alone do not fail CI.
+- **Coverage gap:** an input or framework construct cannot be analyzed reliably. Gaps remain separate from findings; `--require-complete-coverage` blocks them. Scanner errors and malformed inputs remain incomplete and fail CI.
+
+A warning may describe a serious architectural risk. Its severity avoids claiming a confirmed contract failure from topology or declarations alone. Text and JSON use the same classification. OpenAPI comparison preserves oasdiff's rule-specific levels, and informational diagnostics remain available in debug output and JSON.
+
 OpenAPI comparison handles removed paths/operations, required request additions, enum direction, response guarantees, type/format changes and local JSON Pointer references. Documentation changes do not fail CI. External references must be bundled locally; advanced schema constraints are warnings requiring review. This is baseline compatibility analysis, not proof that every consumer matches its producer.
 
 Maven checks resolve repository-local parent inheritance and properties. `dependencyManagement` and `pluginManagement` do not activate dependencies or plugins. External parents, BOMs, profiles and transitive artifacts are not fully resolved. Maven modules are not guaranteed to correspond one-to-one with deployed services.

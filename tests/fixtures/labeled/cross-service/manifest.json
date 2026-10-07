@@ -81,7 +81,7 @@
       "rationale": "One resolved HTTP edge is acyclic; adding a Quarkus client returning to the Spring consumer forms one directed dependency cycle, without proving runtime deadlock.",
       "expected_findings": [
         {
-          "severity": "ERROR",
+          "severity": "WARNING",
           "file": "Topology Graph",
           "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock."
         }
@@ -111,7 +111,7 @@
       "rationale": "The two services use separate databases; the mutation changes only the Quarkus database name to share the Spring database identity.",
       "expected_findings": [
         {
-          "severity": "ERROR",
+          "severity": "WARNING",
           "file": "Multiple Services",
           "issue": "Shared database: 'postgres://data:5432/orders' is referenced by 2 services."
         }
@@ -141,7 +141,7 @@
       "rationale": "An explicitly matched Kafka topic creates one edge; adding a matched reply topic creates one possible cycle. No broker or delivery behavior is exercised.",
       "expected_findings": [
         {
-          "severity": "ERROR",
+          "severity": "WARNING",
           "file": "Topology Graph",
           "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock."
         }

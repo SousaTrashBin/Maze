@@ -81,7 +81,7 @@ class ApiVersioningValidator(ContractAnalysisValidator):
             if unversioned:
                 violations.append(
                     Violation(
-                        severity=Severity.ERROR,
+                        severity=Severity.WARNING,
                         file=endpoint.file,
                         line_number=endpoint.line,
                         line_content="",

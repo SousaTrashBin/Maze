@@ -49,7 +49,7 @@ class CyclicDependencyValidator(GraphAnalysisValidator):
                 break
             violations.append(
                 Violation(
-                    severity=Severity.ERROR,
+                    severity=Severity.WARNING,
                     file="Topology Graph",
                     line_number=0,
                     line_content=" -> ".join(cycle + [cycle[0]]),

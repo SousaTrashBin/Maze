@@ -128,7 +128,7 @@ class GrpcCompatibilityValidator(ContractAnalysisValidator):
                 for issue in differences(left, first, right, second):
                     violations.append(
                         Violation(
-                            severity=Severity.ERROR,
+                            severity=Severity.WARNING,
                             file=right.file,
                             line_number=second.methods[0].line if second.methods else 1,
                             line_content=identity,

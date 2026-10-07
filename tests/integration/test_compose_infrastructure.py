@@ -48,14 +48,14 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(endpoints.violations), 1)
             self.assertEqual(endpoints.violations[0].line_number, 2)
             shared = await SharedPersistencyValidator().validate(root)
-            self.assertEqual(len(shared.errors), 1)
-            self.assertIn("analysis, training", shared.errors[0].line_content)
-            self.assertNotIn(str(root), shared.errors[0].issue)
+            self.assertEqual(len(shared.warnings), 1)
+            self.assertIn("analysis, training", shared.warnings[0].line_content)
+            self.assertNotIn(str(root), shared.warnings[0].issue)
             with tempfile.TemporaryDirectory() as elsewhere:
                 relocated = Path(elsewhere) / "copy"
                 shutil.copytree(root, relocated)
                 copied = await SharedPersistencyValidator().validate(relocated)
-                self.assertEqual(copied.errors[0].issue, shared.errors[0].issue)
+                self.assertEqual(copied.warnings[0].issue, shared.warnings[0].issue)
             compose.write_text(
                 compose.read_text().replace("source: ./shared", "source: ./different")
             )

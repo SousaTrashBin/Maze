@@ -109,7 +109,7 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
             connections[reference.identity].add(reference.service)
         violations = [
             Violation(
-                severity=Severity.ERROR,
+                severity=Severity.WARNING,
                 file="Multiple Services",
                 line_number=0,
                 line_content=f"Shared by: {', '.join(sorted(services))}",

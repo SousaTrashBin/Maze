@@ -3,7 +3,7 @@ rules:
     message: "No API Versioning: REST endpoint exposed without semantic versioning (e.g., /api/v1/)."
     languages:
       - java
-    severity: ERROR
+    severity: WARNING
     patterns:
       - pattern-either:
           - pattern: |
@@ -35,7 +35,7 @@ rules:
     message: "No API Versioning: REST endpoint exposed without semantic versioning (e.g., /api/v1/)."
     languages:
       - java
-    severity: ERROR
+    severity: WARNING
     patterns:
       - pattern: |
           @$METHOD_ANN

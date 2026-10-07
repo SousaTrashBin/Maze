@@ -9,6 +9,11 @@ from orchestrator.core.diagnostics import normalize_message
 
 
 class Severity(StrEnum):
+    """Errors violate established contracts; warnings identify risks requiring review.
+
+    Unknown evidence belongs in coverage, and scanner failures remain incomplete.
+    """
+
     ERROR = "ERROR"
     WARNING = "WARNING"
     INFO = "INFO"

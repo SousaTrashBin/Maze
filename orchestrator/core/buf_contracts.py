@@ -117,7 +117,9 @@ async def extract_buf(target: Path, inventory: tuple[Service, ...] | None = None
     return BufFacts(tuple(images), coverage=tuple(coverage))
 
 
-async def _compare(left: ProtoImage, right: ProtoImage, identity: str) -> tuple[Violation, ...]:
+async def _compare(
+    left: ProtoImage, right: ProtoImage, identity: str, *, severity: Severity
+) -> tuple[Violation, ...]:
     with tempfile.TemporaryDirectory(prefix="maze-buf-diff-") as directory:
         root = Path(directory)
         base = root / "base.json"
@@ -165,7 +167,7 @@ async def _compare(left: ProtoImage, right: ProtoImage, identity: str) -> tuple[
             location = locations.get(row.get("path", ""), f"{right.service} protobuf module")
             findings.append(
                 Violation(
-                    severity=Severity.ERROR,
+                    severity=severity,
                     file=location,
                     line_number=0,
                     line_content=identity,
@@ -173,6 +175,9 @@ async def _compare(left: ProtoImage, right: ProtoImage, identity: str) -> tuple[
                     details=(
                         f"RPC service: {identity}",
                         f"Schema comparison: {right.service} against reference {left.service}",
+                        "Replica comparison; client/server roles are unresolved."
+                        if severity is Severity.WARNING
+                        else "Baseline comparison; the declared compatibility policy is violated.",
                     ),
                     rule_id=f"buf.{row['type']}",
                     tool_message=row["message"],
@@ -196,8 +201,8 @@ async def compare_buf(
             if left.service == right.service:
                 continue
             compared += 1
-            findings.extend(await _compare(left, right, identity))
-            findings.extend(await _compare(right, left, identity))
+            findings.extend(await _compare(left, right, identity, severity=Severity.WARNING))
+            findings.extend(await _compare(right, left, identity, severity=Severity.WARNING))
     current = {image.service: image for image in facts.images}
     for previous in facts.baseline_images:
         revision = current.get(previous.service)
@@ -214,7 +219,7 @@ async def compare_buf(
                 )
                 compared += 1
                 continue
-            findings.extend(await _compare(previous, revision, identity))
+            findings.extend(await _compare(previous, revision, identity, severity=Severity.ERROR))
             compared += 1
     if facts.images and not compared:
         coverage.append(

@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from orchestrator.core.buf_contracts import compare_buf, extract_buf
 from orchestrator.core.java_facts import extract_java
+from orchestrator.core.models import Severity
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import discover_services
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
@@ -99,6 +100,7 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             findings, _, _ = await compare_buf(changed)
             self.assertTrue(any("stream" in finding.issue.lower() for finding in findings))
             self.assertTrue(all(finding.file.endswith("shop.proto") for finding in findings))
+            self.assertTrue(all(finding.severity is Severity.WARNING for finding in findings))
             for finding in findings:
                 self.assertTrue(finding.issue.startswith("gRPC schema mismatch:"))
                 self.assertTrue(finding.rule_id.startswith("buf."))
@@ -126,6 +128,12 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             breaking = await extract_buf(target)
             findings, _, _ = await compare_buf(replace(breaking, baseline_images=before.images))
             self.assertTrue(findings)
+            self.assertTrue(all(finding.severity is Severity.ERROR for finding in findings))
+            path.write_text(proto.replace("service Shop { rpc Get(Request) returns(Reply); }", ""))
+            removed = await extract_buf(target)
+            findings, _, _ = await compare_buf(replace(removed, baseline_images=before.images))
+            self.assertTrue(findings)
+            self.assertTrue(all(finding.severity is Severity.ERROR for finding in findings))
 
     async def test_buf_unresolved_import_fails_instead_of_passing(self):
         with microservices() as target:

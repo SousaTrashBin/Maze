@@ -88,7 +88,8 @@ class MessagingTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("events-in", artifact.read_text())
             with extraction_scope(restored.validator_cache()):
                 result = await CyclicDependencyValidator().validate(target)
-            self.assertTrue(result.errors)
+            self.assertTrue(result.warnings)
+            self.assertFalse(result.errors)
 
     async def test_emitter_fanout_requires_matching_broker_and_topic(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):

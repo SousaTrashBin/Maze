@@ -24,12 +24,12 @@ class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 }
             """)
             version = await ApiVersioningValidator().validate(target)
-            findings = [v for v in version.errors if v.file.endswith("Views.java")]
+            findings = [v for v in version.warnings if v.file.endswith("Views.java")]
             self.assertEqual(len(findings), 1)
             self.assertIn("/resources", findings[0].issue)
             validation = await JsonSchemaValidator().validate(target)
-            self.assertEqual(len(validation.errors), 1)
-            self.assertIn("'item'", validation.errors[0].issue)
+            self.assertEqual(len(validation.warnings), 1)
+            self.assertIn("'item'", validation.warnings[0].issue)
 
     async def test_jaxrs_media_constants_binary_inputs_and_qualified_validation(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
@@ -51,12 +51,12 @@ class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 }
             """)
             version = await ApiVersioningValidator().validate(target)
-            findings = [v for v in version.errors if v.file.endswith("Bodies.java")]
+            findings = [v for v in version.warnings if v.file.endswith("Bodies.java")]
             self.assertEqual(len(findings), 2)
             self.assertTrue(any("/parse/text" in v.issue for v in findings))
             self.assertTrue(any("/parse/hello" in v.issue for v in findings))
             validation = await JsonSchemaValidator().validate(target)
-            self.assertEqual(len(validation.errors), 1)
+            self.assertEqual(len(validation.warnings), 1)
             self.assertEqual(len(validation.coverage), 1)
             self.assertIn("media type", validation.coverage[0].detail)
 
