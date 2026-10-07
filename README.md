@@ -5,7 +5,7 @@
 
 ## Overview
 
-Schema mismatches, dependency cycles, and shared infrastructure issues in microservice architectures are typically only detectable after full application startup. **MAZE** proposes a paradigm shift: static, zero-execution validation of cross-service correctness integrated directly into CI/CD pipelines.
+**MAZE** detects bounded microservice smells from source and existing configuration without starting target applications. Core checks compare cross-service contracts; optional supporting checks inspect local declarations. CI/CD receives findings and explicit coverage limits; a clean scan does not prove complete cross-service correctness.
 
 It performs structural and semantic analysis of source code using `semgrep` for AST-based scans and `networkx` for service topology analysis — without executing the application.
 
@@ -17,31 +17,37 @@ It performs structural and semantic analysis of source code using `semgrep` for 
 
 ### Contract Analysis
 
+API versioning, REST/gRPC compatibility and OpenAPI baseline comparison run by
+default. `--include-supporting-checks` adds only local declaration/tooling checks.
+Request values, nested DTOs, custom serialization and gRPC source bindings remain bounded or unsupported.
+
 | Validator | Description | Spring | Quarkus |
 |---|---|:---:|:---:|
-| API Versioning | Flags REST endpoints missing URL versioning (e.g. `/api/v1/`) | Yes | Yes |
-| OpenAPI Schema | Checks that web-facing services declare an OpenAPI/Swagger generator dependency | Yes | Yes |
+| API Versioning | Flags API declarations lacking recognized URI, header or media-type versioning | Yes | Yes |
+| OpenAPI Tooling Declaration | Checks that web-facing services declare an OpenAPI/Swagger generator dependency | Yes | Yes |
 | OpenAPI Diff | Checks existing OpenAPI 3 JSON/YAML specs against a baseline (partial compatibility coverage) | Yes | Partial |
-| JSON Schema Validation | Detects endpoints accepting JSON payloads without structural validation (`@Valid`, JSR-380) | Yes | Yes |
-| gRPC Schema | Checks proto2/proto3/edition declarations, namespaces, and Java options in Java modules | Yes | Yes |
-| CRUDy Service | Flags controllers injecting repositories without a detected service/use-case field | Yes | Yes |
+| JSON Body Validation Annotations | Flags complex JSON body parameters without declared `@Valid`/`@Validated` | Yes | Yes |
+| Protobuf Declaration Hygiene | Checks proto2/proto3/edition declarations, namespaces, and Java options in Java modules | Yes | Yes |
+| Controller Layering Candidates | Flags controllers injecting repositories without a detected service/use-case field | Yes | Yes |
+| REST Compatibility | Matches supported consumer operations and bounded request/response shapes to existing producer contracts | Bounded | Bounded |
+| gRPC Compatibility | Compares replicated RPC schemas and baseline descriptors; source client/server roles are unknown | Bounded | Bounded |
 
 ### Graph Analysis
 
-Builds a directed service topology graph once via `semgrep` extraction and caches it across all graph validators.
+Builds and shares a directed graph of possible dependencies from Semgrep and declaration-owned Java facts.
 
 | Validator | Description | Spring | Quarkus |
 |---|---|:---:|:---:|
 | Cyclic Dependency | Detects cyclic call chains (e.g. A → B → A) using `nx.simple_cycles` | Yes | Yes |
 | Message Chains | Flags static dependency paths reaching a configured depth; runtime synchrony is unknown | Yes | Yes |
-| Hub-like Dependency | Identifies services with excessive in/out-degree (God Services, bottlenecks) | Yes | Yes |
+| Hub-like Dependency | Flags high incoming/outgoing dependency counts; responsibilities and bottlenecks are unknown | Yes | Yes |
 
 Supported dependency extraction patterns: `@FeignClient` (including literal URLs), Spring `RestTemplate`, literal `WebClient` URLs, and Quarkus `@RegisterRestClient` (`configKey`, `baseUri`). Default local configuration placeholders and application-name aliases are resolved when unambiguous. Unresolved calls are reported as a coverage limitation.
 
 Supported Spring Kafka and Quarkus reactive messaging declarations also contribute
 possible dependencies when explicit broker/topic configuration matches. Custom
 factories, unresolved peers and other messaging systems retain coverage gaps;
-delivery and consumer-group routing are not inferred.
+delivery, consumer-group routing and messaging payload compatibility are not inferred.
 
 ### Infrastructure Analysis
 
@@ -49,7 +55,7 @@ delivery and consumer-group routing are not inferred.
 |---|---|:---:|:---:|
 | Hardcoded Endpoints | Scans Java, YAML, and `.properties` files for hardcoded IPs or `localhost` references | Yes | Yes |
 | Shared Persistency | Detects multiple services sharing the same database schema via connection string parsing | Yes | Yes |
-| Shared Libraries | Detects internal Maven modules shared across multiple services, causing tight coupling | Yes | Yes |
+| Shared Libraries | Flags repository-local Maven artifacts shared across modules for coupling review | Yes | Yes |
 
 ### Not Yet Implemented
 
@@ -61,9 +67,9 @@ The architecture defines three top-level analysis pillars. Only **Logical Analys
 | Energy Analysis | Not yet implemented |
 | Security Analysis | Not yet implemented |
 
-**Energy Analysis** — The thesis objective of statically estimating energy consumption from AST and API usage patterns without execution. Planned to infer energy cost changes directly from call graphs and Android/Java API usage profiles.
+**Energy Analysis** — The thesis objective of statically estimating energy consumption from AST and API usage patterns without execution. Inputs, calibration and the relationship between Android API models and server microservices remain unresolved.
 
-**Security Analysis** — Static detection of security flaws in microservice source code, analogous to the MobSF approach but targeting cross-service interactions.
+**Security Analysis** — Analyzer, supported targets and policy thresholds remain unresolved; the proposal mentions MobSF in its mobile work plan.
 
 ---
 
@@ -77,7 +83,8 @@ make setup
 ```
 
 Setup installs locked Python dependencies and checksum-pinned oasdiff, Buf and
-JavaParser tools. Target applications are never built or started.
+JavaParser tools. Target applications are never built or started. Re-run setup after changes to the
+MAZE-owned Java helper.
 
 ---
 
@@ -90,7 +97,8 @@ python main.py --target /path/to/project [OPTIONS]
 | Flag | Short | Description |
 |---|---|---|
 | `--target` | `-t` | **(Required)** Root directory of the project to scan |
-| `--all` | `-a` | Run all validators |
+| `--all` | `-a` | Run core logical checks in all groups |
+| `--include-supporting-checks` | | Add schema tooling and local controller declaration checks |
 | `--infra` | `-i` | Run infrastructure validators only |
 | `--contract` | `-c` | Run contract validators only |
 | `--graph` | `-g` | Run graph topology validators only |
@@ -149,7 +157,7 @@ Validators run concurrently via `asyncio`. `semgrep` is invoked once per rule se
 
 ## Validation scope and limitations
 
-MAZE does not execute application code or Maven lifecycle hooks. Supply checked-in or separately produced OpenAPI specifications. Without `--baseline`, contract diffing is explicitly skipped. Invalid specs, missing baseline directories, Semgrep failures, and incomplete scans fail CI; warnings alone do not.
+MAZE does not execute application code or Maven lifecycle hooks. Supply checked-in or separately produced OpenAPI specifications. Local hygiene checks require `--include-supporting-checks`; core contract comparisons run by default and baseline comparisons require `--baseline`. Without a baseline, an enabled comparison is explicitly skipped. Invalid specs, missing baseline directories, Semgrep failures, and incomplete scans fail CI; warnings alone do not.
 
 OpenAPI comparison handles removed paths/operations, required request additions, enum direction, response guarantees, type/format changes and local JSON Pointer references. Documentation changes do not fail CI. External references must be bundled locally; advanced schema constraints are warnings requiring review. This is baseline compatibility analysis, not proof that every consumer matches its producer.
 
@@ -216,9 +224,9 @@ filename pattern or custom runner is required.
 
 | Layer | Tests | What runs |
 |---|---:|---|
-| Unit | 26 | Result/report invariants, normal/debug text presentation, database identity, service resolution, REST extraction, runner failure/cancellation and fail-closed pipeline/runtime evidence policy |
-| Integration | 42 | Real oasdiff, JavaParser and Buf; REST query/server/response regressions; shared REST/topology extraction, Kafka bindings/cycles/fan-out/ambiguity, declaration-owned version/layering and loop candidates; portable preparation without rescanning |
-| E2E | 3 | Fresh CLI scans with passing/failing repositories and a runtime plan that makes no endpoint calls |
+| Unit | — | Result/report invariants, normal/debug text presentation, database identity, service resolution, REST extraction, runner failure/cancellation and fail-closed pipeline/runtime evidence policy |
+| Integration | — | Real oasdiff, JavaParser and Buf; REST query/server/response regressions; shared REST/topology extraction, Kafka bindings/cycles/fan-out/ambiguity, declaration-owned version/layering and loop candidates; portable preparation without rescanning |
+| E2E | — | Fresh CLI scans with passing/failing repositories and a runtime plan that makes no endpoint calls |
 
 The integration and E2E tests require the installed Semgrep dependency and pinned
 analyzer tools from `make setup`. Missing tools
@@ -238,13 +246,29 @@ uv run python -m unittest discover -s tests/e2e -v
 ## Staged CI pipeline
 
 The staged pipeline shares extraction across analysis pillars and preserves affected-service
-scope, baseline checks and unified decision reports.
+scope, baseline checks and unified decision reports. Preparation artifacts now use
+schema 9; regenerate artifacts produced by earlier versions.
 
 ```bash
 uv run python -m orchestrator.pipeline run --target services --output reports
 ```
 
+Pillar reports use schema 2 and include a stable `check_id` on each logical result.
+The gate requires exactly eleven checks for `microservice_core`, or fifteen for
+`core_and_supporting_checks`. Missing, duplicate, unknown or out-of-scope checks
+block the gate, independently of display names and result ordering. The
+[check inventory](orchestrator/core/checks.py) defines the required IDs.
+A `check_id` identifies a validator; a finding's `rule_id` identifies its specific rule.
+
+Explicit skips retain their check ID and reason. They satisfy inventory presence,
+but `--require-complete-coverage` rejects them. Scanner failures retain their identity
+and remain incomplete. Older pillar reports are rejected; regenerate preparation
+and reports after upgrading. Preparation schema remains 10.
+
 Logical validation also includes bounded REST consumer-to-producer checks and
 replicated proto3 contract comparisons. Findings and explicit coverage gaps are
-separate in reports. See [pipeline coverage and evaluation](docs/pipeline.md) for
-supported patterns, strict coverage policy, and the labeled static evaluation command.
+separate in reports. Use `--require-complete-coverage` to block partial logical coverage.
+
+Project documentation and research notes are kept locally under the ignored documentation
+directory; they are not distributed through Git. This README records the public usage
+and supported boundaries.
