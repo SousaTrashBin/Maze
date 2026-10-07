@@ -16,3 +16,6 @@ reports/
 
 # Local research papers (not for GitHub)
 /papers/
+
+# Local project documentation
+/docs/
