@@ -28,7 +28,7 @@ class ServiceNamingIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 (service / "src/main/java").mkdir(parents=True)
                 (service / "build.gradle").write_text("plugins { id 'java' }")
             (target / "orders/src/main/java/Client.java").write_text(
-                '@FeignClient(name="PaymentService", url="http://PAYMENT-SERVICE") interface Client { @GetMapping("/items") Integer fetch(); }'
+                '@FeignClient(name="PaymentService", url="http://PaymentClient") interface Client { @GetMapping("/items") Integer fetch(); }'
             )
             (target / "payment_service/src/main/java/Return.java").write_text(
                 '@RegisterRestClient(baseUri="http://Orders") interface Return { @GET @Path("/items") Integer fetch(); }'

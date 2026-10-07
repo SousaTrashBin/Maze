@@ -52,6 +52,28 @@ class ServiceNamingTests(unittest.TestCase):
         self.assertEqual(mapped.resolve("caller", "payments-api"), "payments")
         self.assertEqual(aliases, {"PAYMENTS_API": {"payments"}})
 
+    def test_suffix_fallback_is_case_invariant_for_names_and_url_hosts(self):
+        resolver = ServiceResolver({"caller": {}, "PaymentService": {}})
+        collision = ServiceResolver({"caller": {}, "PaymentService": {}, "payment_api": {}})
+        blocked = ServiceResolver(
+            {"caller": {}, "PaymentService": {}},
+            blocked_aliases=frozenset({"PAYMENT_CLIENT"}),
+        )
+        for name in (
+            "PaymentClient",
+            "paymentclient",
+            "PAYMENTCLIENT",
+            "pAyMeNtClIeNt",
+            "payment_client",
+            "PAYMENT-CLIENT",
+        ):
+            for value in (name, f"http://{name}/items"):
+                with self.subTest(value=value):
+                    self.assertEqual(resolver.resolve("caller", value), "PaymentService")
+                    self.assertIsNone(collision.resolve("caller", value))
+                    self.assertIsNone(blocked.resolve("caller", value))
+        self.assertIsNone(resolver.resolve("caller", "http://paymentclient.example.com/items"))
+
     def test_generated_contract_prefixes_follow_the_same_collision_rule(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
