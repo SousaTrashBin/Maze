@@ -100,5 +100,5 @@ def service_aliases(target: Path, services: tuple[Service, ...]) -> dict[str, se
     aliases: dict[str, set[str]] = {}
     for service in read_compose(target).services:
         if service.root in roots:
-            aliases.setdefault(service.name.lower(), set()).add(roots[service.root])
+            aliases.setdefault(service.name, set()).add(roots[service.root])
     return aliases

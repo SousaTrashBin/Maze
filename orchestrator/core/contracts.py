@@ -9,8 +9,11 @@ import yaml
 
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.compose import read_compose
+from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.services import Service, discover_services, owner
+from orchestrator.core.resolution import ServiceResolver
+from orchestrator.core.services import Service, discover_services, owner, service_aliases
 
 NAMES = {
     f"{name}.{extension}"
@@ -19,10 +22,6 @@ NAMES = {
 }
 _GENERATED = re.compile(r"^(.+)[_-](?:openapi|swagger)\.(?:json|ya?ml)$", re.IGNORECASE)
 _IGNORED = {".git", ".github", "node_modules", ".venv", "tests", "test"}
-
-
-def _alias(name: str) -> str:
-    return re.sub(r"-service$", "", name.lower().replace("_", "-"))
 
 
 def _mapped_contracts(root: Path, services: tuple[Service, ...]) -> dict[Path, str]:
@@ -74,10 +73,13 @@ class OpenApiSpecRepository:
             return cache.specs[directory]
         services = discover_services(directory)
         explicit = _mapped_contracts(directory, services)
-        aliases: dict[str, set[str]] = {}
-        for discovered in services:
-            for name in (discovered.name, Path(discovered.root).name):
-                aliases.setdefault(_alias(name), set()).add(discovered.name)
+        resolver = ServiceResolver(
+            {service.name: read_config(directory / service.root) for service in services},
+            aliases=service_aliases(directory, services),
+            blocked_aliases=frozenset(
+                s.name for s in read_compose(directory).services if s.root is None
+            ),
+        )
         specs: dict[str, dict[str, Any]] = {}
         coverage: list[CoverageIssue] = []
         candidates = set(explicit)
@@ -95,7 +97,7 @@ class OpenApiSpecRepository:
             service = explicit.get(path)
             generated = _GENERATED.fullmatch(path.name)
             if service is None and generated:
-                matches = aliases.get(_alias(generated[1]), set())
+                matches = resolver.candidates(generated[1])
                 if len(matches) > 1:
                     raise ValueError(
                         f"Ambiguous generated contract service: {rel}; use maze-contracts.json"

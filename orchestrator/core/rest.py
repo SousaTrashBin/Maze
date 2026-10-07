@@ -300,9 +300,7 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
     resolver = ServiceResolver(
         {s.name: read_config(target / s.root) for s in inventory},
         aliases=service_aliases(target, inventory),
-        blocked_aliases=frozenset(
-            s.name.lower() for s in read_compose(target).services if s.root is None
-        ),
+        blocked_aliases=frozenset(s.name for s in read_compose(target).services if s.root is None),
     )
     operations: list[RestOperation] = []
     coverage: list[CoverageIssue] = []
