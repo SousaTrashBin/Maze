@@ -45,6 +45,17 @@ class JavaResponse:
 
 
 @dataclass(frozen=True, slots=True)
+class JavaRequest:
+    file: str
+    first: int
+    last: int
+    kind: JavaResponseKind
+    type: str | None
+    present: bool | None
+    media: tuple[str, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
 class JavaController:
     service: str
     file: str
@@ -103,6 +114,7 @@ class JavaFacts:
     loops: tuple[JavaLoopCall, ...] = ()
     messages: tuple[JavaMessage, ...] = ()
     payloads: tuple[JavaPayload, ...] = ()
+    requests: tuple[JavaRequest, ...] = ()
 
 
 async def extract_java(target: Path, services: tuple[Service, ...]) -> JavaFacts:
@@ -120,6 +132,7 @@ async def extract_java(target: Path, services: tuple[Service, ...]) -> JavaFacts
 async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFacts:
     dtos = []
     responses = []
+    requests = []
     coverage = []
     controllers: list[JavaController] = []
     endpoints: list[JavaEndpoint] = []
@@ -243,6 +256,44 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                         tuple(row["limits"]),
                     )
                 )
+        if not isinstance(data.get("requests"), list):
+            raise ScanError("JavaParser returned invalid request facts")
+        for row in data["requests"]:
+            if (
+                not isinstance(row, dict)
+                or not isinstance(row.get("file"), str)
+                or row.get("kind") not in {"declaration", "call"}
+                or type(row.get("first")) is not int
+                or type(row.get("last")) is not int
+                or row["first"] < 1
+                or row["last"] < row["first"]
+                or row.get("present") is not None
+                and type(row["present"]) is not bool
+                or row.get("type") is not None
+                and not isinstance(row["type"], str)
+                or row.get("media") is not None
+                and (
+                    not isinstance(row["media"], list)
+                    or not all(isinstance(m, str) for m in row["media"])
+                )
+            ):
+                raise ScanError("JavaParser returned invalid request provenance")
+            file = (directory / row["file"]).resolve()
+            if not file.is_relative_to(target) or not file.is_file():
+                raise ScanError("JavaParser request file escapes source")
+            relative = file.relative_to(target).as_posix()
+            if owner(relative, services) == service.name:
+                requests.append(
+                    JavaRequest(
+                        relative,
+                        row["first"],
+                        row["last"],
+                        JavaResponseKind(row["kind"]),
+                        row["type"],
+                        row["present"],
+                        tuple(row["media"]) if row["media"] is not None else None,
+                    )
+                )
         for row in data["responses"]:
             if not isinstance(row, dict) or row.get("kind") not in {"declaration", "call"}:
                 raise ScanError("JavaParser returned invalid response provenance")
@@ -303,4 +354,5 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
         tuple(loops),
         tuple(messages),
         tuple(payloads),
+        tuple(requests),
     )
