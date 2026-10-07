@@ -17,6 +17,7 @@ class ValidationScope(StrEnum):
 
 class BaseValidator(ABC):
     scope = ValidationScope.REPOSITORY
+    check_id: str | None = None
 
     @property
     @abstractmethod
@@ -36,5 +37,8 @@ class BaseValidator(ABC):
         self, violations: Iterable[Violation] = (), *, notes: Iterable[str] = ()
     ) -> ValidationResult:
         return ValidationResult(
-            validator_name=self.name, violations=tuple(violations), notes=tuple(notes)
+            validator_name=self.name,
+            check_id=self.check_id,
+            violations=tuple(violations),
+            notes=tuple(notes),
         )

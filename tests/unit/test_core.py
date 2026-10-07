@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from orchestrator.core.base_validator import BaseValidator, TargetPath
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import (
     AnalysisReport,
     AnalysisStatus,
@@ -50,6 +51,34 @@ class ResultTests(unittest.TestCase):
             ValidationResult(
                 validator_name="Impossible", skipped_reason="skip", violations=(finding,)
             )
+
+    def test_diagnostic_prose_is_normalized_without_modifying_source_or_tool_evidence(self) -> None:
+        finding = Violation(
+            severity=Severity.WARNING,
+            file="Client.java",
+            line_number=0,
+            line_content="call();\n    next();",
+            issue=" Missing\n  validation. ",
+            details=(" Service:\torders ",),
+            rule_id="rule.id",
+            tool_message="raw\nmessage",
+        )
+        result = ValidationResult(
+            validator_name=" Check\nname ",
+            violations=(finding,),
+            notes=(" Bounded\npolicy ",),
+            failure_reason=" Scanner\nunavailable ",
+            coverage=(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, " Dynamic\nvalue "),),
+        )
+        serialized = result.to_dict()
+        self.assertEqual(serialized["validator_name"], "Check name")
+        self.assertEqual(serialized["notes"], ["Bounded policy"])
+        self.assertEqual(serialized["failure_reason"], "Scanner unavailable")
+        self.assertEqual(serialized["coverage"][0]["detail"], "Dynamic value")
+        self.assertEqual(serialized["violations"][0]["issue"], "Missing validation.")
+        self.assertEqual(finding.details, ("Service: orders",))
+        self.assertEqual(finding.line_content, "call();\n    next();")
+        self.assertEqual(finding.tool_message, "raw\nmessage")
 
     def test_database_identity_preserves_ports_and_excludes_credentials(self) -> None:
         normalize = SharedPersistencyValidator.normalize_database

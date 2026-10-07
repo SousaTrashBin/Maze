@@ -59,11 +59,11 @@ class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(breaking.violations_count, 3)
             self.assertTrue(all(v.severity is Severity.ERROR for v in breaking.violations))
             self.assertEqual(
-                {v.issue.partition(":")[0] for v in breaking.violations},
+                {v.rule_id for v in breaking.violations},
                 {
-                    "request-property-enum-value-removed",
-                    "request-property-became-required",
-                    "response-property-enum-value-added",
+                    "oasdiff.request-property-enum-value-removed",
+                    "oasdiff.request-property-became-required",
+                    "oasdiff.response-property-enum-value-added",
                 },
             )
 

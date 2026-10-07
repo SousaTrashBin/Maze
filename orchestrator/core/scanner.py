@@ -69,6 +69,8 @@ class SemgrepFinding:
             line_number=self.line,
             line_content=read_source_line(self.path, self.line),
             issue=self.message,
+            rule_id=f"semgrep.{self.check_id}",
+            tool_message=self.message,
         )
 
 

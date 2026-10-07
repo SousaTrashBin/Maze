@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+from orchestrator.core.diagnostics import normalize_message
+
 
 class CoverageReason(StrEnum):
     UNSUPPORTED = "UNSUPPORTED"
@@ -18,6 +20,9 @@ class CoverageIssue:
     file: str
     line: int
     detail: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "detail", normalize_message(self.detail))
 
     def to_dict(self) -> dict[str, str | int]:
         return {

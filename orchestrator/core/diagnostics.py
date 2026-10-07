@@ -1,0 +1,32 @@
+"""Consistent diagnostic text at external tool and domain boundaries."""
+
+import re
+
+
+def normalize_message(value: str) -> str:
+    """Keep diagnostic prose on one line without modifying source evidence."""
+    return " ".join(value.split())
+
+
+_MISSING_FIELD = re.compile(
+    r'Previously present field "(\d+)" with name "([^"]+)" on message "([^"]+)" '
+    r'was deleted without reserving the (name|number) "[^"]+"\.'
+)
+_RENAMED_FIELD = re.compile(
+    r'Field "(\d+)" on message "([^"]+)" changed name from "([^"]+)" to "([^"]+)"\.'
+)
+
+
+def buf_message(message: str) -> str:
+    """Describe differences against a reference without assuming runtime roles."""
+    message = normalize_message(message)
+    if missing := _MISSING_FIELD.fullmatch(message):
+        number, name, payload, reservation = missing.groups()
+        return (
+            f"Message {payload} is missing field {name} (#{number}) found in the reference "
+            f"schema; its {reservation} is also not reserved."
+        )
+    if renamed := _RENAMED_FIELD.fullmatch(message):
+        number, payload, old, new = renamed.groups()
+        return f"Message {payload} uses field #{number} named '{new}'; the reference schema names it '{old}'."
+    return message
