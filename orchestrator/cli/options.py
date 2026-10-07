@@ -13,6 +13,7 @@ class AnalysisOptions:
     hub_degree: int = 5
     no_color: bool = False
     debug: bool = False
+    include_supporting_checks: bool = False
 
     def __post_init__(self) -> None:
         if self.chain_length < 2:

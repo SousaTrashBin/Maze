@@ -1,12 +1,15 @@
 import networkx as nx
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
 class CyclicDependencyValidator(GraphAnalysisValidator):
+    check_id = LogicalCheckId.CYCLIC_DEPENDENCY
+
     """
     Concrete Validator to detect Cyclic Dependencies across Microservices.
     Uses NetworkX to query the shared graph for cycles.

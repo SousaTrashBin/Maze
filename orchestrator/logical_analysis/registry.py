@@ -43,6 +43,7 @@ def build_validators(
     baseline: Path | None = None,
     chain_length: int = 4,
     hub_degree: int = 5,
+    include_supporting_checks: bool = False,
 ) -> tuple[BaseValidator, ...]:
     if chain_length < 2:
         raise ValueError("chain_length must be >= 2")
@@ -61,15 +62,20 @@ def build_validators(
         validators.extend(
             (
                 ApiVersioningValidator(),
-                OpenApiSchemaValidator(),
-                GrpcSchemaValidator(),
                 BufCompatibilityValidator(baseline),
-                JsonSchemaValidator(),
-                CrudyServiceValidator(),
                 OpenApiDiffValidator(baseline),
                 RestCompatibilityValidator(),
             )
         )
+        if include_supporting_checks:
+            validators.extend(
+                (
+                    OpenApiSchemaValidator(),
+                    GrpcSchemaValidator(),
+                    JsonSchemaValidator(),
+                    CrudyServiceValidator(),
+                )
+            )
     if AnalysisGroup.GRAPH in groups:
         validators.extend(
             (

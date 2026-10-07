@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from orchestrator.core.base_validator import BaseValidator, TargetPath
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
@@ -95,6 +96,8 @@ def _routes(spec: dict[str, Any], call: RestOperation) -> tuple[tuple[_Route, ..
 
 
 class RestCompatibilityValidator(BaseValidator):
+    check_id = LogicalCheckId.REST_COMPATIBILITY
+
     name = "REST consumer compatibility"
     description = "Compare bounded static consumer REST operations to producer OpenAPI contracts."
 
@@ -273,7 +276,8 @@ class RestCompatibilityValidator(BaseValidator):
                     "Request body compatibility is not inferred by this extractor.",
                 )
         return ValidationResult(
-            validator_name="REST consumer compatibility",
+            validator_name=self.name,
+            check_id=self.check_id,
             violations=tuple(findings),
             coverage=tuple(coverage),
         )

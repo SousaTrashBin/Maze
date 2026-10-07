@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
@@ -21,6 +22,8 @@ VERSION_SEGMENT = re.compile(r"/v[0-9]+(?:/|$)")
 
 
 class ApiVersioningValidator(ContractAnalysisValidator):
+    check_id = LogicalCheckId.API_VERSIONING
+
     scope = ValidationScope.SERVICE
 
     @property
@@ -89,6 +92,7 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                 )
         return ValidationResult(
             validator_name=self.name,
+            check_id=self.check_id,
             violations=tuple(violations),
             coverage=tuple(coverage),
             notes=(

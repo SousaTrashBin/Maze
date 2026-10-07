@@ -3,9 +3,10 @@
 import unittest
 from pathlib import Path
 
-from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.models import ValidationResult
+from orchestrator.core.checks import LogicalCheckId, required_check_ids
+from orchestrator.core.models import LogicalScope, ValidationResult
 from orchestrator.core.runner import run_validators
+from orchestrator.logical_analysis.registry import build_validators
 from tests.unit.test_core import StubValidator
 
 
@@ -25,3 +26,13 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
             result = (await run_validators((bad,), Path("."))).results[0]
             self.assertEqual(result.check_id, LogicalCheckId.REST_COMPATIBILITY)
             self.assertIsNotNone(result.failure_reason)
+
+    async def test_registry_contains_exactly_the_required_scope_inventory(self):
+        for scope in LogicalScope:
+            validators = build_validators(
+                include_supporting_checks=scope is LogicalScope.CORE_AND_SUPPORTING_CHECKS
+            )
+            ids = [v.check_id for v in validators]
+            self.assertEqual(len(ids), 11 if scope is LogicalScope.MICROSERVICE_CORE else 15)
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertEqual(set(ids), set(required_check_ids(scope)))

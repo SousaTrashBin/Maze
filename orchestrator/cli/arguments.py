@@ -11,7 +11,9 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
     parser.add_argument("--infra", "-i", action="store_true", help="Run infrastructure validators")
     parser.add_argument("--contract", "-c", action="store_true", help="Run contract validators")
     parser.add_argument("--graph", "-g", action="store_true", help="Run topology validators")
-    parser.add_argument("--all", "-a", action="store_true", help="Run all validators")
+    parser.add_argument(
+        "--all", "-a", action="store_true", help="Run core logical checks in all groups"
+    )
     parser.add_argument("--no-color", action="store_true", help="Disable colored output")
     parser.add_argument(
         "--debug", action="store_true", help="Show coverage details and all validator statuses"
@@ -30,6 +32,11 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
     )
     parser.add_argument(
         "--hub-degree", type=int, default=5, help="Minimum suspicious in/out degree (default: 5)"
+    )
+    parser.add_argument(
+        "--include-supporting-checks",
+        action="store_true",
+        help="Also run schema tooling and local controller declaration checks",
     )
     args = parser.parse_args(argv)
     if args.generate_openapi:
@@ -54,6 +61,7 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
             hub_degree=args.hub_degree,
             no_color=args.no_color,
             debug=args.debug,
+            include_supporting_checks=args.include_supporting_checks,
         )
     except ValueError as exc:
         parser.error(str(exc))

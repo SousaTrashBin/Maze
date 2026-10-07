@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.rest import rest_facts
@@ -8,6 +9,8 @@ from orchestrator.logical_analysis.contract_analysis.base_contract import Contra
 
 
 class JsonSchemaValidator(ContractAnalysisValidator):
+    check_id = LogicalCheckId.JSON_VALIDATION
+
     """Checks payload parameters for cascaded Bean Validation annotations."""
 
     scope = ValidationScope.SERVICE
@@ -48,6 +51,7 @@ class JsonSchemaValidator(ContractAnalysisValidator):
                 )
         return ValidationResult(
             validator_name=self.name,
+            check_id=self.check_id,
             violations=tuple(violations),
             coverage=tuple(coverage),
             notes=(

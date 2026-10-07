@@ -1,10 +1,13 @@
 from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.maven import projects
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
 class OpenApiSchemaValidator(ContractAnalysisValidator):
+    check_id = LogicalCheckId.OPENAPI_TOOLING
+
     scope = ValidationScope.SERVICE
 
     @property
