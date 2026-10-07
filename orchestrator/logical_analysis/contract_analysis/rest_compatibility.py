@@ -113,7 +113,7 @@ class RestCompatibilityValidator(BaseValidator):
             def gap(reason: CoverageReason, detail: str, call: RestOperation = call) -> None:
                 coverage.append(CoverageIssue(reason, call.file, call.line, detail))
 
-            def error(detail: str, call: RestOperation = call) -> None:
+            def error(detail: str, call: RestOperation = call, rule_id: str | None = None) -> None:
                 findings.append(
                     Violation(
                         severity=Severity.ERROR,
@@ -121,6 +121,7 @@ class RestCompatibilityValidator(BaseValidator):
                         line_number=call.line,
                         line_content="",
                         issue=detail,
+                        rule_id=rule_id,
                     )
                 )
 
@@ -182,12 +183,18 @@ class RestCompatibilityValidator(BaseValidator):
                         CoverageReason.UNKNOWN_SCHEMA,
                         f"Cannot establish whether required {location} parameter {name} is supplied.",
                     )
+            from orchestrator.logical_analysis.contract_analysis.request_compatibility import (
+                request_compatibility,
+            )
+
+            request_issues, request_gaps = request_compatibility(
+                call, extracted.dtos, operation, spec
+            )
+            for detail in request_issues:
+                error(detail, rule_id="rest.request_compatibility")
+            for detail in request_gaps:
+                gap(CoverageReason.UNKNOWN_SCHEMA, detail)
             if call.call_name in {"put", "delete", "headForHeaders", "optionsForAllow"}:
-                if call.method == "PUT":
-                    gap(
-                        CoverageReason.UNKNOWN_SCHEMA,
-                        "Request body compatibility is not inferred by this extractor.",
-                    )
                 # These APIs do not deserialize the response body into a DTO/scalar.
                 continue
             expected = _SCALARS.get((call.response_type or "").removeprefix("java.lang."))
@@ -270,11 +277,6 @@ class RestCompatibilityValidator(BaseValidator):
                         f"Success response {code} media selection is unknown: "
                         + " ".join(incompatible),
                     )
-            if call.method in {"POST", "PUT", "PATCH"}:
-                gap(
-                    CoverageReason.UNKNOWN_SCHEMA,
-                    "Request body compatibility is not inferred by this extractor.",
-                )
         return ValidationResult(
             validator_name=self.name,
             check_id=self.check_id,

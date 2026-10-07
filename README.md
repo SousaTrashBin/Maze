@@ -225,7 +225,7 @@ filename pattern or custom runner is required.
 | Layer | Tests | What runs |
 |---|---:|---|
 | Unit | — | Result/report invariants, normal/debug text presentation, database identity, service resolution, REST extraction, runner failure/cancellation and fail-closed pipeline/runtime evidence policy |
-| Integration | — | Real oasdiff, JavaParser and Buf; REST query/server/response regressions; shared REST/topology extraction, Kafka bindings/cycles/fan-out/ambiguity, declaration-owned version/layering and loop candidates; portable preparation without rescanning |
+| Integration | — | Real oasdiff, JavaParser and Buf; REST query/server/response regressions; shared REST/topology extraction, Kafka bindings/cycles/fan-out/ambiguity, declaration-owned version/layering and loop candidates; portable preparation without rescanning; portable request facts |
 | E2E | — | Fresh CLI scans with passing/failing repositories and a runtime plan that makes no endpoint calls |
 
 The integration and E2E tests require the installed Semgrep dependency and pinned
@@ -247,7 +247,7 @@ uv run python -m unittest discover -s tests/e2e -v
 
 The staged pipeline shares extraction across analysis pillars and preserves affected-service
 scope, baseline checks and unified decision reports. Preparation artifacts now use
-schema 9; regenerate artifacts produced by earlier versions.
+schema 10; regenerate artifacts produced by earlier versions.
 
 ```bash
 uv run python -m orchestrator.pipeline run --target services --output reports
@@ -268,6 +268,15 @@ and reports after upgrading. Preparation schema remains 10.
 Logical validation also includes bounded REST consumer-to-producer checks and
 replicated proto3 contract comparisons. Findings and explicit coverage gaps are
 separate in reports. Use `--require-complete-coverage` to block partial logical coverage.
+
+Request comparison supports declared Feign/Quarkus body parameters and explicit JSON
+media, scalar shapes and flat records/public scalar fields. It checks client-to-producer
+type direction, required bodies and required fields absent from the DTO declaration.
+RestTemplate post/put calls retain body type/presence facts; converters and dynamic
+media remain unknown. Explicit custom client serializers, unsupported DTO annotations,
+composed schemas, generic/nested shapes and ambiguous media preserve coverage gaps.
+Runtime field values, nullability and serializer behavior are not guaranteed.
+JSON reports identify request findings with `rest.request_compatibility`.
 
 Project documentation and research notes are kept locally under the ignored documentation
 directory; they are not distributed through Git. This README records the public usage

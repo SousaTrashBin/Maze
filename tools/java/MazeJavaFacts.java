@@ -130,6 +130,38 @@ public final class MazeJavaFacts {
             facts.add(fact);
         }
     }
+    static void request(List<Map<String, Object>> facts, String file, Node node, String kind,
+                        String type, Boolean present, List<String> media) {
+        Map<String, Object> fact = new LinkedHashMap<>();
+        fact.put("file", file); fact.put("first", line(node));
+        fact.put("last", node.getEnd().map(p -> p.line).orElse(line(node)));
+        fact.put("kind", kind); fact.put("type", type); fact.put("present", present); fact.put("media", media);
+        facts.add(fact);
+    }
+    static void clientRequest(MethodDeclaration method, String file, List<Map<String, Object>> facts) {
+        var parent = method.getParentNode().orElse(null);
+        if (!(parent instanceof ClassOrInterfaceDeclaration cls) || !cls.isInterface()) return;
+        boolean spring = cls.getAnnotations().stream().anyMatch(a -> simple(a).equals("FeignClient"));
+        boolean jax = cls.getAnnotations().stream().anyMatch(a -> simple(a).equals("RegisterRestClient"));
+        if (!spring && !jax) return;
+        Set<String> bound = Set.of("RequestParam", "PathVariable", "RequestHeader", "CookieValue", "RequestPart", "SpringQueryMap", "QueryMap", "ModelAttribute", "PathParam", "QueryParam", "HeaderParam", "CookieParam", "MatrixParam", "FormParam", "BeanParam", "Context", "Suspended", "RestPath", "RestQuery", "RestHeader", "RestCookie", "RestForm", "MultipartForm");
+        List<Parameter> bodies = new ArrayList<>();
+        Set<String> serializers = Set.of("RegisterProvider", "RegisterProviders", "JsonView", "CustomSerialization", "CustomDeserialization");
+        boolean uncertain = cls.getAnnotations().stream().anyMatch(a -> serializers.contains(simple(a)) || simple(a).equals("FeignClient") && attributes(a).containsKey("configuration"))
+            || method.getAnnotations().stream().anyMatch(a -> serializers.contains(simple(a)))
+            || cls.getMethods().stream().anyMatch(m -> m.getAnnotations().stream().anyMatch(a -> simple(a).equals("ClientObjectMapper")));
+        boolean dynamicMedia = cls.getAnnotations().stream().anyMatch(a -> Set.of("ClientHeaderParam", "Headers").contains(simple(a))) || method.getAnnotations().stream().anyMatch(a -> Set.of("ClientHeaderParam", "Headers").contains(simple(a)));
+        for (var parameter : method.getParameters()) {
+            if (parameter.getAnnotations().stream().anyMatch(a -> Set.of("RequestHeader", "HeaderParam", "RestHeader").contains(simple(a)))) dynamicMedia = true;
+            if (parameter.getAnnotations().stream().anyMatch(a -> Set.of("RequestPart", "FormParam", "RestForm", "MultipartForm").contains(simple(a)))) uncertain = true;
+            if (parameter.getAnnotations().stream().anyMatch(a -> bound.contains(simple(a)))) continue;
+            if (parameter.getAnnotations().stream().anyMatch(a -> !Set.of("RequestBody", "RestBody", "Valid", "Validated", "Nullable", "NotNull").contains(simple(a)))) uncertain = true;
+            bodies.add(parameter);
+        }
+        Expression media = consumes(method.getAnnotations()); if (media == null) media = consumes(cls.getAnnotations());
+        request(facts, file, method, "declaration", bodies.size() == 1 ? type(bodies.get(0).getType()) : null,
+            uncertain || bodies.size() > 1 ? null : !bodies.isEmpty(), media == null || dynamicMedia ? null : mediaStrings(media));
+    }
     static void message(List<Map<String, Object>> facts, String file, Node node,
                         String framework, String role, List<String> names, List<String> limits) {
         Map<String, Object> fact = new LinkedHashMap<>();
@@ -217,6 +249,7 @@ public final class MazeJavaFacts {
         List<Map<String, Object>> loops = new ArrayList<>();
         List<Map<String, Object>> messages = new ArrayList<>();
         List<Map<String, Object>> payloads = new ArrayList<>();
+        List<Map<String, Object>> requests = new ArrayList<>();
         try (var paths = Files.walk(root)) {
             for (Path path : paths.filter(p -> p.toString().endsWith(".java") && !ignored(root.relativize(p))).sorted().toList()) {
                 String file = root.relativize(path).toString().replace('\\', '/');
@@ -256,6 +289,7 @@ public final class MazeJavaFacts {
                 }
                 for (MethodDeclaration method : unit.findAll(MethodDeclaration.class)) {
                     if (method.getAnnotations().isEmpty()) continue;
+                    clientRequest(method, file, requests);
                     var response = method.getType();
                     if (response.isClassOrInterfaceType()) {
                         var wrapper = response.asClassOrInterfaceType();
@@ -265,6 +299,13 @@ public final class MazeJavaFacts {
                 }
                 for (MethodCallExpr call : unit.findAll(MethodCallExpr.class)) {
                     String name = call.getNameAsString();
+                    if (Set.of("postForObject", "postForEntity", "put").contains(name) && call.getArguments().size() > 1) {
+                        var body = call.getArgument(1);
+                        String bodyType = null;
+                        try { if (!body.isNullLiteralExpr()) bodyType = body.calculateResolvedType().describe(); }
+                        catch (RuntimeException unresolved) { }
+                        request(requests, file, call, "call", bodyType, !body.isNullLiteralExpr(), null);
+                    }
                     int argument = Set.of("getForObject", "getForEntity").contains(name) ? 1 : Set.of("postForObject", "postForEntity").contains(name) ? 2 : -1;
                     if (argument < 0 || call.getArguments().size() <= argument || !call.getArgument(argument).isClassExpr()) continue;
                     responses.add(Map.of("file", file, "first", line(call), "last", call.getEnd().map(p -> p.line).orElse(line(call)), "type", type(call.getArgument(argument).asClassExpr().getType()), "kind", "call"));
@@ -302,6 +343,6 @@ public final class MazeJavaFacts {
                 }
             }
         }
-        System.out.print(new GsonBuilder().serializeNulls().create().toJson(Map.of("dtos", records, "responses", responses, "controllers", controllers, "endpoints", endpoints, "loops", loops, "messages", messages, "payloads", payloads)));
+        System.out.print(new GsonBuilder().serializeNulls().create().toJson(Map.of("dtos", records, "responses", responses, "controllers", controllers, "endpoints", endpoints, "loops", loops, "messages", messages, "payloads", payloads, "requests", requests)));
     }
 }

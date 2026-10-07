@@ -37,7 +37,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
@@ -185,6 +185,9 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
                 "query_parameters": tuple(op["query_parameters"]),
                 "header_parameters": tuple(op["header_parameters"]),
                 "response_kind": JavaResponseKind(op["response_kind"]),
+                "request_media": tuple(op["request_media"])
+                if op["request_media"] is not None
+                else None,
             }
         )
         for op in data["rest_operations"]
@@ -350,6 +353,18 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
             call.destination is not None and call.destination not in names
         ):
             raise ValueError("Prepared call references an unknown service")
+    for operation in operations:
+        if (
+            operation.request_present is not None
+            and type(operation.request_present) is not bool
+            or operation.request_type is not None
+            and not isinstance(operation.request_type, str)
+            or operation.request_media is not None
+            and not all(isinstance(m, str) for m in operation.request_media)
+            or type(operation.request_body_known) is not bool
+            or operation.request_body_known != (operation.request_present is not None)
+        ):
+            raise ValueError("Invalid prepared REST request fact")
     structural: tuple[
         HttpClientBinding | JavaController | JavaEndpoint | JavaLoopCall | JavaPayload, ...
     ] = (
