@@ -7,11 +7,13 @@ from orchestrator.logical_analysis.contract_analysis.base_contract import Contra
 
 
 class CrudyServiceValidator(ContractAnalysisValidator):
+    """Legacy API name for controller layering, not CRUD service decomposition."""
+
     scope = ValidationScope.SERVICE
 
     @property
     def specificity_name(self) -> str:
-        return "Crudy Service"
+        return "Controller Layering Candidates"
 
     @property
     def description(self) -> str:

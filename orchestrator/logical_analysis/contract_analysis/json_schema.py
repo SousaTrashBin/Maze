@@ -14,11 +14,11 @@ class JsonSchemaValidator(ContractAnalysisValidator):
 
     @property
     def specificity_name(self) -> str:
-        return "JSON Schema Validator"
+        return "JSON Body Validation Annotations"
 
     @property
     def description(self) -> str:
-        return "Checks incoming JSON payloads for structural validation at the API boundary."
+        return "Checks complex JSON body parameters for declared validation annotations."
 
     async def validate(self, target_dir: TargetPath) -> ValidationResult:
         facts = await rest_facts(Path(target_dir).resolve())

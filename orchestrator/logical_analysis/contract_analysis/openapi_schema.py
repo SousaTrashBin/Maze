@@ -9,7 +9,7 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
 
     @property
     def specificity_name(self) -> str:
-        return "OpenAPI Schema Validator"
+        return "OpenAPI Tooling Declaration"
 
     @property
     def description(self) -> str:

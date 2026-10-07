@@ -47,7 +47,7 @@ class HublikeDependencyValidator(GraphAnalysisValidator):
                         file="Topology Graph",
                         line_number=0,
                         line_content=f"Service: {service} | In-Degree: {in_deg}",
-                        issue=f"Hub-like Smell (Bottleneck): '{service}' is called by {in_deg} other services. This may be a bottleneck; runtime failure propagation is unknown.",
+                        issue=f"Hub-like dependency candidate: '{service}' is called by {in_deg} other services; responsibilities and runtime bottlenecks are not established.",
                     )
                 )
         return self.graph_result(graph, violations)

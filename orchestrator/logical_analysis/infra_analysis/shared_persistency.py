@@ -110,7 +110,7 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
                 file="Multiple Services",
                 line_number=0,
                 line_content=f"Shared by: {', '.join(sorted(services))}",
-                issue=f"Shared Persistency Smell: The database '{database}' is coupled to {len(services)} different microservices.",
+                issue=f"Shared database: '{database}' is referenced by {len(services)} services.",
             )
             for database, services in sorted(connections.items())
             if len(services) > 1

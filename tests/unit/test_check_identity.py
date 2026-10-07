@@ -25,4 +25,3 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
             result = (await run_validators((bad,), Path("."))).results[0]
             self.assertEqual(result.check_id, LogicalCheckId.REST_COMPATIBILITY)
             self.assertIsNotNone(result.failure_reason)
-
