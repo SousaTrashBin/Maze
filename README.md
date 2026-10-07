@@ -248,9 +248,9 @@ filename pattern or custom runner is required.
 
 | Layer | Tests | What runs |
 |---|---:|---|
-| Unit | — | Result/report invariants, normal/debug text presentation, database identity, service resolution, REST extraction, runner failure/cancellation and fail-closed pipeline/runtime evidence policy; evaluation label/count invariants |
-| Integration | — | Real oasdiff, JavaParser and Buf; REST query/server/response regressions; shared REST/topology extraction, Kafka bindings/cycles/fan-out/ambiguity, declaration-owned version/layering and loop candidates; portable preparation without rescanning; eighteen labeled cross-service cases; portable request facts |
-| E2E | — | Fresh CLI scans with passing/failing repositories and a runtime plan that makes no endpoint calls; partial evaluation evidence and dataset isolation |
+| Unit | 44 | Result/report invariants, normal/debug text presentation, database identity, service resolution, REST extraction, runner failure/cancellation and fail-closed pipeline/runtime evidence policy; evaluation label/count invariants |
+| Integration | 46 | Real oasdiff, JavaParser and Buf; REST query/server/response regressions; shared REST/topology extraction, Kafka bindings/cycles/fan-out/ambiguity, declaration-owned version/layering and loop candidates; portable preparation without rescanning; eighteen labeled cross-service cases; portable request facts |
+| E2E | 10 | Fresh CLI scans with passing/failing repositories and a runtime plan that makes no endpoint calls; partial evaluation evidence and dataset isolation |
 
 The integration and E2E tests require the installed Semgrep dependency and pinned
 analyzer tools from `make setup`. Missing tools
