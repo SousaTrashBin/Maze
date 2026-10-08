@@ -1,6 +1,7 @@
 """Bounded Java REST call extraction; unsupported expressions remain coverage gaps."""
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -9,12 +10,16 @@ from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import (
+    HttpReceiverKind,
+    JavaClient,
     JavaController,
     JavaDto,
     JavaEndpoint,
     JavaFacts,
     JavaLoopCall,
     JavaPayload,
+    JavaRequest,
+    JavaResponse,
     JavaResponseKind,
     extract_java,
 )
@@ -41,6 +46,7 @@ class RestOperation:
     request_type: str | None = None
     request_present: bool | None = None
     request_media: tuple[str, ...] | None = None
+    column: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +56,7 @@ class HttpClientBinding:
     file: str
     line: int
     check_id: str = "annotated-http-client"
+    column: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +88,7 @@ _CLIENT = re.compile(
 _INTERFACE = re.compile(r"\binterface\s+\w+\b(?P<header>[^{};]*)\{")
 _METHOD = re.compile(
     r"(?P<annotations>(?:@[\w$.]+(?:\([^;]*?\))?\s*)+)"
-    r"(?P<return>[\w.<>\[\], ?]+)\s+\w+\s*\((?P<params>[^;]*?)\)\s*"
+    r"(?P<return>[\w.<>\[\], ?]+)\s+(?P<name>\w+)\s*\((?P<params>[^;]*?)\)\s*"
     r"(?:throws\s+[\w.]+(?:\s*,\s*[\w.]+)*\s*)?;",
 )
 _MAPPING = re.compile(_ANNOTATION + r"(Get|Post|Put|Delete|Patch)Mapping\b(?:\(([^)]*)\))?")
@@ -101,6 +108,12 @@ def _uncomment(text: str) -> str:
     return _COMMENTS.sub(
         lambda m: m[0] if m[0].startswith(('"', "'")) else re.sub(r"[^\n]", " ", m[0]), text
     )
+
+
+def _java_column(source: str, offset: int) -> int:
+    """Return JavaParser's one-based UTF-16 column in the original source."""
+    start = source.rfind("\n", 0, offset) + 1
+    return len(source[start:offset].encode("utf-16-le", errors="surrogatepass")) // 2 + 1
 
 
 def _arguments(text: str, start: int) -> tuple[str, ...] | None:
@@ -293,7 +306,196 @@ def _route_uri(value: str | None) -> tuple[str | None, tuple[str, ...], bool]:
     )
 
 
-def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> RestExtraction:
+def _ast_client(
+    client: JavaClient, source: str, resolver: ServiceResolver
+) -> tuple[tuple[RestOperation, ...], tuple[HttpClientBinding, ...], tuple[CoverageIssue, ...]]:
+    """Interpret bounded HTTP annotations on AST-owned declarations."""
+    annotations = {a.name: a.arguments for a in client.annotations}
+    kind = "FeignClient" if "FeignClient" in annotations else "RegisterRestClient"
+    arguments = annotations[kind]
+    config = resolver.configs[source]
+    value, unresolved_url = _client_url(arguments, kind, config)
+    destination = resolver.resolve(source, value) if value else None
+    bindings = (HttpClientBinding(source, destination, client.file, client.line),)
+    coverage = []
+    if unresolved_url:
+        coverage.append(
+            CoverageIssue(
+                CoverageReason.DYNAMIC_DESTINATION,
+                client.file,
+                client.line,
+                "Client URL is not a complete literal or configured URL is unresolved/ambiguous; destination and base path remain unresolved.",
+            )
+        )
+    class_path = (
+        _literal_path(annotations["RequestMapping"])
+        if "RequestMapping" in annotations
+        else _literal_path(annotations["Path"])
+        if "Path" in annotations
+        else ""
+    )
+    feign_path = _named_attribute(arguments, "path")
+    if feign_path is not None:
+        prefix = _LITERAL.fullmatch(feign_path)
+        class_path = prefix[1] if prefix and class_path is not None else None
+    if unresolved_url:
+        class_path = None
+    if "://" in value and class_path is not None:
+        class_path = "/".join(
+            p for p in (urlsplit(value).path.strip("/"), class_path.strip("/")) if p
+        )
+    elif "${" in value:
+        class_path = None
+    class_path, class_query, class_query_known = _route_uri(class_path)
+    operations = []
+    for method in client.methods:
+        mappings = {a.name: a.arguments for a in method.annotations}
+        spring = next(
+            (
+                name
+                for name in (
+                    "GetMapping",
+                    "PostMapping",
+                    "PutMapping",
+                    "DeleteMapping",
+                    "PatchMapping",
+                )
+                if name in mappings
+            ),
+            None,
+        )
+        jax = next(
+            (
+                name
+                for name in ("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS")
+                if name in mappings
+            ),
+            None,
+        )
+        mapping_query: tuple[str, ...] = ()
+        mapping_query_known = True
+        if spring is not None:
+            http_method = spring.removesuffix("Mapping").upper()
+            method_path = _literal_path(mappings[spring])
+            mapping_query, mapping_query_known = _mapping_queries(mappings[spring], config)
+        elif jax is not None:
+            http_method = jax
+            method_path = _literal_path(mappings["Path"]) if "Path" in mappings else ""
+        else:
+            # Normalization records an uncovered method with its full identity.
+            continue
+        method_path, method_query, method_query_known = _route_uri(method_path)
+        path = (
+            "/" + "/".join(p.strip("/") for p in (class_path, method_path) if p and p.strip("/"))
+            if class_path is not None and method_path is not None
+            else None
+        )
+        if path and "${" in path:
+            path = None
+        if path is None:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNKNOWN_SCHEMA,
+                    client.file,
+                    method.first,
+                    "Client class-level or method path is unresolved or outside supported literal mappings.",
+                )
+            )
+        params = method.parameters
+        query = re.findall(
+            _ANNOTATION + r'(?:RequestParam|QueryParam)\s*\(\s*(?:(?:value|name)\s*=\s*)?"([^"]+)"',
+            params,
+        )
+        query_known = (
+            mapping_query_known
+            and class_query_known
+            and method_query_known
+            and len(re.findall(_ANNOTATION + r"(?:RequestParam|QueryParam)\b", params))
+            == len(query)
+            and not re.search(
+                _ANNOTATION
+                + r"(?:SpringQueryMap|QueryMap|BeanParam|ModelAttribute)\b|\b(?:Pageable|Sort)\b",
+                params,
+            )
+        )
+        if not query_known:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNKNOWN_SCHEMA,
+                    client.file,
+                    method.first,
+                    "Annotated client query sources are not fully modeled: parameter names, mapping params or query-map/bean contents remain unknown.",
+                )
+            )
+        headers = re.findall(
+            _ANNOTATION
+            + r'(?:RequestHeader|HeaderParam)\s*\(\s*(?:(?:value|name)\s*=\s*)?"([^"]+)"',
+            params,
+        )
+        operations.append(
+            RestOperation(
+                source,
+                destination,
+                client.file,
+                method.first,
+                http_method,
+                path,
+                tuple(dict.fromkeys((*query, *mapping_query, *class_query, *method_query))),
+                tuple(headers),
+                query_known=query_known,
+                response_type=method.return_type,
+                column=method.column,
+            )
+        )
+    return tuple(operations), bindings, tuple(coverage)
+
+
+@dataclass(frozen=True, slots=True)
+class _HttpCandidate:
+    line: int
+    column: int
+    name: str
+    arguments: tuple[str, ...] | None
+
+
+def _http_candidates(
+    original: str, text: str, code: str, file: str, java: JavaFacts | None
+) -> tuple[_HttpCandidate, ...]:
+    if java is not None:
+        return tuple(
+            _HttpCandidate(call.line, call.column, call.name, call.arguments)
+            for call in java.http_calls
+            if call.file == file
+        )
+    # Raw extraction remains a conservative convenience API; analyzed facts use AST calls.
+    candidates = []
+    for match in re.finditer(
+        _REST.pattern
+        + r"|\.(?P<unsupported>exchange|execute|patchForObject|retrieve|bodyToMono|bodyToFlux)\s*\(",
+        code,
+    ):
+        name = match["call"] or match["unsupported"]
+        if name in {"put", "delete", "headForHeaders", "optionsForAllow"}:
+            receiver = re.search(r"\b(\w+)\s*$", code[: match.start()])
+            if receiver is None or not re.search(
+                r"\b(?:RestTemplate|RestOperations)\s+" + re.escape(receiver[1]) + r"\b", code
+            ):
+                continue
+        offset = match.start("call" if match["call"] else "unsupported")
+        candidates.append(
+            _HttpCandidate(
+                text.count("\n", 0, offset) + 1,
+                _java_column(original, offset),
+                name,
+                _arguments(text, match.end()),
+            )
+        )
+    return tuple(candidates)
+
+
+def extract_rest(
+    target: Path, services: tuple[Service, ...] | None = None, java: JavaFacts | None = None
+) -> RestExtraction:
     """Extract supported literals without resolving Java dataflow or executing code."""
     target = target.resolve()
     inventory = discover_services(target) if services is None else services
@@ -310,7 +512,8 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
         if any(part in IGNORED for part in relative.parts):
             continue
         source = owner(relative.as_posix(), inventory)
-        text = _uncomment(file.read_text())
+        original = file.read_text()
+        text = _uncomment(original)
         code = _QUOTED.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)
         if source is None:
             detected = (
@@ -326,9 +529,19 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
                     )
                 )
             continue
-        for unsupported in re.finditer(r"\.(?:exchange|retrieve|bodyToMono|bodyToFlux)\s*\(", code):
-            if unsupported[0].startswith(".exchange"):
-                exchange_arguments = _arguments(text, unsupported.end())
+        candidates = _http_candidates(original, text, code, relative.as_posix(), java)
+        for candidate in candidates:
+            if candidate.name not in {
+                "exchange",
+                "execute",
+                "patchForObject",
+                "retrieve",
+                "bodyToMono",
+                "bodyToFlux",
+            }:
+                continue
+            if candidate.name == "exchange":
+                exchange_arguments = candidate.arguments
                 literal = _LITERAL.fullmatch(exchange_arguments[0]) if exchange_arguments else None
                 destination = resolver.resolve(source, literal[1]) if literal else None
                 clients.append(
@@ -336,27 +549,35 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
                         source,
                         destination,
                         relative.as_posix(),
-                        text.count("\n", 0, unsupported.start()) + 1,
+                        candidate.line,
                         "rest-exchange",
+                        candidate.column,
                     )
                 )
             coverage.append(
                 CoverageIssue(
                     CoverageReason.UNSUPPORTED,
                     relative.as_posix(),
-                    text.count("\n", 0, unsupported.start()) + 1,
-                    "REST exchange response-contract/reactive call analysis is unsupported; exchange destination evidence is retained when resolvable.",
+                    candidate.line,
+                    "REST exchange response-contract/reactive call analysis is unsupported; exchange destination evidence is retained when resolvable."
+                    if candidate.name not in {"execute", "patchForObject"}
+                    else "Recognized HTTP client method is outside supported request/response analysis.",
+                    column=candidate.column,
+                    call_name=candidate.name,
                 )
             )
-        for match in _REST.finditer(code):
-            if match["call"] in {"put", "delete", "headForHeaders", "optionsForAllow"}:
-                receiver = re.search(r"\b(\w+)\s*$", code[: match.start()])
-                if receiver is None or not re.search(
-                    r"\b(?:RestTemplate|RestOperations)\s+" + re.escape(receiver[1]) + r"\b", code
-                ):
-                    continue
-            call_arguments = _arguments(text, match.end())
-            call_name = match["call"]
+        for candidate in candidates:
+            if candidate.name in {
+                "exchange",
+                "execute",
+                "patchForObject",
+                "retrieve",
+                "bodyToMono",
+                "bodyToFlux",
+            }:
+                continue
+            call_arguments = candidate.arguments
+            call_name = candidate.name
             response_index = (
                 1 if call_name.startswith("get") else 2 if call_name.startswith("post") else None
             )
@@ -369,8 +590,10 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
                     CoverageIssue(
                         CoverageReason.UNSUPPORTED,
                         relative.as_posix(),
-                        text.count("\n", 0, match.start()) + 1,
+                        candidate.line,
                         "Recognized RestTemplate call arguments could not be extracted.",
+                        column=candidate.column,
+                        call_name=call_name,
                     )
                 )
                 continue
@@ -394,8 +617,10 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
                     CoverageIssue(
                         CoverageReason.UNKNOWN_SCHEMA,
                         relative.as_posix(),
-                        text.count("\n", 0, match.start()) + 1,
+                        candidate.line,
                         "RestTemplate URI template substitutions are not resolved.",
+                        column=candidate.column,
+                        call_name=call_name,
                     )
                 )
             response = (
@@ -408,8 +633,10 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
                     CoverageIssue(
                         CoverageReason.UNKNOWN_SCHEMA,
                         relative.as_posix(),
-                        text.count("\n", 0, match.start()) + 1,
+                        candidate.line,
                         "RestTemplate response Class argument is not a supported literal.",
+                        column=candidate.column,
+                        call_name=call_name,
                     )
                 )
             operations.append(
@@ -417,7 +644,7 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
                     source,
                     resolver.resolve(source, value) if value else None,
                     relative.as_posix(),
-                    text.count("\n", 0, match.start()) + 1,
+                    candidate.line,
                     {
                         "put": "PUT",
                         "delete": "DELETE",
@@ -429,9 +656,19 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
                     query_known=bool(literal) and not template,
                     response_type=response[1] if response else None,
                     response_kind=JavaResponseKind.CALL,
+                    column=candidate.column,
                     call_name=call_name,
                 )
             )
+        if java is not None:
+            for declaration in java.clients:
+                if declaration.file != relative.as_posix():
+                    continue
+                declared, bindings, gaps = _ast_client(declaration, source, resolver)
+                operations.extend(declared)
+                clients.extend(bindings)
+                coverage.extend(gaps)
+            continue
         client = _CLIENT.search(code)
         if client is None:
             continue
@@ -623,9 +860,14 @@ def extract_rest(target: Path, services: tuple[Service, ...] | None = None) -> R
                     tuple(headers),
                     query_known=query_known,
                     response_type=method["return"].strip(),
+                    column=_java_column(original, method.start("name")),
                 )
             )
-    return RestExtraction(tuple(operations), tuple(coverage), clients=tuple(clients))
+    return RestExtraction(
+        tuple(operations),
+        tuple(coverage),
+        clients=tuple(clients),
+    )
 
 
 def extract_rest_operations(
@@ -637,18 +879,73 @@ def extract_rest_operations(
 def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
     """Resolve response types by source locations, never guessing from simple names."""
     operations = []
-    for operation in rest.operations:
-        response_type: str | None
-        candidates = [
+    identities = {(c.file, c.line, c.column, c.name): c.receiver for c in java.http_calls}
+
+    def receiver(file: str, line: int, column: int, name: str) -> HttpReceiverKind:
+        return identities.get((file, line, column, name), HttpReceiverKind.UNKNOWN)
+
+    response_index: dict[tuple[str, int, int, JavaResponseKind], list[JavaResponse]] = defaultdict(
+        list
+    )
+    request_index: dict[tuple[str, int, int, JavaResponseKind], list[JavaRequest]] = defaultdict(
+        list
+    )
+    for reference in java.responses:
+        response_index[(reference.file, reference.first, reference.column, reference.kind)].append(
             reference
-            for reference in java.responses
-            if reference.file == operation.file
-            and reference.kind is operation.response_kind
-            and reference.first <= operation.line <= reference.last
-            and not (
-                operation.response_kind is JavaResponseKind.CALL and operation.response_type is None
+        )
+    for request in java.requests:
+        request_index[(request.file, request.first, request.column, request.kind)].append(request)
+    declared_identities = {(m.file, m.first, m.column) for m in java.client_methods}
+    coverage = [
+        issue
+        for issue in rest.coverage
+        if issue.call_name is None
+        or receiver(issue.file, issue.line, issue.column, issue.call_name)
+        is not HttpReceiverKind.OTHER
+    ]
+
+    clients = []
+    for binding in rest.clients:
+        if binding.check_id != "rest-exchange":
+            clients.append(binding)
+            continue
+        kind = receiver(binding.file, binding.line, binding.column, "exchange")
+        if kind is HttpReceiverKind.OTHER:
+            continue
+        clients.append(
+            binding if kind is HttpReceiverKind.SUPPORTED else replace(binding, destination=None)
+        )
+    for operation in rest.operations:
+        if (
+            operation.response_kind is JavaResponseKind.DECLARATION
+            and (operation.file, operation.line, operation.column) not in declared_identities
+        ):
+            continue
+        if operation.response_kind is JavaResponseKind.CALL:
+            kind = receiver(
+                operation.file, operation.line, operation.column, operation.call_name or ""
             )
-        ]
+            if kind is HttpReceiverKind.OTHER:
+                continue
+            if kind is HttpReceiverKind.UNKNOWN:
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.UNSUPPORTED,
+                        operation.file,
+                        operation.line,
+                        "HTTP receiver type is unresolved; no REST binding or topology edge is established.",
+                        column=operation.column,
+                        call_name=operation.call_name,
+                    )
+                )
+                operation = replace(operation, destination=None, path=None)
+
+        response_type: str | None
+        identity = (operation.file, operation.line, operation.column, operation.response_kind)
+        candidates = response_index.get(identity, [])
+        if operation.response_kind is JavaResponseKind.CALL and operation.response_type is None:
+            candidates = []
         if candidates:
             width = min(reference.last - reference.first for reference in candidates)
             types = {
@@ -659,13 +956,7 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
             response_type = next(iter(types)) if len(types) == 1 else "?ambiguous"
         else:
             response_type = "?" + operation.response_type if operation.response_type else None
-        requests = [
-            r
-            for r in java.requests
-            if r.file == operation.file
-            and r.kind is operation.response_kind
-            and r.first <= operation.line <= r.last
-        ]
+        requests = request_index.get(identity, [])
         if requests:
             width = min(r.last - r.first for r in requests)
             signatures = {
@@ -686,10 +977,28 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
                 request_body_known=present is not None,
             )
         )
+    extracted_declarations = {
+        (op.file, op.line, op.column)
+        for op in operations
+        if op.response_kind is JavaResponseKind.DECLARATION
+    }
+    for method in java.client_methods:
+        if (method.file, method.first, method.column) not in extracted_declarations:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    method.file,
+                    method.first,
+                    "AST-recognized client method has no supported HTTP operation; its contract was not checked.",
+                    column=method.column,
+                    call_name=method.name,
+                )
+            )
     return replace(
         rest,
         operations=tuple(operations),
-        coverage=(*rest.coverage, *java.coverage),
+        coverage=tuple(dict.fromkeys((*coverage, *java.coverage))),
+        clients=tuple(clients),
         dtos=java.dtos,
         controllers=java.controllers,
         endpoints=java.endpoints,
@@ -707,9 +1016,9 @@ async def rest_facts(target: Path) -> RestExtraction:
         async with cache.rest_lock:
             if cache.rest is None:
                 services = discover_services(target)
-                cache.rest = with_java_facts(
-                    extract_rest(target, services), await extract_java(target, services)
-                )
+                java = await extract_java(target, services)
+                cache.rest = with_java_facts(extract_rest(target, services, java), java)
             return cache.rest
     services = discover_services(target)
-    return with_java_facts(extract_rest(target, services), await extract_java(target, services))
+    java = await extract_java(target, services)
+    return with_java_facts(extract_rest(target, services, java), java)

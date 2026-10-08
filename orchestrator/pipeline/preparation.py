@@ -13,6 +13,7 @@ from orchestrator.core.application import ApplicationModel, ContractDocument, Ma
 from orchestrator.core.buf_contracts import BufFacts, extract_buf
 from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.contracts import OpenApiSpecRepository
+from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.java_facts import extract_java
 from orchestrator.core.maven import MavenProject, projects
 from orchestrator.core.protobuf import extract_protobuf
@@ -238,7 +239,7 @@ async def prepare(
         tuple(projects(target))
         services = discover_services(target)
         java = await extract_java(target, services)
-        rest = extract_rest(target, services)
+        rest = extract_rest(target, services, java)
         cache.rest = with_java_facts(rest, java)
         cache.graph = await extract_topology(target, services, cache.rest, java)
         cache.protobuf = extract_protobuf(target, services)
@@ -264,8 +265,20 @@ async def prepare(
                 affected = {s.name for s in services}
                 break
             affected.add(service)
-        if cache.graph.graph.get("unresolved_calls"):
-            # An unresolved destination may be an affected local service.
+        resolved_exchange_positions = {
+            (binding.file, binding.line, binding.column, "exchange")
+            for binding in cache.rest.clients
+            if binding.check_id == "rest-exchange" and binding.destination is not None
+        }
+        if cache.graph.graph.get("unresolved_calls") or any(
+            issue.reason is CoverageReason.UNSUPPORTED_SOURCE
+            or issue.reason is CoverageReason.UNSUPPORTED
+            and issue.call_name is not None
+            and (issue.file, issue.line, issue.column, issue.call_name)
+            not in resolved_exchange_positions
+            for issue in cache.graph.graph.get("coverage", ())
+        ):
+            # Unknown source APIs or destinations may hide consumers of a changed service.
             affected = {s.name for s in services}
         for service in tuple(affected):
             affected.update(nx.ancestors(cache.graph, service))

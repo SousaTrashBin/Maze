@@ -117,7 +117,7 @@ class StructuralTopologyTests(unittest.IsolatedAsyncioTestCase):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/PaymentsClient.java"
             path.write_text(
-                'class Client { void call() { Object x = rest.getForObject(\n"http://payments/items",\nInteger.class); } // rest.getForObject("http://inventory/items", Integer.class);\n}'
+                'class Client { org.springframework.web.client.RestTemplate rest; void call() { Object x = rest.getForObject(\n"http://payments/items",\nInteger.class); } // rest.getForObject("http://inventory/items", Integer.class);\n}'
             )
             graph = await GraphAnalysisValidator.get_graph(target)
             self.assertIn(("orders", "payments"), graph.edges)

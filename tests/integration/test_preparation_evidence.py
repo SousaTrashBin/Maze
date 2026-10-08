@@ -27,7 +27,7 @@ class PreparationEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 path.unlink()
             client = target / "orders/src/main/java/ExchangeClient.java"
             client.write_text(
-                'class ExchangeClient { RestTemplate rest; void call() { rest.exchange("http://payments/items", HttpMethod.GET, null, Integer.class); } }'
+                'class ExchangeClient { org.springframework.web.client.RestTemplate rest; void call() { rest.exchange("http://payments/items", HttpMethod.GET, null, Integer.class); } }'
             )
             (target / "payments/src/main/java/ReturnClient.java").write_text(
                 '@FeignClient(name="orders") interface ReturnClient {}'

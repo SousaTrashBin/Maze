@@ -18,7 +18,7 @@ from orchestrator.core.java_facts import JavaFacts, JavaResponseKind, extract_ja
 from orchestrator.core.messaging import bind_messages
 from orchestrator.core.resolution import PROPERTY_PLACEHOLDER as PROPERTY_PLACEHOLDER
 from orchestrator.core.resolution import ServiceResolver as ServiceResolver
-from orchestrator.core.rest import RestExtraction, extract_rest
+from orchestrator.core.rest import RestExtraction, extract_rest, with_java_facts
 from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.services import Service, discover_services, owner, service_aliases
 from orchestrator.core.source import rule_path
@@ -76,7 +76,8 @@ async def extract_topology(
     calls: list[ServiceCall] = []
     unresolved: list[UnresolvedCall] = []
     coverage: list[CoverageIssue] = []
-    rest = extract_rest(target, inventory) if rest is None else rest
+    java = await extract_java(target, inventory) if java is None else java
+    rest = with_java_facts(extract_rest(target, inventory, java) if rest is None else rest, java)
     coverage.extend(rest.coverage)
     for binding in rest.clients:
         calls.append(
