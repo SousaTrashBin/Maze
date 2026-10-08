@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from orchestrator.core.capabilities import ExtractionCapability
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.diagnostics import normalize_message
 
@@ -76,6 +77,7 @@ class ValidationResult:
     skipped_reason: str | None = None
     failure_reason: str | None = None
     coverage: tuple[CoverageIssue, ...] = ()
+    capabilities: tuple[ExtractionCapability, ...] = ()
 
     def __post_init__(self) -> None:
         if self.check_id is not None and (not isinstance(self.check_id, str) or not self.check_id):
@@ -86,6 +88,11 @@ class ValidationResult:
             isinstance(v, Violation) for v in self.violations
         ):
             raise TypeError("violations must be a tuple of Violation instances")
+
+        if not isinstance(self.capabilities, tuple) or not all(
+            isinstance(c, ExtractionCapability) for c in self.capabilities
+        ):
+            raise TypeError("capabilities must be a tuple of ExtractionCapability instances")
 
         object.__setattr__(self, "validator_name", normalize_message(self.validator_name))
         object.__setattr__(self, "notes", tuple(normalize_message(note) for note in self.notes))
@@ -132,6 +139,7 @@ class ValidationResult:
             "skipped_reason": self.skipped_reason,
             "failure_reason": self.failure_reason,
             "coverage": [issue.to_dict() for issue in self.coverage],
+            "capabilities": [capability.to_dict() for capability in self.capabilities],
         }
 
 

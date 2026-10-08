@@ -25,7 +25,11 @@ class JsonSchemaValidator(ContractAnalysisValidator):
 
     async def validate(self, target_dir: TargetPath) -> ValidationResult:
         facts = await rest_facts(Path(target_dir).resolve())
-        coverage = [c for c in facts.coverage if "JavaParser" in c.detail]
+        coverage = [
+            c
+            for c in facts.coverage
+            if "JavaParser" in c.detail or c.reason is CoverageReason.UNSUPPORTED_SOURCE
+        ]
         violations = []
         for payload in facts.payloads:
             if payload.json is False:
@@ -52,6 +56,7 @@ class JsonSchemaValidator(ContractAnalysisValidator):
         return ValidationResult(
             validator_name=self.name,
             check_id=self.check_id,
+            capabilities=tuple(c for c in facts.capabilities if c.check_id == self.check_id),
             violations=tuple(violations),
             coverage=tuple(coverage),
             notes=(

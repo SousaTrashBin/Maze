@@ -10,6 +10,11 @@ import networkx as nx
 
 from orchestrator.core.buf_contracts import BufFacts, ProtoImage, proto_source_path
 from orchestrator.core.cache import ExtractionCache
+from orchestrator.core.capabilities import (
+    EXTRACTION_CHECK_IDS,
+    CapabilityStatus,
+    ExtractionCapability,
+)
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import (
     JavaController,
@@ -37,7 +42,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
@@ -61,6 +66,7 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
         "java_payloads": [asdict(payload) for payload in self.model.rest.payloads],
         "java_dtos": [asdict(dto) for dto in self.model.rest.dtos],
         "rest_coverage": [c.to_dict() for c in self.model.rest.coverage],
+        "extraction_capabilities": [c.to_dict() for c in self.model.rest.capabilities],
         "protobuf": bundle_to_dict(self.model.protobuf),
         "buf": asdict(self.model.buf),
         "baseline_contract_coverage": [c.to_dict() for c in self.model.baseline_contract_coverage],
@@ -225,6 +231,16 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         JavaEndpoint(**{**row, "paths": tuple(row["paths"])}) for row in data["java_endpoints"]
     )
     loops = tuple(JavaLoopCall(**row) for row in data["java_loops"])
+    capabilities = tuple(
+        ExtractionCapability(
+            row["service"],
+            row["check_id"],
+            row["adapter"],
+            CapabilityStatus(row["status"]),
+            row["detail"],
+        )
+        for row in data["extraction_capabilities"]
+    )
     payloads = tuple(JavaPayload(**row) for row in data["java_payloads"])
     cache.rest = RestExtraction(
         cache.rest.operations,
@@ -235,6 +251,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         endpoints,
         loops,
         payloads,
+        capabilities,
     )
     for dto in dtos:
         contained(target, dto.file)
@@ -358,6 +375,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     )
     for call in calls:
         contained(target, call.file.as_posix())
+    graph.graph["capabilities"] = capabilities
     graph.graph["coverage"] = tuple(
         CoverageIssue(
             CoverageReason(c["reason"]),
@@ -375,6 +393,16 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     for service in services:
         contained(target, service.root)
     names = {service.name for service in services}
+    expected_capabilities = {
+        (s.name, check_id) for s in services for check_id in EXTRACTION_CHECK_IDS
+    }
+    actual_capabilities = {(c.service, c.check_id) for c in capabilities}
+    if (
+        actual_capabilities != expected_capabilities
+        or len(actual_capabilities) != len(capabilities)
+        or any(c.adapter != "java-source" for c in capabilities)
+    ):
+        raise ValueError("Prepared extraction capability inventory is inconsistent")
     if len(names) != len(services) or set(graph.nodes) != names:
         raise ValueError("Prepared service inventory is inconsistent")
     if not set(data["affected"]).issubset(names):

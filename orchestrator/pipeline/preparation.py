@@ -70,6 +70,7 @@ def rules_fingerprint() -> str:
             "protobuf.py",
             "application.py",
             "coverage.py",
+            "capabilities.py",
             "diagnostics.py",
             "models.py",
             "checks.py",
@@ -131,6 +132,7 @@ class PreparedAnalysis:
         graph.add_nodes_from(s.name for s in self.model.services)
         graph.add_edges_from(self.model.edges)
         graph.graph["coverage"] = self.model.coverage
+        graph.graph["capabilities"] = self.model.rest.capabilities
         graph.graph["calls"] = self.model.calls
         graph.graph["unresolved_calls"] = tuple(
             UnresolvedCall(c.file, c.line) for c in self.model.calls if c.destination is None

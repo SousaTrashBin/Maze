@@ -78,4 +78,7 @@ class GraphAnalysisValidator(BaseValidator):
             violations=tuple(violations),
             notes=notes,
             coverage=tuple(coverage),
+            capabilities=tuple(
+                c for c in graph.graph.get("capabilities", ()) if c.check_id == self.check_id
+            ),
         )

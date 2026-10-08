@@ -282,4 +282,5 @@ class RestCompatibilityValidator(BaseValidator):
             check_id=self.check_id,
             violations=tuple(findings),
             coverage=tuple(coverage),
+            capabilities=tuple(c for c in extracted.capabilities if c.check_id == self.check_id),
         )
