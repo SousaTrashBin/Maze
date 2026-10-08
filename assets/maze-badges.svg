@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="548" height="24" viewBox="0 0 548 24" role="img" aria-labelledby="title">
+  <title id="title">Python 3.13+, Java source adapters, research prototype</title>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="12" text-anchor="middle" fill="#ffffff">
+    <rect width="108" height="24" rx="5" fill="#3776ab"/>
+    <text x="54" y="16">Python 3.13+</text>
+    <rect x="118" width="166" height="24" rx="5" fill="#334155"/>
+    <text x="201" y="16">Java source adapters</text>
+    <rect x="294" width="254" height="24" rx="5" fill="#9a3412"/>
+    <text x="421" y="16">Status: research prototype</text>
+  </g>
+</svg>

@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from orchestrator.core.cache import ExtractionCache, extraction_scope
-from orchestrator.core.capabilities import CapabilityStatus
+from orchestrator.core.capabilities import CapabilityStatus, extraction_capabilities
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.java_facts import extract_java
 from orchestrator.core.rest import extract_rest, rest_facts, with_java_facts
@@ -21,6 +21,70 @@ from tests.support import microservices, tool_environment
 
 
 class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_http_argument_comments_preserve_routes_and_response_checks(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/CommentedArguments.java"
+            path.write_text("""
+                class CommentedArguments {
+                    org.springframework.web.client.RestTemplate rest;
+                    void plain() {
+                        rest.getForObject("http://payments/removed", Integer.class);
+                        rest.getForObject("http://payments/items", Integer.class);
+                    }
+                    void commented() {
+                        rest.getForObject(/* endpoint */ "http://payments/removed", Integer.class);
+                        rest.getForObject("http://payments/items", /* response */ Integer.class);
+                    }
+                    void both() {
+                        rest.getForObject( // endpoint on the next line
+                            "http://payments/removed", /* response */ Integer.class);
+                        rest.getForObject(/* endpoint */ "http://payments/items", Integer /* type */ .class);
+                    }
+                }
+            """)
+            (target / "payments/openapi.yaml").write_text("""
+openapi: 3.0.3
+info: {title: Payments, version: 1.0.0}
+paths:
+  /items:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {type: string}
+""")
+            java = await extract_java(target, discover_services(target))
+            calls = tuple(call for call in java.http_calls if call.file.endswith(path.name))
+            self.assertEqual(len(calls), 6)
+            self.assertEqual(
+                [call.arguments for call in calls[:2]] * 3, [call.arguments for call in calls]
+            )
+            with extraction_scope(ExtractionCache(target, java=java)):
+                facts = await rest_facts(target)
+                result = await RestCompatibilityValidator().validate(target)
+                graph = await GraphAnalysisValidator.get_graph(target)
+            operations = [op for op in facts.operations if op.file.endswith(path.name)]
+            self.assertEqual(
+                [(op.destination, op.path, op.response_type) for op in operations],
+                [
+                    ("payments", "/removed", "java.lang.Integer"),
+                    ("payments", "/items", "java.lang.Integer"),
+                ]
+                * 3,
+            )
+            findings = [v for v in result.errors if v.file.endswith(path.name)]
+            self.assertEqual(len(findings), 6)
+            self.assertEqual([v.issue for v in findings[:2]] * 3, [v.issue for v in findings])
+            self.assertIn("/removed", findings[0].issue)
+            self.assertIn("incompatible", findings[1].issue)
+            self.assertFalse(any(g.file.endswith(path.name) for g in result.coverage))
+            self.assertEqual(
+                [call.destination for call in graph.graph["calls"] if call.file.name == path.name],
+                ["payments"] * 6,
+            )
+
     async def test_helpers_shadowing_and_unresolved_receivers_do_not_invent_bindings(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/Receivers.java"
@@ -329,6 +393,58 @@ paths:
             self.assertEqual([op.request_type for op in calls[2:4]], ["InputA", "InputB"])
             self.assertTrue(all(op.destination == "payments" for op in calls))
             self.assertFalse(any("ambiguous" in (op.response_type or "") for op in calls))
+
+    async def test_module_only_service_retains_coverage_and_affected_selection(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            # Isolate the hidden consumer from unrelated unresolved fixture clients.
+            for file in target.rglob("*.java"):
+                file.unlink()
+            directory = target / "module_consumer"
+            directory.mkdir()
+            (directory / "package.json").write_text(
+                '{"name":"module_consumer","version":"1.0.0","type":"module"}'
+            )
+            source = directory / "client.mjs"
+            source.write_text('fetch("http://payments/items");\n')
+            prepared = await prepare(target, changes=("payments/openapi.yaml",))
+            capabilities = tuple(
+                c for c in prepared.model.rest.capabilities if c.service == "module_consumer"
+            )
+            self.assertTrue(capabilities)
+            self.assertTrue(all(c.status is CapabilityStatus.UNSUPPORTED for c in capabilities))
+            gaps = tuple(
+                g for g in prepared.model.rest.coverage if g.file == "module_consumer/client.mjs"
+            )
+            self.assertEqual(len(gaps), 1)
+            self.assertIs(gaps[0].reason, CoverageReason.UNSUPPORTED_SOURCE)
+            self.assertIn("JavaScript", gaps[0].detail)
+            self.assertFalse(prepared.model.calls)
+            self.assertEqual(set(prepared.affected), {s.name for s in prepared.services})
+            artifact = target.parent / "modules.json"
+            prepared.save(artifact)
+            restored = PreparedAnalysis.load(artifact, target)
+            with extraction_scope(restored.validator_cache()):
+                result = await RestCompatibilityValidator().validate(target)
+            self.assertTrue(all(g in result.coverage for g in gaps))
+            self.assertTrue(result.coverage)
+            for extension, language in (
+                (".cjs", "JavaScript"),
+                (".mts", "TypeScript"),
+                (".cts", "TypeScript"),
+            ):
+                with self.subTest(extension=extension):
+                    source = source.rename(directory / ("client" + extension))
+                    inventory, coverage = extraction_capabilities(target, prepared.services)
+                    self.assertTrue(
+                        all(
+                            c.status is CapabilityStatus.UNSUPPORTED
+                            for c in inventory
+                            if c.service == "module_consumer"
+                        )
+                    )
+                    gap = next(g for g in coverage if g.file == "module_consumer/" + source.name)
+                    self.assertIs(gap.reason, CoverageReason.UNSUPPORTED_SOURCE)
+                    self.assertIn(language, gap.detail)
 
     async def test_capabilities_expose_unsupported_sources_and_unmatched_clients(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
