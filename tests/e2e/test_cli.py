@@ -46,19 +46,19 @@ class CliTests(unittest.TestCase):
             debug_result = self.run_cli(target, debug=True)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, output)
-        self.assertNotIn("[PASSED]", output)
-        self.assertNotIn("[COVERAGE", output)
-        self.assertNotIn("[SKIPPED]", output)
-        self.assertIn("Summary: 0 error(s), 0 warning(s).", output)
-        self.assertIn("Validation passed for the selected checks.", output)
-        self.assertNotIn("[INCOMPLETE]", output)
+        self.assertNotIn("passed  ", output)
+        self.assertNotIn("coverage[", output)
+        self.assertNotIn("skipped  ", output)
+        self.assertIn("Analysis passed · 0 errors · 0 warnings", output)
+        self.assertIn("Analysis passed", output)
+        self.assertNotIn("incomplete  ", output)
         self.assertNotIn("\033[", output)
         self.assertNotIn("TestOnly.java", output)
         debug_output = debug_result.stdout + debug_result.stderr
         self.assertEqual(debug_result.returncode, result.returncode, debug_output)
-        self.assertEqual(debug_result.stdout.count("[PASSED]"), 14, debug_output)
-        self.assertIn("[COVERAGE] 1 extracted call(s)", debug_output)
-        self.assertIn("[SKIPPED] Contract Analysis: gRPC Compatibility", debug_output)
+        self.assertEqual(debug_result.stdout.count("passed  "), 14, debug_output)
+        self.assertIn("Note: 1 extracted call(s)", debug_output)
+        self.assertIn("skipped  Contract Analysis: gRPC Compatibility", debug_output)
         self.assertNotIn("\033[", debug_output)
 
     def test_default_scope_checks_compatibility_and_excludes_local_validation(self) -> None:
@@ -68,14 +68,14 @@ class CliTests(unittest.TestCase):
             default = self.run_cli(target, debug=True, supporting=False)
             extended = self.run_cli(target)
         self.assertEqual(default.returncode, 0, default.stdout + default.stderr)
-        self.assertEqual(default.stdout.count("[PASSED]"), 10)
+        self.assertEqual(default.stdout.count("passed  "), 10)
         self.assertNotIn("JSON Body Validation Annotations", default.stdout)
         self.assertIn("OpenAPI Contract Diff", default.stdout)
         self.assertIn("REST consumer compatibility", default.stdout)
         self.assertEqual(extended.returncode, 0, extended.stdout + extended.stderr)
         self.assertIn("JSON Body Validation Annotations", extended.stdout)
-        self.assertIn("Summary: 0 error(s), 1 warning(s).", extended.stdout)
-        self.assertIn("[WARNING]", extended.stdout)
+        self.assertIn("Analysis passed · 0 errors · 1 warning", extended.stdout)
+        self.assertIn("warning[", extended.stdout)
 
     def test_default_scope_detects_removed_producer_route(self) -> None:
         with microservices() as target:
@@ -145,8 +145,8 @@ class CliTests(unittest.TestCase):
             )
             result = self.run_cli(target)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Summary: 0 error(s), 4 warning(s).", result.stdout)
-        self.assertNotIn("[ERROR]", result.stdout)
+        self.assertIn("Analysis passed · 0 errors · 4 warnings", result.stdout)
+        self.assertNotIn("error[", result.stdout)
 
     def test_broken_repository_reports_cross_service_errors_and_fails_ci(self) -> None:
         with microservices() as target:
@@ -176,12 +176,12 @@ class CliTests(unittest.TestCase):
         )
         for validator in expected_failures:
             self.assertIn(validator, output)
-        self.assertNotIn("[COVERAGE", output)
-        self.assertNotIn("[PASSED]", output)
-        self.assertIn("[ERROR]", output)
+        self.assertNotIn("coverage[", output)
+        self.assertNotIn("passed  ", output)
+        self.assertIn("error[", output)
         self.assertIn("OpenAPI compatibility:", output)
         self.assertNotIn("api-path-removed-without-deprecation:", output)
-        self.assertIn("Summary: 1 error(s), 4 warning(s).", output)
-        self.assertIn("Validation failed", output)
-        self.assertNotIn("[INCOMPLETE]", output)
+        self.assertIn("Analysis failed · 1 error · 4 warnings", output)
+        self.assertIn("Analysis failed", output)
+        self.assertNotIn("incomplete  ", output)
         self.assertNotIn("\033[", output)

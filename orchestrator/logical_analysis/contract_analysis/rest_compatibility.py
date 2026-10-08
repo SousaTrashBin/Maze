@@ -121,6 +121,11 @@ class RestCompatibilityValidator(BaseValidator):
                         line_number=call.line,
                         line_content="",
                         issue=detail,
+                        details=(
+                            f"Consumer: {call.source}",
+                            f"Producer: {call.destination}",
+                            f"Request: {call.method} {call.path}",
+                        ),
                         rule_id=rule_id,
                     )
                 )
