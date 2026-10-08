@@ -5,10 +5,12 @@ import unittest
 from unittest.mock import patch
 
 from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.capabilities import CapabilityStatus
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.java_facts import extract_java
 from orchestrator.core.rest import extract_rest, rest_facts, with_java_facts
 from orchestrator.core.services import discover_services
+from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
@@ -327,6 +329,66 @@ paths:
             self.assertEqual([op.request_type for op in calls[2:4]], ["InputA", "InputB"])
             self.assertTrue(all(op.destination == "payments" for op in calls))
             self.assertFalse(any("ambiguous" in (op.response_type or "") for op in calls))
+
+    async def test_capabilities_expose_unsupported_sources_and_unmatched_clients(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            directory = target / "python_api"
+            directory.mkdir()
+            (directory / "pyproject.toml").write_text(
+                '[project]\nname="python_api"\nversion="0.1.0"\n'
+            )
+            (directory / "main.py").write_text('import httpx\nhttpx.get("http://payments/items")\n')
+            (target / "orders/src/main/java/Unsupported.java").write_text("""
+                import java.net.http.HttpClient;
+                @FeignClient(name="payments") interface Unmatched { Integer fetch(); }
+            """)
+            prepared = await prepare(target, changes=("payments/openapi.yaml",))
+            self.assertEqual(set(prepared.affected), {s.name for s in prepared.services})
+            gaps = prepared.model.rest.coverage
+            self.assertTrue(
+                any(
+                    g.reason is CoverageReason.UNSUPPORTED_SOURCE and g.file == "python_api/main.py"
+                    for g in gaps
+                )
+            )
+            self.assertTrue(
+                any(
+                    g.reason is CoverageReason.UNSUPPORTED_SOURCE
+                    and g.file.endswith("Unsupported.java")
+                    for g in gaps
+                )
+            )
+            self.assertTrue(
+                any("AST-recognized" in g.detail and g.call_name == "fetch" for g in gaps)
+            )
+            capabilities = prepared.model.rest.capabilities
+            self.assertTrue(
+                any(
+                    c.service == "python_api" and c.status is CapabilityStatus.UNSUPPORTED
+                    for c in capabilities
+                )
+            )
+            artifact = target.parent / "prepared.json"
+            prepared.save(artifact)
+            restored = PreparedAnalysis.load(artifact, target)
+            self.assertEqual(restored.model.rest.capabilities, capabilities)
+            with extraction_scope(restored.validator_cache()):
+                rest_result = await RestCompatibilityValidator().validate(target)
+                chatty_result = await ChattyCallsValidator().validate(target)
+                graph_result = await GraphAnalysisValidator.get_graph(target)
+                version_result = await ApiVersioningValidator().validate(target)
+            self.assertTrue(version_result.capabilities)
+            self.assertTrue(
+                any(g.reason is CoverageReason.UNSUPPORTED_SOURCE for g in version_result.coverage)
+            )
+            self.assertEqual(graph_result.graph["capabilities"], capabilities)
+            self.assertTrue(rest_result.capabilities)
+            self.assertTrue(chatty_result.capabilities)
+            self.assertTrue(chatty_result.coverage)
+            self.assertEqual(
+                rest_result.to_dict()["capabilities"],
+                [c.to_dict() for c in rest_result.capabilities],
+            )
 
     async def test_ast_client_ownership_handles_multiple_declarations_on_one_line(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):

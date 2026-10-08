@@ -278,7 +278,7 @@ uv run python -m unittest discover -s tests/e2e -v
 
 The staged pipeline shares extraction across analysis pillars and preserves affected-service
 scope, baseline checks and unified decision reports. Preparation artifacts now use
-schema 12; regenerate artifacts produced by earlier versions.
+schema 13; regenerate artifacts produced by earlier versions.
 
 ```bash
 uv run python -m orchestrator.pipeline run --target services --output reports
@@ -294,7 +294,7 @@ A `check_id` identifies a validator; a finding's `rule_id` identifies its specif
 Explicit skips retain their check ID and reason. They satisfy inventory presence,
 but `--require-complete-coverage` rejects them. Scanner failures retain their identity
 and remain incomplete. Older pillar reports are rejected; regenerate preparation
-and reports after upgrading. Preparation artifacts use schema 12; regenerate older artifacts.
+and reports after upgrading. Preparation artifacts use schema 13; regenerate older artifacts.
 
 Logical reports record versioned `analysis_settings` and a `settings_fingerprint`.
 These settings include scope, chain length (default 4) and hub degree (default 5).
