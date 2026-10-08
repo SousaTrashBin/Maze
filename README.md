@@ -346,3 +346,23 @@ isolated temporary copies; target applications are never built or executed.
 Project documentation and research notes are kept locally under the ignored documentation
 directory; they are not distributed through Git. This README records the public usage
 and supported boundaries.
+
+## Diagnostic presentation
+
+Terminal findings and saved text/Markdown reports share a message-first layout:
+
+```text
+warning: Cyclic service dependency detected; this does not prove a runtime deadlock.
+   = path: orders -> payments -> orders
+   = rule: graph.cyclic_dependency
+   = scope: service topology
+```
+
+Findings include relative source locations when available, captured context and
+consistently labeled details. Rule IDs appear on a separate line. Normal output
+shows warnings, errors and scanner failures; `--debug` adds informational findings,
+coverage, capabilities, all check statuses and original tool messages.
+Colors respect `--no-color` and `NO_COLOR`. Both CLIs use the same diagnostic style
+for usage errors and expected command failures. JSON evidence, severity and failure
+exit codes are preserved. gRPC replica comparisons retain explicit direction and
+unresolved client/server roles.
