@@ -2,6 +2,7 @@ from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.rest import rest_facts
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
@@ -48,8 +49,13 @@ class CrudyServiceValidator(ContractAnalysisValidator):
         return ValidationResult(
             validator_name=self.name,
             check_id=self.check_id,
+            capabilities=tuple(c for c in facts.capabilities if c.check_id == self.check_id),
             violations=tuple(violations),
-            coverage=tuple(c for c in facts.coverage if "JavaParser" in c.detail),
+            coverage=tuple(
+                c
+                for c in facts.coverage
+                if "JavaParser" in c.detail or c.reason is CoverageReason.UNSUPPORTED_SOURCE
+            ),
             notes=(
                 "This is a declaration-level layering heuristic, not proof of CRUD-oriented service decomposition; inherited/constructor-only dependencies and active-record patterns are not modeled.",
             ),

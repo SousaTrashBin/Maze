@@ -50,7 +50,11 @@ class ApiVersioningValidator(ContractAnalysisValidator):
         versioned = self._versioned_services(target)
         services = discover_services(target)
         facts = await rest_facts(target)
-        coverage = [c for c in facts.coverage if "JavaParser" in c.detail]
+        coverage = [
+            c
+            for c in facts.coverage
+            if "JavaParser" in c.detail or c.reason is CoverageReason.UNSUPPORTED_SOURCE
+        ]
         violations = []
         for endpoint in facts.endpoints:
             service_root = next(
@@ -93,6 +97,7 @@ class ApiVersioningValidator(ContractAnalysisValidator):
         return ValidationResult(
             validator_name=self.name,
             check_id=self.check_id,
+            capabilities=tuple(c for c in facts.capabilities if c.check_id == self.check_id),
             violations=tuple(violations),
             coverage=tuple(coverage),
             notes=(

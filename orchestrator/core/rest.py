@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
+from orchestrator.core.capabilities import ExtractionCapability, extraction_capabilities
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -69,6 +70,7 @@ class RestExtraction:
     endpoints: tuple[JavaEndpoint, ...] = ()
     loops: tuple[JavaLoopCall, ...] = ()
     payloads: tuple[JavaPayload, ...] = ()
+    capabilities: tuple[ExtractionCapability, ...] = ()
 
 
 _QUOTED = re.compile(
@@ -863,10 +865,12 @@ def extract_rest(
                     column=_java_column(original, method.start("name")),
                 )
             )
+    capabilities, applicability_coverage = extraction_capabilities(target, inventory)
     return RestExtraction(
         tuple(operations),
-        tuple(coverage),
+        (*coverage, *applicability_coverage),
         clients=tuple(clients),
+        capabilities=capabilities,
     )
 
 

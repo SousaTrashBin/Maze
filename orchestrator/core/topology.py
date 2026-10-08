@@ -78,6 +78,7 @@ async def extract_topology(
     coverage: list[CoverageIssue] = []
     java = await extract_java(target, inventory) if java is None else java
     rest = with_java_facts(extract_rest(target, inventory, java) if rest is None else rest, java)
+    graph.graph["capabilities"] = rest.capabilities
     coverage.extend(rest.coverage)
     for binding in rest.clients:
         calls.append(

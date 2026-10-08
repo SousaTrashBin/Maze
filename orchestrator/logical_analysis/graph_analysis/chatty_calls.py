@@ -60,6 +60,7 @@ class ChattyCallsValidator(BaseValidator):
             check_id=self.check_id,
             violations=tuple(violations),
             coverage=tuple(coverage),
+            capabilities=tuple(c for c in facts.capabilities if c.check_id == self.check_id),
             notes=(
                 "Only supported RestTemplate call sites in for/foreach/while/do loops are checked; declarative clients, streams, retries and request-level call multiplicity are not inferred.",
             ),
