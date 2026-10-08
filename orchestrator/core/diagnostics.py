@@ -23,10 +23,12 @@ def buf_message(message: str) -> str:
     if missing := _MISSING_FIELD.fullmatch(message):
         number, name, payload, reservation = missing.groups()
         return (
-            f"Message {payload} is missing field {name} (#{number}) found in the reference "
-            f"schema; its {reservation} is also not reserved."
+            f"Message '{payload}' is missing field '{name}' (#{number}); "
+            f"its {reservation} is not reserved."
         )
     if renamed := _RENAMED_FIELD.fullmatch(message):
         number, payload, old, new = renamed.groups()
-        return f"Message {payload} uses field #{number} named '{new}'; the reference schema names it '{old}'."
+        return (
+            f"Message '{payload}' names field #{number} '{new}'; the reference schema uses '{old}'."
+        )
     return message

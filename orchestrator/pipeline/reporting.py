@@ -1,13 +1,15 @@
 """Reports are CLI artifacts, not GitHub-specific orchestration logic."""
 
 import json
+import re
+from io import StringIO
 from pathlib import Path
 
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.pipeline.models import GateDecision, PillarReport
 
 
-def write_pillar(report: PillarReport, directory: Path) -> None:
+def write_pillar(report: PillarReport, directory: Path, *, source_root: Path | None = None) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "report.json").write_text(json.dumps(report.to_dict(), indent=2) + "\n")
     with (directory / "report.txt").open("w") as stream:
@@ -19,7 +21,7 @@ def write_pillar(report: PillarReport, directory: Path) -> None:
                 file=stream,
             )
         if report.analysis:
-            TextReporter().render(report.analysis, stream=stream)
+            TextReporter(source_root=source_root).render(report.analysis, stream=stream)
         else:
             print(f"{report.pillar}: {report.status} — {report.reason}", file=stream)
     summary = (
@@ -44,6 +46,13 @@ def write_pillar(report: PillarReport, directory: Path) -> None:
             )
             + "\n"
         )
+        if report.analysis.error_count or report.analysis.warning_count:
+            output = StringIO()
+            TextReporter(source_root=source_root).render(report.analysis, stream=output)
+            text = output.getvalue().strip()
+            fence = "`" * max(3, max((len(m[0]) + 1 for m in re.finditer(r"`+", text)), default=3))
+            summary += f"\n## Findings\n\n{fence}text\n{text}\n{fence}\n"
+        summary += "\n<details>\n<summary>Coverage and analysis limits</summary>\n\n"
         summary += "\n" + "\n".join(report.analysis.notes) + "\n"
         summary += (
             "\nStatic coverage complete: **" + str(report.to_dict()["coverage_complete"]) + "**\n"
@@ -52,6 +61,7 @@ def write_pillar(report: PillarReport, directory: Path) -> None:
             for issue in result.coverage:
                 summary += f"\n- {issue.reason.value}: {issue.file}:{issue.line} — {issue.detail}"
 
+        summary += "\n\n</details>\n"
     else:
         summary += report.reason or ""
     (directory / "summary.md").write_text(summary + "\n")

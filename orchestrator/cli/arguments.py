@@ -1,12 +1,31 @@
 import argparse
+import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import NoReturn
 
 from orchestrator.cli.options import AnalysisGroup, AnalysisOptions
+from orchestrator.cli.reporting import TextReporter
+from orchestrator.core.models import Severity
+
+
+class DiagnosticArgumentParser(argparse.ArgumentParser):
+    """Keep usage errors consistent with analyzer diagnostics and exit with status 2."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        TextReporter(use_color="--no-color" not in sys.argv and sys.stderr.isatty()).diagnostic(
+            Severity.ERROR,
+            "cli.arguments",
+            message,
+            sys.stderr,
+            details=("Help: Run with --help for usage.",),
+        )
+        self.exit(2)
 
 
 def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
-    parser = argparse.ArgumentParser(description="MAZE static microservice validation")
+    parser = DiagnosticArgumentParser(description="MAZE static microservice validation")
     parser.add_argument("--target", "-t", required=True, type=Path, help="Target directory to scan")
     parser.add_argument("--infra", "-i", action="store_true", help="Run infrastructure validators")
     parser.add_argument("--contract", "-c", action="store_true", help="Run contract validators")

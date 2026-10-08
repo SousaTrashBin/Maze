@@ -9,13 +9,14 @@ from orchestrator.cli.arguments import parse_options
 from orchestrator.cli.registry import build_validators
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.cache import ExtractionCache, extraction_scope
-from orchestrator.core.models import LogicalScope
+from orchestrator.core.models import LogicalScope, Severity
 from orchestrator.core.runner import run_validators
+from orchestrator.core.scanner import ScanError
 
 
 async def main(argv: Sequence[str] | None = None) -> int:
     options = parse_options(argv)
-    print(f"Scanning target: {options.target}")
+    print(f"Analyzing {options.target}")
     with extraction_scope(ExtractionCache(options.target)):
         report = await run_validators(build_validators(options), options.target)
     report = replace(
@@ -25,10 +26,19 @@ async def main(argv: Sequence[str] | None = None) -> int:
         else LogicalScope.MICROSERVICE_CORE,
     )
     TextReporter(
-        use_color=not options.no_color and sys.stdout.isatty(), debug=options.debug
+        use_color=not options.no_color and sys.stdout.isatty(),
+        debug=options.debug,
+        source_root=options.target,
     ).render(report)
     return report.exit_code
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    try:
+        exit_code = asyncio.run(main())
+    except (ValueError, OSError, ScanError) as exc:
+        TextReporter(use_color="--no-color" not in sys.argv and sys.stderr.isatty()).diagnostic(
+            Severity.ERROR, "analysis.incomplete", f"Analysis incomplete: {exc}", sys.stderr
+        )
+        exit_code = 1
+    raise SystemExit(exit_code)
