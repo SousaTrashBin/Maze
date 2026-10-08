@@ -1,1 +1,1 @@
-class Client { void call() { client.getForObject("http://producer/orders", Integer.class); } }
+class Client { org.springframework.web.client.RestTemplate client; void call() { client.getForObject("http://producer/orders", Integer.class); } }

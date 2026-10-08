@@ -1,5 +1,6 @@
 """Recognize bounded chatty-call candidates, without asserting runtime frequency."""
 
+from collections import defaultdict
 from pathlib import Path
 
 from orchestrator.core.base_validator import BaseValidator, TargetPath
@@ -7,7 +8,7 @@ from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import JavaResponseKind
 from orchestrator.core.models import Severity, ValidationResult, Violation
-from orchestrator.core.rest import rest_facts
+from orchestrator.core.rest import RestOperation, rest_facts
 
 
 class ChattyCallsValidator(BaseValidator):
@@ -19,18 +20,21 @@ class ChattyCallsValidator(BaseValidator):
     async def validate(self, target_dir: TargetPath) -> ValidationResult:
         facts = await rest_facts(Path(target_dir).resolve())
         violations = []
-        coverage = []
+        coverage = [
+            issue for issue in facts.coverage if issue.reason is CoverageReason.UNSUPPORTED_SOURCE
+        ]
         seen = set()
+        call_index: dict[tuple[str, int, int, str | None], list[RestOperation]] = defaultdict(list)
+        for operation in facts.operations:
+            if operation.response_kind is JavaResponseKind.CALL:
+                call_index[
+                    (operation.file, operation.line, operation.column, operation.call_name)
+                ].append(operation)
         for loop in facts.loops:
-            candidates = [
-                op
-                for op in facts.operations
-                if op.response_kind is JavaResponseKind.CALL
-                and (op.file, op.line, op.call_name) == (loop.file, loop.line, loop.name)
-            ]
-            if not candidates or (loop.file, loop.line, loop.name) in seen:
+            candidates = call_index.get((loop.file, loop.line, loop.column, loop.name), [])
+            if not candidates or (loop.file, loop.line, loop.column, loop.name) in seen:
                 continue
-            seen.add((loop.file, loop.line, loop.name))
+            seen.add((loop.file, loop.line, loop.column, loop.name))
             if len(candidates) != 1 or candidates[0].destination is None:
                 coverage.append(
                     CoverageIssue(

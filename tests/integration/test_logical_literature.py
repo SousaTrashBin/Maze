@@ -73,7 +73,7 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/MoreVerbs.java"
             path.write_text(
-                'class MoreVerbs { RestTemplate rest; void call() { rest.delete("http://payments/removed"); rest.put("http://payments/items", "body"); rest.headForHeaders("http://payments/items"); rest.optionsForAllow("http://payments/items"); map.put("key", "value"); repository.delete("id"); } }'
+                'class Repository { void delete(String id) {} } class MoreVerbs { org.springframework.web.client.RestTemplate rest; java.util.Map<String, String> map; Repository repository; void call() { rest.delete("http://payments/removed"); rest.put("http://payments/items", "body"); rest.headForHeaders("http://payments/items"); rest.optionsForAllow("http://payments/items"); map.put("key", "value"); repository.delete("id"); } }'
             )
             operations = [
                 op for op in extract_rest(target).operations if op.file.endswith("MoreVerbs.java")
@@ -157,7 +157,7 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
     async def test_loop_calls_warn_without_claiming_traffic_or_energy(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             (target / "orders/src/main/java/Batch.java").write_text(
-                'class Batch { RestTemplate rest; void send() {\nfor (String id : ids) {\nrest.getForObject("http://payments/items", Integer.class);\n}\nrest.getForObject("http://payments/items", Integer.class);\nfor (String id : ids) {\nrepository.getForObject(id);\n}\n} }'
+                'class Batch { org.springframework.web.client.RestTemplate rest; void send() {\nfor (String id : ids) {\nrest.getForObject("http://payments/items", Integer.class);\n}\nrest.getForObject("http://payments/items", Integer.class);\nfor (String id : ids) {\nrepository.getForObject(id);\n}\n} }'
             )
             result = await ChattyCallsValidator().validate(target)
             self.assertEqual(len(result.violations), 1)

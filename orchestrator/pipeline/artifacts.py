@@ -37,7 +37,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 12
 
 
 def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
@@ -195,7 +195,14 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     cache.rest = RestExtraction(
         operations,
         tuple(
-            CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+            CoverageIssue(
+                CoverageReason(c["reason"]),
+                c["file"],
+                c["line"],
+                c["detail"],
+                c.get("column", 0),
+                c.get("call_name"),
+            )
             for c in data["rest_coverage"]
         ),
     )
@@ -287,7 +294,14 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         images(data["buf"]["images"]),
         images(data["buf"]["baseline_images"]),
         tuple(
-            CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+            CoverageIssue(
+                CoverageReason(c["reason"]),
+                c["file"],
+                c["line"],
+                c["detail"],
+                c.get("column", 0),
+                c.get("call_name"),
+            )
             for c in data["buf"]["coverage"]
         ),
     )
@@ -297,11 +311,25 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     for contract in cache.protobuf.contracts:
         contained(target, contract.file)
     cache.spec_coverage[target] = tuple(
-        CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+        CoverageIssue(
+            CoverageReason(c["reason"]),
+            c["file"],
+            c["line"],
+            c["detail"],
+            c.get("column", 0),
+            c.get("call_name"),
+        )
         for c in data["contract_coverage"]
     )
     baseline_coverage = tuple(
-        CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+        CoverageIssue(
+            CoverageReason(c["reason"]),
+            c["file"],
+            c["line"],
+            c["detail"],
+            c.get("column", 0),
+            c.get("call_name"),
+        )
         for c in data["baseline_contract_coverage"]
     )
     if baseline_coverage and baseline is None:
@@ -331,7 +359,14 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     for call in calls:
         contained(target, call.file.as_posix())
     graph.graph["coverage"] = tuple(
-        CoverageIssue(CoverageReason(c["reason"]), c["file"], c["line"], c["detail"])
+        CoverageIssue(
+            CoverageReason(c["reason"]),
+            c["file"],
+            c["line"],
+            c["detail"],
+            c.get("column", 0),
+            c.get("call_name"),
+        )
         for c in data["coverage"]
     )
     graph.graph["calls"] = calls
@@ -355,7 +390,9 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
             raise ValueError("Prepared call references an unknown service")
     for operation in operations:
         if (
-            operation.request_present is not None
+            type(operation.column) is not int
+            or operation.column < 0
+            or operation.request_present is not None
             and type(operation.request_present) is not bool
             or operation.request_type is not None
             and not isinstance(operation.request_type, str)
@@ -375,6 +412,10 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         *payloads,
     )
     for fact in structural:
+        if isinstance(fact, JavaLoopCall) and (
+            type(fact.column) is not int or fact.column < 1 or not isinstance(fact.name, str)
+        ):
+            raise ValueError("Invalid prepared loop call identity")
         if isinstance(fact, JavaPayload) and (
             not isinstance(fact.parameter, str)
             or not isinstance(fact.type, str)

@@ -42,6 +42,7 @@ class JavaResponse:
     last: int
     type: str
     kind: JavaResponseKind
+    column: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +54,7 @@ class JavaRequest:
     type: str | None
     present: bool | None
     media: tuple[str, ...] | None
+    column: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +82,7 @@ class JavaLoopCall:
     file: str
     line: int
     name: str
+    column: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +107,48 @@ class JavaPayload:
     json: bool | None
 
 
+class HttpReceiverKind(StrEnum):
+    SUPPORTED = "supported"
+    OTHER = "other"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class JavaHttpCall:
+    file: str
+    line: int
+    column: int
+    name: str
+    receiver: HttpReceiverKind
+    arguments: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class JavaAnnotation:
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True, slots=True)
+class JavaClientMethod:
+    file: str
+    first: int
+    last: int
+    column: int
+    name: str
+    annotations: tuple[JavaAnnotation, ...]
+    parameters: str
+    return_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class JavaClient:
+    file: str
+    line: int
+    annotations: tuple[JavaAnnotation, ...]
+    methods: tuple[JavaClientMethod, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class JavaFacts:
     dtos: tuple[JavaDto, ...] = ()
@@ -115,6 +160,9 @@ class JavaFacts:
     messages: tuple[JavaMessage, ...] = ()
     payloads: tuple[JavaPayload, ...] = ()
     requests: tuple[JavaRequest, ...] = ()
+    http_calls: tuple[JavaHttpCall, ...] = ()
+    client_methods: tuple[JavaClientMethod, ...] = ()
+    clients: tuple[JavaClient, ...] = ()
 
 
 async def extract_java(target: Path, services: tuple[Service, ...]) -> JavaFacts:
@@ -133,6 +181,9 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
     dtos = []
     responses = []
     requests = []
+    http_calls = []
+    client_methods = []
+    clients = []
     coverage = []
     controllers: list[JavaController] = []
     endpoints: list[JavaEndpoint] = []
@@ -148,6 +199,113 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
             or not isinstance(data.get("responses"), list)
         ):
             raise ScanError("JavaParser returned invalid facts")
+        if not isinstance(data.get("http_calls"), list):
+            raise ScanError("JavaParser returned invalid HTTP receiver facts")
+        for row in data["http_calls"]:
+            if (
+                not isinstance(row, dict)
+                or not isinstance(row.get("file"), str)
+                or type(row.get("line")) is not int
+                or row["line"] < 1
+                or type(row.get("column")) is not int
+                or row["column"] < 1
+                or not isinstance(row.get("name"), str)
+                or not isinstance(row.get("arguments"), list)
+                or not all(isinstance(a, str) for a in row["arguments"])
+                or row.get("receiver") not in {kind.value for kind in HttpReceiverKind}
+            ):
+                raise ScanError("JavaParser returned invalid HTTP receiver provenance")
+            file = (directory / row["file"]).resolve()
+            if not file.is_relative_to(target) or not file.is_file():
+                raise ScanError("JavaParser HTTP receiver file escapes source")
+            relative = file.relative_to(target).as_posix()
+            if owner(relative, services) == service.name:
+                http_calls.append(
+                    JavaHttpCall(
+                        relative,
+                        row["line"],
+                        row["column"],
+                        row["name"],
+                        HttpReceiverKind(row["receiver"]),
+                        tuple(row["arguments"]),
+                    )
+                )
+
+        def annotations(rows: Any) -> tuple[JavaAnnotation, ...]:
+            if not isinstance(rows, list) or not all(
+                isinstance(a, dict)
+                and isinstance(a.get("name"), str)
+                and isinstance(a.get("arguments"), str)
+                for a in rows
+            ):
+                raise ScanError("JavaParser returned invalid annotation facts")
+            return tuple(JavaAnnotation(a["name"], a["arguments"]) for a in rows)
+
+        for key in ("clients", "coverage"):
+            if not isinstance(data.get(key), list):
+                raise ScanError("JavaParser returned invalid capability facts")
+            for row in data[key]:
+                if (
+                    not isinstance(row, dict)
+                    or not isinstance(row.get("file"), str)
+                    or type(row.get("line")) is not int
+                    or row["line"] < 1
+                ):
+                    raise ScanError("JavaParser returned invalid capability provenance")
+                file = (directory / row["file"]).resolve()
+                if not file.is_relative_to(target) or not file.is_file():
+                    raise ScanError("JavaParser capability file escapes source")
+                relative = file.relative_to(target).as_posix()
+                if owner(relative, services) != service.name:
+                    continue
+                if key == "coverage":
+                    if not isinstance(row.get("detail"), str):
+                        raise ScanError("JavaParser returned invalid capability gap")
+                    coverage.append(
+                        CoverageIssue(
+                            CoverageReason.UNSUPPORTED_SOURCE, relative, row["line"], row["detail"]
+                        )
+                    )
+                else:
+                    methods = []
+                    if not isinstance(row.get("methods"), list):
+                        raise ScanError("JavaParser returned invalid client methods")
+                    for method in row["methods"]:
+                        if (
+                            not isinstance(method, dict)
+                            or type(method.get("first")) is not int
+                            or method["first"] < 1
+                            or type(method.get("last")) is not int
+                            or method["last"] < method["first"]
+                            or type(method.get("column")) is not int
+                            or method["column"] < 1
+                            or not all(
+                                isinstance(method.get(k), str)
+                                for k in ("name", "parameters", "return_type")
+                            )
+                        ):
+                            raise ScanError("JavaParser returned invalid client method identity")
+                        methods.append(
+                            JavaClientMethod(
+                                relative,
+                                method["first"],
+                                method["last"],
+                                method["column"],
+                                method["name"],
+                                annotations(method.get("annotations")),
+                                method["parameters"],
+                                method["return_type"],
+                            )
+                        )
+                    client_methods.extend(methods)
+                    clients.append(
+                        JavaClient(
+                            relative,
+                            row["line"],
+                            annotations(row.get("annotations")),
+                            tuple(methods),
+                        )
+                    )
         for key in ("controllers", "endpoints", "loops", "payloads"):
             if not isinstance(data.get(key), list):
                 raise ScanError("JavaParser returned invalid structural facts")
@@ -196,9 +354,17 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                         )
                     )
                 elif key == "loops":
-                    if not isinstance(row.get("name"), str):
+                    if (
+                        not isinstance(row.get("name"), str)
+                        or type(row.get("column")) is not int
+                        or row["column"] < 1
+                    ):
                         raise ScanError("JavaParser returned invalid loop call")
-                    loops.append(JavaLoopCall(service.name, relative, row["line"], row["name"]))
+                    loops.append(
+                        JavaLoopCall(
+                            service.name, relative, row["line"], row["name"], row["column"]
+                        )
+                    )
                 else:
                     if (
                         not isinstance(row.get("parameter"), str)
@@ -267,6 +433,8 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                 or type(row.get("last")) is not int
                 or row["first"] < 1
                 or row["last"] < row["first"]
+                or type(row.get("column")) is not int
+                or row["column"] < 1
                 or row.get("present") is not None
                 and type(row["present"]) is not bool
                 or row.get("type") is not None
@@ -292,6 +460,7 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                         row["type"],
                         row["present"],
                         tuple(row["media"]) if row["media"] is not None else None,
+                        row["column"],
                     )
                 )
         for row in data["responses"]:
@@ -307,6 +476,8 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                     or type(row["last"]) is not int
                     or row["first"] < 1
                     or row["last"] < row["first"]
+                    or type(row.get("column")) is not int
+                    or row["column"] < 1
                 ):
                     raise ScanError("Invalid JavaParser response location")
                 responses.append(
@@ -316,6 +487,7 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                         row["last"],
                         str(row["type"]),
                         JavaResponseKind(row["kind"]),
+                        row["column"],
                     )
                 )
         for row in data["dtos"]:
@@ -355,4 +527,7 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
         tuple(messages),
         tuple(payloads),
         tuple(requests),
+        tuple(http_calls),
+        tuple(client_methods),
+        tuple(clients),
     )

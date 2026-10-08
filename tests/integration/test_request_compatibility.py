@@ -71,7 +71,7 @@ class RequestExtractionTests(unittest.IsolatedAsyncioTestCase):
                 '@RegisterRestClient(baseUri="http://payments") interface Other { @POST @Path("/items") @Consumes("application/json") Integer send(Double body); @ClientObjectMapper static Object mapper(Object original) { return original; } }'
             )
             (java / "Template.java").write_text(
-                'class Template { RestTemplate rest; @Override Integer enclosing() {\n rest.put("http://payments/items", null);\n return rest.postForObject("http://payments/items", new Item(), Integer.class);\n } }'
+                'class Template { org.springframework.web.client.RestTemplate rest; @Override Integer enclosing() {\n rest.put("http://payments/items", null);\n return rest.postForObject("http://payments/items", new Item(), Integer.class);\n } }'
             )
             (java / "Item.java").write_text("public record Item(String name) {}")
             spec = {

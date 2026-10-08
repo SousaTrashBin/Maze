@@ -133,6 +133,7 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
 interface Fetcher { Integer fetch(); }
 record Item(Integer count) {}
 class Client implements Fetcher {
+    org.springframework.web.client.RestTemplate rest;
     Class<Item> itemClass = Item.class;
     @Override public Integer fetch() {
         Item item = rest.getForObject("http://payments/api/items", itemClass);
@@ -302,7 +303,7 @@ class Client implements Fetcher {
             for variables in ('"items"', 'java.util.Map.of("resource", "items")', "resource"):
                 with self.subTest(variables=variables):
                     client.write_text(
-                        "class Client { void call() { rest.getForObject("
+                        "class Client { org.springframework.web.client.RestTemplate rest; void call() { rest.getForObject("
                         f'"http://payments/api/{{resource}}", Integer.class, {variables}); }} }}'
                     )
                     extraction = extract_rest(target)
@@ -497,7 +498,7 @@ class Client implements Fetcher {
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"
             client.write_text(
-                'class Client { void call() { rest.getForObject("http://payments/api/items?filter=", Integer.class); } }'
+                'class Client { org.springframework.web.client.RestTemplate rest; void call() { rest.getForObject("http://payments/api/items?filter=", Integer.class); } }'
             )
             spec = contract()
             spec["paths"]["/items"]["get"]["parameters"] = [
@@ -544,7 +545,7 @@ class Client implements Fetcher {
                     elif level == "multiple":
                         spec["servers"].append({"url": url})
                     client.write_text(
-                        f'class Client {{ void call() {{ rest.getForObject("http://payments{consumer}", Integer.class); }} }}'
+                        f'class Client {{ org.springframework.web.client.RestTemplate rest; void call() {{ rest.getForObject("http://payments{consumer}", Integer.class); }} }}'
                     )
                     path.write_text(yaml.safe_dump(spec))
                     result = await RestCompatibilityValidator().validate(target)
@@ -556,7 +557,7 @@ class Client implements Fetcher {
             spec = contract()
             spec["paths"]["/items"]["post"] = spec["paths"]["/items"].pop("get")
             client.write_text(
-                'class Client { void call() { rest.getForObject("http://payments/api/items", Integer.class); } }'
+                'class Client { org.springframework.web.client.RestTemplate rest; void call() { rest.getForObject("http://payments/api/items", Integer.class); } }'
             )
             path.write_text(yaml.safe_dump(spec))
             result = await RestCompatibilityValidator().validate(target)
@@ -568,7 +569,7 @@ class Client implements Fetcher {
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"
             client.write_text(
-                'class Client { void call() { rest.getForObject("http://payments/custom/items", Integer.class); } }'
+                'class Client { org.springframework.web.client.RestTemplate rest; void call() { rest.getForObject("http://payments/custom/items", Integer.class); } }'
             )
             spec = contract()
             spec["servers"].append(
@@ -588,7 +589,7 @@ class Client implements Fetcher {
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"
             client.write_text(
-                'class Client { void call() { rest.getForObject("http://payments/api/items", Integer.class); } }'
+                'class Client { org.springframework.web.client.RestTemplate rest; void call() { rest.getForObject("http://payments/api/items", Integer.class); } }'
             )
             spec = contract()
             responses = spec["paths"]["/items"]["get"]["responses"]
