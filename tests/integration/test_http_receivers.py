@@ -21,6 +21,70 @@ from tests.support import microservices, tool_environment
 
 
 class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_http_argument_comments_preserve_routes_and_response_checks(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/CommentedArguments.java"
+            path.write_text("""
+                class CommentedArguments {
+                    org.springframework.web.client.RestTemplate rest;
+                    void plain() {
+                        rest.getForObject("http://payments/removed", Integer.class);
+                        rest.getForObject("http://payments/items", Integer.class);
+                    }
+                    void commented() {
+                        rest.getForObject(/* endpoint */ "http://payments/removed", Integer.class);
+                        rest.getForObject("http://payments/items", /* response */ Integer.class);
+                    }
+                    void both() {
+                        rest.getForObject( // endpoint on the next line
+                            "http://payments/removed", /* response */ Integer.class);
+                        rest.getForObject(/* endpoint */ "http://payments/items", Integer /* type */ .class);
+                    }
+                }
+            """)
+            (target / "payments/openapi.yaml").write_text("""
+openapi: 3.0.3
+info: {title: Payments, version: 1.0.0}
+paths:
+  /items:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {type: string}
+""")
+            java = await extract_java(target, discover_services(target))
+            calls = tuple(call for call in java.http_calls if call.file.endswith(path.name))
+            self.assertEqual(len(calls), 6)
+            self.assertEqual(
+                [call.arguments for call in calls[:2]] * 3, [call.arguments for call in calls]
+            )
+            with extraction_scope(ExtractionCache(target, java=java)):
+                facts = await rest_facts(target)
+                result = await RestCompatibilityValidator().validate(target)
+                graph = await GraphAnalysisValidator.get_graph(target)
+            operations = [op for op in facts.operations if op.file.endswith(path.name)]
+            self.assertEqual(
+                [(op.destination, op.path, op.response_type) for op in operations],
+                [
+                    ("payments", "/removed", "java.lang.Integer"),
+                    ("payments", "/items", "java.lang.Integer"),
+                ]
+                * 3,
+            )
+            findings = [v for v in result.errors if v.file.endswith(path.name)]
+            self.assertEqual(len(findings), 6)
+            self.assertEqual([v.issue for v in findings[:2]] * 3, [v.issue for v in findings])
+            self.assertIn("/removed", findings[0].issue)
+            self.assertIn("incompatible", findings[1].issue)
+            self.assertFalse(any(g.file.endswith(path.name) for g in result.coverage))
+            self.assertEqual(
+                [call.destination for call in graph.graph["calls"] if call.file.name == path.name],
+                ["payments"] * 6,
+            )
+
     async def test_helpers_shadowing_and_unresolved_receivers_do_not_invent_bindings(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/Receivers.java"
