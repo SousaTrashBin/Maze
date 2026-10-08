@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from orchestrator.core.cache import ExtractionCache, extraction_scope
-from orchestrator.core.capabilities import CapabilityStatus
+from orchestrator.core.capabilities import CapabilityStatus, extraction_capabilities
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.java_facts import extract_java
 from orchestrator.core.rest import extract_rest, rest_facts, with_java_facts
@@ -329,6 +329,58 @@ paths:
             self.assertEqual([op.request_type for op in calls[2:4]], ["InputA", "InputB"])
             self.assertTrue(all(op.destination == "payments" for op in calls))
             self.assertFalse(any("ambiguous" in (op.response_type or "") for op in calls))
+
+    async def test_module_only_service_retains_coverage_and_affected_selection(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            # Isolate the hidden consumer from unrelated unresolved fixture clients.
+            for file in target.rglob("*.java"):
+                file.unlink()
+            directory = target / "module_consumer"
+            directory.mkdir()
+            (directory / "package.json").write_text(
+                '{"name":"module_consumer","version":"1.0.0","type":"module"}'
+            )
+            source = directory / "client.mjs"
+            source.write_text('fetch("http://payments/items");\n')
+            prepared = await prepare(target, changes=("payments/openapi.yaml",))
+            capabilities = tuple(
+                c for c in prepared.model.rest.capabilities if c.service == "module_consumer"
+            )
+            self.assertTrue(capabilities)
+            self.assertTrue(all(c.status is CapabilityStatus.UNSUPPORTED for c in capabilities))
+            gaps = tuple(
+                g for g in prepared.model.rest.coverage if g.file == "module_consumer/client.mjs"
+            )
+            self.assertEqual(len(gaps), 1)
+            self.assertIs(gaps[0].reason, CoverageReason.UNSUPPORTED_SOURCE)
+            self.assertIn("JavaScript", gaps[0].detail)
+            self.assertFalse(prepared.model.calls)
+            self.assertEqual(set(prepared.affected), {s.name for s in prepared.services})
+            artifact = target.parent / "modules.json"
+            prepared.save(artifact)
+            restored = PreparedAnalysis.load(artifact, target)
+            with extraction_scope(restored.validator_cache()):
+                result = await RestCompatibilityValidator().validate(target)
+            self.assertTrue(all(g in result.coverage for g in gaps))
+            self.assertTrue(result.coverage)
+            for extension, language in (
+                (".cjs", "JavaScript"),
+                (".mts", "TypeScript"),
+                (".cts", "TypeScript"),
+            ):
+                with self.subTest(extension=extension):
+                    source = source.rename(directory / ("client" + extension))
+                    inventory, coverage = extraction_capabilities(target, prepared.services)
+                    self.assertTrue(
+                        all(
+                            c.status is CapabilityStatus.UNSUPPORTED
+                            for c in inventory
+                            if c.service == "module_consumer"
+                        )
+                    )
+                    gap = next(g for g in coverage if g.file == "module_consumer/" + source.name)
+                    self.assertIs(gap.reason, CoverageReason.UNSUPPORTED_SOURCE)
+                    self.assertIn(language, gap.detail)
 
     async def test_capabilities_expose_unsupported_sources_and_unmatched_clients(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):

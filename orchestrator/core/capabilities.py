@@ -54,7 +54,11 @@ _SOURCE_LANGUAGES = {
     ".go": "Go",
     ".rs": "Rust",
     ".js": "JavaScript",
+    ".mjs": "JavaScript",
+    ".cjs": "JavaScript",
     ".ts": "TypeScript",
+    ".mts": "TypeScript",
+    ".cts": "TypeScript",
     ".cs": "C#",
 }
 EXTRACTION_CHECK_IDS = (
