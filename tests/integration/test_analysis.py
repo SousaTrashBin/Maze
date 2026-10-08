@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import yaml
 
+from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.models import AnalysisStatus, Severity
 from orchestrator.core.protobuf import extract_protobuf
@@ -73,6 +74,7 @@ class GraphIntegrationTests(unittest.IsolatedAsyncioTestCase):
         require_semgrep()
         with (
             microservices() as target,
+            extraction_scope(ExtractionCache(target)),
             patch.dict(os.environ, tool_environment()),
             patch(
                 "orchestrator.core.topology.run_semgrep",

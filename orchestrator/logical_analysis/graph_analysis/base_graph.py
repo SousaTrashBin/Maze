@@ -1,12 +1,8 @@
 """Graph-validator adapter over shared static topology extraction."""
 
-import asyncio
-import weakref
 from abc import abstractmethod
 from collections.abc import Iterable
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar
 
 import networkx as nx
 
@@ -26,18 +22,7 @@ from orchestrator.core.topology import (
 )
 
 
-@dataclass(slots=True)
-class GraphCache:
-    graphs: dict[Path, nx.DiGraph] = field(default_factory=dict)
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-
-
 class GraphAnalysisValidator(BaseValidator):
-    # A CLI invocation has its own loop; subsequent invocations get a fresh cache.
-    _runs: ClassVar[weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, GraphCache]] = (
-        weakref.WeakKeyDictionary()
-    )
-
     @property
     def name(self) -> str:
         return f"Graph Analysis: {self.specificity_name}"
@@ -56,14 +41,7 @@ class GraphAnalysisValidator(BaseValidator):
                 if cache.graph is None:
                     cache.graph = await cls._build_graph(target)
                 return cache.graph
-        loop = asyncio.get_running_loop()
-        if loop not in cls._runs:
-            cls._runs[loop] = GraphCache()
-        state = cls._runs[loop]
-        async with state.lock:
-            if target not in state.graphs:
-                state.graphs[target] = await cls._build_graph(target)
-            return state.graphs[target]
+        return await cls._build_graph(target)
 
     @staticmethod
     async def _build_graph(target: Path) -> nx.DiGraph:
