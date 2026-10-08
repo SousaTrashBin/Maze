@@ -24,6 +24,100 @@ public final class MazeJavaFacts {
         try { return type.resolve().describe(); }
         catch (RuntimeException unresolved) { return "?" + type.asString(); }
     }
+    static String httpReceiver(MethodCallExpr call) {
+        if (call.getScope().isEmpty()) return "unknown";
+        Expression scope = call.getScope().get();
+        try {
+            var resolved = scope.calculateResolvedType();
+            if (resolved.isTypeVariable()) return "unknown";
+            if (Set.of("org.springframework.web.client.RestTemplate", "org.springframework.web.client.RestOperations").contains(resolved.describe())) return "supported";
+            if (resolved.isReferenceType()) {
+                for (var ancestor : resolved.asReferenceType().getAllAncestors())
+                    if (Set.of("org.springframework.web.client.RestTemplate", "org.springframework.web.client.RestOperations").contains(ancestor.describe())) return "supported";
+            }
+            return "other";
+        } catch (RuntimeException unresolved) { /* Source-only declarations may lack dependency jars. */ }
+        Node declaration = null;
+        try {
+            if (scope.isNameExpr()) declaration = scope.asNameExpr().resolve().toAst().orElse(null);
+            else if (scope.isFieldAccessExpr()) declaration = scope.asFieldAccessExpr().resolve().toAst().orElse(null);
+        } catch (RuntimeException unresolved) { }
+        if (declaration == null) {
+            String receiver = scope.isNameExpr() ? scope.asNameExpr().getNameAsString()
+                : scope.isFieldAccessExpr() && scope.asFieldAccessExpr().getScope().isThisExpr() ? scope.asFieldAccessExpr().getNameAsString() : null;
+            if (receiver != null) {
+                Optional<CallableDeclaration<?>> callable = call.findAncestor(CallableDeclaration.class).map(c -> (CallableDeclaration<?>) c);
+                if (scope.isNameExpr() && callable.isPresent()) {
+                    for (var parameter : callable.get().getParameters()) if (parameter.getNameAsString().equals(receiver)) declaration = parameter;
+                    // Only preceding locals whose lexical scope contains this call may shadow a field.
+                    for (var variable : callable.get().findAll(VariableDeclarator.class)) {
+                        if (!variable.getNameAsString().equals(receiver) || variable.findAncestor(FieldDeclaration.class).isPresent()
+                            || variable.getBegin().isEmpty() || call.getBegin().isEmpty() || variable.getBegin().get().isAfter(call.getBegin().get())) continue;
+                        Node lexical = variable.getParentNode().orElse(null);
+                        while (lexical != null && !(lexical instanceof BlockStmt) && !(lexical instanceof ForStmt) && !(lexical instanceof ForEachStmt)) lexical = lexical.getParentNode().orElse(null);
+                        boolean visible = false;
+                        for (Node node = call; node != null; node = node.getParentNode().orElse(null)) if (node == lexical) visible = true;
+                        if (visible) declaration = variable;
+                    }
+                }
+                if (declaration == null) {
+                    var cls = call.findAncestor(ClassOrInterfaceDeclaration.class);
+                    if (cls.isPresent()) for (var field : cls.get().getFields()) for (var variable : field.getVariables()) if (variable.getNameAsString().equals(receiver)) declaration = variable;
+                }
+            }
+        }
+        var declaredType = declaration instanceof VariableDeclarator variable ? variable.getType()
+            : declaration instanceof Parameter parameter ? parameter.getType()
+            : declaration instanceof FieldDeclaration field ? field.getElementType() : null;
+        if (declaredType == null || declaredType.isVarType()) return "unknown";
+        return httpType(declaredType, new HashSet<>());
+    }
+
+    static String httpType(com.github.javaparser.ast.type.Type declaredType, Set<String> visited) {
+        String spelling = declaredType.asString();
+        try {
+            var resolved = declaredType.resolve();
+            if (resolved.isTypeVariable()) return "unknown";
+            if (Set.of("org.springframework.web.client.RestTemplate", "org.springframework.web.client.RestOperations").contains(resolved.describe())) return "supported";
+            if (!resolved.isReferenceType()) return "other";
+            var reference = resolved.asReferenceType();
+            if (!visited.add(reference.describe())) return "unknown";
+            var declaration = reference.getTypeDeclaration().flatMap(d -> d.toAst());
+            if (declaration.isPresent() && declaration.get() instanceof ClassOrInterfaceDeclaration cls) {
+                // Parent types retain their own compilation unit's imports and package.
+                boolean uncertain = false;
+                for (var parent : cls.getExtendedTypes()) {
+                    String kind = httpType(parent, visited);
+                    if (kind.equals("supported")) return kind;
+                    uncertain |= kind.equals("unknown");
+                }
+                for (var parent : cls.getImplementedTypes()) {
+                    String kind = httpType(parent, visited);
+                    if (kind.equals("supported")) return kind;
+                    uncertain |= kind.equals("unknown");
+                }
+                return uncertain ? "unknown" : "other";
+            }
+            for (var ancestor : reference.getAllAncestors())
+                if (Set.of("org.springframework.web.client.RestTemplate", "org.springframework.web.client.RestOperations").contains(ancestor.describe())) return "supported";
+            return "other";
+        } catch (RuntimeException unresolved) { /* Unresolved dependencies cannot establish non-HTTP ancestry. */ }
+        if (Set.of("org.springframework.web.client.RestTemplate", "org.springframework.web.client.RestOperations").contains(spelling)) return "supported";
+        if (!Set.of("RestTemplate", "RestOperations").contains(spelling)) return "unknown";
+        var unit = declaredType.findCompilationUnit().orElseThrow();
+        var imports = unit.getImports();
+        if (imports.stream().anyMatch(i -> !i.isAsterisk() && !i.isStatic() && i.getNameAsString().equals("org.springframework.web.client." + spelling))) return "supported";
+        if (imports.stream().anyMatch(i -> !i.isAsterisk() && i.getName().getIdentifier().equals(spelling))) return "unknown";
+        // A sole Spring wildcard is affirmative provenance; competing wildcard packages are ambiguous.
+        if (imports.stream().anyMatch(i -> !i.isStatic() && i.isAsterisk() && i.getNameAsString().equals("org.springframework.web.client"))
+            && imports.stream().noneMatch(i -> !i.isStatic() && i.isAsterisk() && !i.getNameAsString().equals("org.springframework.web.client"))) return "supported";
+        return "unknown";
+    }
+
+    static List<Map<String, String>> annotationFacts(List<AnnotationExpr> annotations) {
+        return annotations.stream().map(a -> Map.of("name", simple(a), "arguments", String.join(", ", attributes(a).entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e -> e.getKey() + "=" + e.getValue().toString()).toList()))).toList();
+    }
+
     static String simple(AnnotationExpr annotation) { return annotation.getName().getIdentifier(); }
     static Map<String, Expression> attributes(AnnotationExpr annotation) {
         Map<String, Expression> result = new HashMap<>();
@@ -133,7 +227,8 @@ public final class MazeJavaFacts {
     static void request(List<Map<String, Object>> facts, String file, Node node, String kind,
                         String type, Boolean present, List<String> media) {
         Map<String, Object> fact = new LinkedHashMap<>();
-        fact.put("file", file); fact.put("first", line(node));
+        var identity = node instanceof MethodCallExpr call ? call.getName() : ((MethodDeclaration) node).getName();
+        fact.put("file", file); fact.put("first", node instanceof MethodCallExpr ? identity.getBegin().orElseThrow().line : line(node)); fact.put("column", identity.getBegin().orElseThrow().column);
         fact.put("last", node.getEnd().map(p -> p.line).orElse(line(node)));
         fact.put("kind", kind); fact.put("type", type); fact.put("present", present); fact.put("media", media);
         facts.add(fact);
@@ -250,6 +345,9 @@ public final class MazeJavaFacts {
         List<Map<String, Object>> messages = new ArrayList<>();
         List<Map<String, Object>> payloads = new ArrayList<>();
         List<Map<String, Object>> requests = new ArrayList<>();
+        List<Map<String, Object>> httpCalls = new ArrayList<>();
+        List<Map<String, Object>> clients = new ArrayList<>();
+        List<Map<String, Object>> coverage = new ArrayList<>();
         try (var paths = Files.walk(root)) {
             for (Path path : paths.filter(p -> p.toString().endsWith(".java") && !ignored(root.relativize(p))).sorted().toList()) {
                 String file = root.relativize(path).toString().replace('\\', '/');
@@ -281,11 +379,28 @@ public final class MazeJavaFacts {
                     Node ancestor = call.getParentNode().orElse(null);
                     while (ancestor != null && !(ancestor instanceof MethodDeclaration) && !(ancestor instanceof LambdaExpr)) {
                         if (ancestor instanceof ForStmt || ancestor instanceof ForEachStmt || ancestor instanceof WhileStmt || ancestor instanceof DoStmt) {
-                            loops.add(Map.of("file", file, "line", line(call), "name", call.getNameAsString()));
+                            var position = call.getName().getBegin().orElseThrow();
+                            loops.add(Map.of("file", file, "line", position.line, "column", position.column, "name", call.getNameAsString()));
                             break;
                         }
                         ancestor = ancestor.getParentNode().orElse(null);
                     }
+                }
+                for (var imported : unit.getImports()) {
+                    String name = imported.getNameAsString();
+                    if (Set.of("io.micronaut", "io.helidon", "io.javalin", "org.eclipse.vertx", "java.net.http", "okhttp3", "org.apache.http", "org.apache.hc", "jakarta.ws.rs.client", "javax.ws.rs.client", "org.springframework.web.service.annotation", "org.springframework.web.servlet.function", "org.springframework.web.reactive.function.server").stream().anyMatch(prefix -> name.equals(prefix) || name.startsWith(prefix + ".")))
+                        coverage.add(Map.of("file", file, "line", line(imported), "detail", "Source uses an HTTP framework/client API outside supported Spring/Quarkus extraction; calls or endpoints may be omitted."));
+                }
+                for (var cls : unit.findAll(ClassOrInterfaceDeclaration.class)) {
+                    if (!cls.getAnnotations().stream().anyMatch(a -> Set.of("FeignClient", "RegisterRestClient").contains(simple(a)))) continue;
+                    if (!cls.isInterface()) { coverage.add(Map.of("file", file, "line", line(cls), "detail", "Recognized client annotation is not on an interface; client operations are not extracted.")); continue; }
+                    if (!cls.getExtendedTypes().isEmpty()) coverage.add(Map.of("file", file, "line", line(cls), "detail", "Inherited client methods are not extracted; only directly declared operations are checked."));
+                    List<Map<String, Object>> methods = new ArrayList<>();
+                    for (var method : cls.getMethods()) {
+                        if (method.getBody().isPresent()) continue;
+                        methods.add(Map.of("first", line(method), "last", method.getEnd().orElseThrow().line, "column", method.getName().getBegin().orElseThrow().column, "name", method.getNameAsString(), "annotations", annotationFacts(method.getAnnotations()), "parameters", String.join(", ", method.getParameters().stream().map(p -> p.toString()).toList()), "return_type", method.getType().asString()));
+                    }
+                    clients.add(Map.of("file", file, "line", line(cls), "annotations", annotationFacts(cls.getAnnotations()), "methods", methods));
                 }
                 for (MethodDeclaration method : unit.findAll(MethodDeclaration.class)) {
                     if (method.getAnnotations().isEmpty()) continue;
@@ -295,10 +410,15 @@ public final class MazeJavaFacts {
                         var wrapper = response.asClassOrInterfaceType();
                         if (wrapper.getNameAsString().equals("ResponseEntity") && wrapper.getTypeArguments().isPresent() && wrapper.getTypeArguments().get().size() == 1) response = wrapper.getTypeArguments().get().get(0);
                     }
-                    responses.add(Map.of("file", file, "first", line(method), "last", method.getEnd().map(p -> p.line).orElse(line(method)), "type", type(response), "kind", "declaration"));
+                    responses.add(Map.of("file", file, "first", line(method), "last", method.getEnd().map(p -> p.line).orElse(line(method)), "type", type(response), "kind", "declaration", "column", method.getName().getBegin().orElseThrow().column));
                 }
                 for (MethodCallExpr call : unit.findAll(MethodCallExpr.class)) {
                     String name = call.getNameAsString();
+                    if (!Set.of("getForObject", "getForEntity", "postForObject", "postForEntity", "put", "delete", "headForHeaders", "optionsForAllow", "exchange", "execute", "patchForObject", "retrieve", "bodyToMono", "bodyToFlux").contains(name)) continue;
+                    String receiver = httpReceiver(call);
+                    var position = call.getName().getBegin().orElseThrow();
+                    httpCalls.add(Map.of("file", file, "line", position.line, "column", position.column, "name", name, "receiver", receiver, "arguments", call.getArguments().stream().map(a -> a.toString()).toList()));
+                    if (!receiver.equals("supported")) continue;
                     if (Set.of("postForObject", "postForEntity", "put").contains(name) && call.getArguments().size() > 1) {
                         var body = call.getArgument(1);
                         String bodyType = null;
@@ -308,7 +428,7 @@ public final class MazeJavaFacts {
                     }
                     int argument = Set.of("getForObject", "getForEntity").contains(name) ? 1 : Set.of("postForObject", "postForEntity").contains(name) ? 2 : -1;
                     if (argument < 0 || call.getArguments().size() <= argument || !call.getArgument(argument).isClassExpr()) continue;
-                    responses.add(Map.of("file", file, "first", line(call), "last", call.getEnd().map(p -> p.line).orElse(line(call)), "type", type(call.getArgument(argument).asClassExpr().getType()), "kind", "call"));
+                    responses.add(Map.of("file", file, "first", position.line, "last", call.getEnd().map(p -> p.line).orElse(line(call)), "type", type(call.getArgument(argument).asClassExpr().getType()), "kind", "call", "column", position.column));
                 }
                 String packageName = unit.getPackageDeclaration().map(p -> p.getNameAsString()).orElse("");
                 for (TypeDeclaration<?> declaration : unit.getTypes()) {
@@ -343,6 +463,6 @@ public final class MazeJavaFacts {
                 }
             }
         }
-        System.out.print(new GsonBuilder().serializeNulls().create().toJson(Map.of("dtos", records, "responses", responses, "controllers", controllers, "endpoints", endpoints, "loops", loops, "messages", messages, "payloads", payloads, "requests", requests)));
+        System.out.print(new GsonBuilder().serializeNulls().create().toJson(Map.ofEntries(Map.entry("dtos", records), Map.entry("responses", responses), Map.entry("controllers", controllers), Map.entry("endpoints", endpoints), Map.entry("loops", loops), Map.entry("messages", messages), Map.entry("payloads", payloads), Map.entry("requests", requests), Map.entry("http_calls", httpCalls), Map.entry("clients", clients), Map.entry("coverage", coverage))));
     }
 }
