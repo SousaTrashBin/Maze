@@ -4,6 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
+from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.java_facts import extract_java
 from orchestrator.core.rest import extract_rest, rest_facts, with_java_facts
@@ -12,6 +13,7 @@ from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
+from orchestrator.logical_analysis.graph_analysis.chatty_calls import ChattyCallsValidator
 from orchestrator.pipeline import PreparedAnalysis, prepare
 from tests.support import microservices, tool_environment
 
@@ -209,3 +211,135 @@ paths:
             second = await GraphAnalysisValidator.get_graph(target)
             self.assertIsNot(first, second)
             self.assertIn(("inventory", "orders"), second.edges)
+
+    async def test_same_line_helper_loop_does_not_capture_http_call_outside_loop(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            for source in target.rglob("*.java"):
+                source.unlink()
+            path = target / "orders/src/main/java/LoopReceivers.java"
+            path.write_text("""
+                class Helper { Integer getForObject(String url, Class<Integer> type) { return 1; } }
+                class LoopReceivers {
+                    Helper helper; org.springframework.web.client.RestTemplate rest;
+                    void outside() { for (int i = 0; i < 2; i++) { helper.getForObject("http://payments/items", Integer.class); } rest.getForObject("http://payments/items", Integer.class); }
+                    void inside() { for (int i = 0; i < 2; i++) { helper.getForObject("http://payments/items", Integer.class); rest.getForObject("http://payments/items", Integer.class); } }
+                }
+            """)
+            result = await ChattyCallsValidator().validate(target)
+            self.assertEqual(len(result.violations), 1)
+            self.assertEqual(result.violations[0].line_number, 6)
+            self.assertFalse(result.coverage)
+            prepared = await prepare(target)
+            artifact = target.parent / "prepared.json"
+            prepared.save(artifact)
+            restored = PreparedAnalysis.load(artifact, target)
+            self.assertEqual(restored.model.rest.loops, prepared.model.rest.loops)
+            self.assertTrue(all(loop.column > 0 for loop in restored.model.rest.loops))
+            with extraction_scope(ExtractionCache(target, rest=restored.model.rest)):
+                restored_result = await ChattyCallsValidator().validate(target)
+            self.assertEqual(restored_result, result)
+
+    async def test_supplementary_characters_preserve_java_call_identity(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            for source in target.rglob("*.java"):
+                source.unlink()
+            path = target / "orders/src/main/java/UnicodeCalls.java"
+            path.write_text("""
+                class Helper { Integer exchange(String url) { return 1; } }
+                class UnicodeCalls {
+                    org.springframework.web.client.RestTemplate rest; Helper helper; Class<Integer> dynamic;
+                    void call() {
+                        for (int i = 0; i < 2; i++) { String label = "😀"; /* 😀 */ rest.getForObject("http://payments/removed", Integer.class); }
+                        /* 😀 */ rest.exchange("http://payments/items", GET, null, Integer.class); helper.exchange("http://payments/items");
+                        /* 😀 */ rest.getForObject("http://payments/{id}", dynamic);
+                    }
+                }
+            """)
+            (target / "payments/openapi.yaml").write_text("""
+openapi: 3.0.3
+info: {title: Payments, version: 1.0.0}
+paths:
+  /items:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {type: integer}
+""")
+            java = await extract_java(target, discover_services(target))
+            raw = extract_rest(target)
+            identities = {(c.file, c.line, c.column, c.name) for c in java.http_calls}
+            for operation in raw.operations:
+                self.assertIn(
+                    (operation.file, operation.line, operation.column, operation.call_name),
+                    identities,
+                )
+            for binding in raw.clients:
+                self.assertIn((binding.file, binding.line, binding.column, "exchange"), identities)
+            for issue in raw.coverage:
+                self.assertIn((issue.file, issue.line, issue.column, issue.call_name), identities)
+            normalized = with_java_facts(raw, java)
+            self.assertEqual([op.destination for op in normalized.operations], ["payments"] * 2)
+            self.assertEqual(len(normalized.clients), 1)
+            self.assertFalse(any("receiver" in issue.detail for issue in normalized.coverage))
+            self.assertEqual(len(normalized.coverage), 3)
+            with extraction_scope(ExtractionCache(target, rest=normalized)):
+                rest_result = await RestCompatibilityValidator().validate(target)
+                chatty_result = await ChattyCallsValidator().validate(target)
+                graph = await GraphAnalysisValidator.get_graph(target)
+            self.assertEqual(len(rest_result.errors), 1)
+            self.assertIn("/removed", rest_result.errors[0].issue)
+            self.assertEqual(len(chatty_result.violations), 1)
+            self.assertEqual(chatty_result.violations[0].line_number, 6)
+            self.assertFalse(chatty_result.coverage)
+            self.assertEqual(
+                [c.destination for c in graph.graph["calls"] if c.file.name == path.name],
+                ["payments"] * 3,
+            )
+
+    async def test_ast_calls_keep_same_line_payload_types_separate(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/PayloadCalls.java"
+            path.write_text("""
+                class InputA { Integer count; }
+                class InputB { String label; }
+                class PayloadCalls {
+                    org.springframework.web.client.RestTemplate rest;
+                    void call() { rest.getForObject("http://payments/count", Integer.class); rest.getForObject("http://payments/label", String.class); rest.postForObject("http://payments/count", new InputA(), Integer.class); rest.postForObject("http://payments/label", new InputB(), String.class); }
+                    void multiline() { rest
+                        .getForObject("http://payments/count", Integer.class); }
+                }
+            """)
+            facts = await rest_facts(target)
+            calls = [op for op in facts.operations if op.file.endswith(path.name)]
+            self.assertEqual(
+                [op.response_type for op in calls],
+                [
+                    "java.lang.Integer",
+                    "java.lang.String",
+                    "java.lang.Integer",
+                    "java.lang.String",
+                    "java.lang.Integer",
+                ],
+            )
+            self.assertEqual([op.request_type for op in calls[2:4]], ["InputA", "InputB"])
+            self.assertTrue(all(op.destination == "payments" for op in calls))
+            self.assertFalse(any("ambiguous" in (op.response_type or "") for op in calls))
+
+    async def test_ast_client_ownership_handles_multiple_declarations_on_one_line(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/MultipleClients.java"
+            path.write_text(
+                'class Unrelated {} @FeignClient(name="payments") interface First { @GetMapping("/count") Integer count(); @GetMapping("/label") String label(); } @RegisterRestClient(configKey="payments") interface Second { @GET @Path("/count") Integer count(); }'
+            )
+            facts = await rest_facts(target)
+            operations = [op for op in facts.operations if op.file.endswith(path.name)]
+            self.assertEqual([op.path for op in operations], ["/count", "/label", "/count"])
+            self.assertEqual(
+                [op.response_type for op in operations],
+                ["java.lang.Integer", "java.lang.String", "java.lang.Integer"],
+            )
+            self.assertEqual(len({op.column for op in operations}), 3)
+            self.assertFalse(any(g.file.endswith(path.name) for g in facts.coverage))
