@@ -136,16 +136,19 @@ MAZE analysis
 
 REST consumer compatibility
 
-error[contract.rest_compatibility]: payments does not declare REST path /removed.
+error: payments does not declare REST path /removed.
   --> orders/src/main/java/PaymentsClient.java:18
-  Consumer: orders
-  Producer: payments
-  Request: GET /removed
+   = rule: contract.rest_compatibility
+   = consumer: orders
+   = producer: payments
+   = request: GET /removed
 
 Analysis failed · 1 error · 0 warnings
 ```
 
-Each finding includes its severity, rule or check ID, location and available context.
+Findings lead with `error: message` or `warning: message`, followed by the location,
+captured context and labeled details. Rule IDs appear on a separate `= rule:` line.
+CLI usage errors and pipeline failures use the same diagnostic layout.
 Normal output shows errors, warnings and scan failures. `--debug` adds coverage,
 check statuses, informational findings and original tool messages. Saved text reports
 use the same layout; JSON retains full evidence and Markdown summarizes findings.

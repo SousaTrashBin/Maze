@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
+from orchestrator.core.diagnostics import normalize_message
 from orchestrator.core.models import AnalysisReport, AnalysisStatus, Severity, Violation
 
 
@@ -33,11 +34,13 @@ class TextReporter:
 
     def _detail(self, detail: str, stream: TextIO) -> None:
         # Preserve supplied labels; prose receives a label rather than an unexplained arrow.
+        detail = normalize_message(detail)
         label, separator, value = detail.partition(": ")
         labeled = separator and label and not any(c in label for c in "{}()=;")
-        print(f"  {detail if labeled else 'Note: ' + detail}", file=stream)
+        label, value = (label.lower(), value) if labeled else ("note", detail)
+        print(f"   = {label}: {value}", file=stream)
 
-    def _finding(
+    def diagnostic(
         self,
         severity: Severity,
         code: str,
@@ -48,30 +51,35 @@ class TextReporter:
         details: tuple[str, ...] = (),
         context: str = "",
         scope: str | None = None,
+        kind: str | None = None,
+        source_context: bool = False,
+        code_label: str = "rule",
     ) -> None:
+        """Render findings and command failures with the same message-first layout."""
         color = {Severity.ERROR: 91, Severity.WARNING: 93, Severity.INFO: 94}[severity]
-        label = self._style(f"{severity.value.lower()}[{code}]", color)
-        print(f"{label}: {message}", file=stream)
+        label = self._style(kind or severity.value.lower(), color)
+        print(f"{label}: {normalize_message(message)}", file=stream)
         if location:
             print(f"  --> {location}", file=stream)
-        if scope:
-            print(f"  Scope: {scope}", file=stream)
-        for detail in dict.fromkeys(details):
-            if detail:
-                self._detail(detail, stream)
         if context.strip() and not any(
             context.strip() == detail or context.strip() == detail.partition(": ")[2]
             for detail in details
         ):
             if scope == "service topology" and " -> " in context and "\n" not in context:
-                print(f"  Path: {context}", file=stream)
-            elif "\n" not in context and ": " in context:
+                self._detail(f"Path: {context}", stream)
+            elif not source_context and "\n" not in context and ": " in context:
                 self._detail(context, stream)
             else:
                 # line_content can be source or synthetic evidence. Never invent source spans.
-                print("  Context:", file=stream)
+                print("   |", file=stream)
                 for line in context.splitlines():
-                    print(f"    {line}", file=stream)
+                    print(f"   | {line}", file=stream)
+        self._detail(f"{code_label}: {code}", stream)
+        if scope:
+            self._detail(f"Scope: {scope}", stream)
+        for detail in dict.fromkeys(details):
+            if detail:
+                self._detail(detail, stream)
         print(file=stream)
 
     def _violation(self, violation: Violation, check_id: str | None, stream: TextIO) -> None:
@@ -80,7 +88,7 @@ class TextReporter:
         details = violation.details
         if self.debug and violation.tool_message:
             details += (f"Tool message: {violation.tool_message}",)
-        self._finding(
+        self.diagnostic(
             violation.severity,
             violation.rule_id or check_id or "analysis.finding",
             violation.issue,
@@ -89,6 +97,7 @@ class TextReporter:
             details=details,
             context=violation.line_content,
             scope=scope,
+            source_context=violation.line_number > 0,
         )
 
     def render(self, report: AnalysisReport, *, stream: TextIO | None = None) -> None:
@@ -97,9 +106,9 @@ class TextReporter:
         print(file=stream)
         if self.debug:
             if report.scope is not None:
-                print(f"Scope: {report.scope.value}", file=stream)
+                self._detail(f"Scope: {report.scope.value}", stream)
             for note in report.notes:
-                print(f"Note: {note}", file=stream)
+                self._detail(f"Note: {note}", stream)
             print(file=stream)
         colors = {
             AnalysisStatus.PASSED: 92,
@@ -121,7 +130,7 @@ class TextReporter:
             else:
                 continue
             if result.failure_reason is not None:
-                self._finding(
+                self.diagnostic(
                     Severity.ERROR,
                     "analysis.incomplete",
                     f"Analysis incomplete: {result.failure_reason}",
@@ -135,18 +144,31 @@ class TextReporter:
                     self._violation(violation, result.check_id, stream)
             if self.debug:
                 for issue in result.coverage:
-                    print(f"coverage[{issue.reason.value}]: {issue.detail}", file=stream)
-                    print(f"  --> {self._location(issue.file, issue.line)}", file=stream)
-                    if issue.call_name:
-                        print(f"  Call: {issue.call_name} (column {issue.column})", file=stream)
-                    print(file=stream)
-                for capability in result.capabilities:
-                    print(
-                        f"capability[{capability.status.value}]: {capability.detail}", file=stream
+                    self.diagnostic(
+                        Severity.INFO,
+                        issue.reason.value,
+                        issue.detail,
+                        stream,
+                        kind="coverage",
+                        code_label="reason",
+                        location=self._location(issue.file, issue.line),
+                        details=(f"Call: {issue.call_name} (column {issue.column})",)
+                        if issue.call_name
+                        else (),
                     )
-                    print(f"  Service: {capability.service}", file=stream)
-                    print(f"  Adapter: {capability.adapter}", file=stream)
-                    print(file=stream)
+                for capability in result.capabilities:
+                    self.diagnostic(
+                        Severity.INFO,
+                        capability.status.value,
+                        capability.detail,
+                        stream,
+                        kind="capability",
+                        code_label="status",
+                        details=(
+                            f"Service: {capability.service}",
+                            f"Adapter: {capability.adapter}",
+                        ),
+                    )
         errors = f"{report.error_count} {'error' if report.error_count == 1 else 'errors'}"
         warnings = (
             f"{report.warning_count} {'warning' if report.warning_count == 1 else 'warnings'}"

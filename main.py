@@ -9,8 +9,9 @@ from orchestrator.cli.arguments import parse_options
 from orchestrator.cli.registry import build_validators
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.cache import ExtractionCache, extraction_scope
-from orchestrator.core.models import LogicalScope
+from orchestrator.core.models import LogicalScope, Severity
 from orchestrator.core.runner import run_validators
+from orchestrator.core.scanner import ScanError
 
 
 async def main(argv: Sequence[str] | None = None) -> int:
@@ -33,4 +34,11 @@ async def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    try:
+        exit_code = asyncio.run(main())
+    except (ValueError, OSError, ScanError) as exc:
+        TextReporter(use_color="--no-color" not in sys.argv and sys.stderr.isatty()).diagnostic(
+            Severity.ERROR, "analysis.incomplete", f"Analysis incomplete: {exc}", sys.stderr
+        )
+        exit_code = 1
+    raise SystemExit(exit_code)

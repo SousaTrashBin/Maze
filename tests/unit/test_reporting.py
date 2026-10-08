@@ -49,7 +49,7 @@ class ReportingTests(unittest.TestCase):
             write_pillar(report, directory, source_root=Path("/source"))
             text = (directory / "report.txt").read_text()
             markdown = (directory / "summary.md").read_text()
-            self.assertIn("error[rest.missing_route]", text)
+            self.assertIn("rule: rest.missing_route", text)
             self.assertIn("--> orders/Client.java:8", text)
             self.assertIn(text.strip(), markdown)
             self.assertIn("````text\n", markdown)
@@ -88,22 +88,20 @@ class ReportingTests(unittest.TestCase):
         normal = StringIO()
         TextReporter().render(report, stream=normal)
         output = normal.getvalue()
-        self.assertIn("error[analysis.finding]: Finding ERROR\n  --> Client.java:10", output)
-        self.assertIn("warning[analysis.finding]: Finding WARNING\n  --> Client.java:10", output)
-        self.assertIn(
-            "error[analysis.incomplete]: Analysis incomplete: Scanner unavailable", output
-        )
+        self.assertIn("error: Finding ERROR\n  --> Client.java:10", output)
+        self.assertIn("warning: Finding WARNING\n  --> Client.java:10", output)
+        self.assertIn("error: Analysis incomplete: Scanner unavailable", output)
         self.assertIn("Analysis failed · 2 errors · 1 warning", output)
         self.assertIn("Analysis failed", output)
-        self.assertIn("  Context:\n    call();\n        next();", output)
-        for hidden in ("info[", "coverage[", "Bounded policy", "Clean", "No baseline", "\033["):
+        self.assertIn("   |\n   | call();\n   |     next();", output)
+        for hidden in ("info:", "coverage:", "Bounded policy", "Clean", "No baseline", "\033["):
             self.assertNotIn(hidden, output)
 
         debug = StringIO()
         TextReporter(debug=True).render(report, stream=debug)
         for visible in (
-            "info[",
-            "coverage[UNKNOWN_SCHEMA]",
+            "info:",
+            "reason: UNKNOWN_SCHEMA",
             "Bounded policy",
             "passed  Clean",
             "No baseline",
@@ -120,7 +118,7 @@ class ReportingTests(unittest.TestCase):
         with patch.dict("os.environ"):
             os.environ.pop("NO_COLOR", None)
             TextReporter(use_color=True).render(report, stream=output)
-        self.assertIn("\033[91merror[analysis.incomplete]\033[0m", output.getvalue())
+        self.assertIn("\033[91merror\033[0m", output.getvalue())
 
     def test_buf_diagnostics_explain_replica_differences_without_fake_locations(self) -> None:
         messages = (
@@ -145,6 +143,7 @@ class ReportingTests(unittest.TestCase):
                     details=(
                         "RPC service: app.TrainingService",
                         "Schema comparison: history against reference analysis",
+                        "Replica comparison; client/server roles are unresolved.",
                     ),
                     rule_id=f"buf.{rule}",
                     tool_message=message,
@@ -159,23 +158,43 @@ class ReportingTests(unittest.TestCase):
         output = normal.getvalue()
         self.assertIn("--> history/src/main/proto/training.proto", output)
         self.assertNotIn("training.proto:0", output)
-        self.assertIn("missing field source (#2)", output)
-        self.assertIn("uses field #1 named 'matchId'", output)
-        self.assertIn("Schema comparison: history against reference analysis", output)
-        self.assertIn("RPC service: app.TrainingService", output)
-        finding_lines = [line for line in output.splitlines() if line.startswith("error[")]
+        self.assertIn("missing field 'source' (#2)", output)
+        self.assertIn("names field #1 'matchId'", output)
+        self.assertIn("schema comparison: history against reference analysis", output)
+        self.assertIn("rpc service: app.TrainingService", output)
+        finding_lines = [line for line in output.splitlines() if line.startswith("error:")]
         self.assertEqual(len(finding_lines), 2)
-        self.assertIn("missing field source (#2)", finding_lines[0])
-        self.assertIn("uses field #1 named 'matchId'", finding_lines[1])
-        self.assertIn("  RPC service: app.TrainingService", output)
+        self.assertIn("missing field 'source' (#2)", finding_lines[0])
+        self.assertIn("names field #1 'matchId'", finding_lines[1])
+        self.assertIn("   = rpc service: app.TrainingService", output)
         self.assertNotIn("\n      ", output)
-        self.assertIn("error[buf.FIELD_SAME_NAME]", output)
+        self.assertIn("rule: buf.FIELD_SAME_NAME", output)
+        self.assertIn("note: Replica comparison; client/server roles are unresolved.", output)
+        self.assertNotIn("Tool message:", output)
         self.assertNotIn("analysis -> history", output)
         debug = StringIO()
         TextReporter(debug=True).render(report, stream=debug)
-        self.assertIn("error[buf.FIELD_SAME_NAME]", debug.getvalue())
+        self.assertIn("rule: buf.FIELD_SAME_NAME", debug.getvalue())
+        self.assertIn("tool message: " + messages[1][1], debug.getvalue())
         self.assertEqual(result.to_dict(), evidence)
         self.assertEqual(report.error_count, 2)
+
+    def test_source_with_colon_is_context_not_a_detail_label(self) -> None:
+        source = 'String url = "http: //payments";'
+        finding = Violation(
+            severity=Severity.WARNING,
+            file="Client.java",
+            line_number=7,
+            line_content=source,
+            issue="Review this endpoint.",
+        )
+        output = StringIO()
+        TextReporter().render(
+            AnalysisReport((ValidationResult(validator_name="Endpoint", violations=(finding,)),)),
+            stream=output,
+        )
+        self.assertIn(f"   | {source}", output.getvalue())
+        self.assertNotIn("   = note: " + source, output.getvalue())
 
     def test_relative_locations_preserve_context_and_details_without_mutating_json(self):
         finding = Violation(
@@ -202,15 +221,15 @@ class ReportingTests(unittest.TestCase):
         output = StringIO()
         TextReporter(source_root=Path("/source")).render(report, stream=output)
         text = output.getvalue()
-        self.assertIn("warning[rest.example]: Review this call.", text)
+        self.assertIn("warning: Review this call.", text)
         self.assertIn("--> orders/Client.java:7", text)
         self.assertNotIn("/source/", text)
-        self.assertIn("Consumer: orders", text)
-        self.assertIn("Note: Execution frequency is unknown.", text)
-        self.assertIn("Context:\n    call();", text)
-        self.assertIn("Scope: service topology", text)
-        self.assertIn("Services: orders, payments", text)
-        self.assertIn("Path: orders -> payments -> orders", text)
+        self.assertIn("consumer: orders", text)
+        self.assertIn("note: Execution frequency is unknown.", text)
+        self.assertIn("   |\n   | call();", text)
+        self.assertIn("scope: service topology", text)
+        self.assertIn("services: orders, payments", text)
+        self.assertIn("path: orders -> payments -> orders", text)
         self.assertNotIn("--> Topology Graph", text)
         self.assertEqual(finding.to_dict(), evidence)
 

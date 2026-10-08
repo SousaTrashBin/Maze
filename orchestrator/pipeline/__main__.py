@@ -7,7 +7,9 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from orchestrator.core.models import LogicalScope
+from orchestrator.cli.arguments import DiagnosticArgumentParser
+from orchestrator.cli.reporting import TextReporter
+from orchestrator.core.models import LogicalScope, Severity
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.analysis import analyze
@@ -18,7 +20,7 @@ from orchestrator.pipeline.reporting import write_decision, write_pillar
 
 
 def parser() -> argparse.ArgumentParser:
-    cli = argparse.ArgumentParser(description="MAZE zero-execution pipeline")
+    cli = DiagnosticArgumentParser(description="MAZE zero-execution pipeline")
     stages = cli.add_subparsers(dest="stage", required=True)
     for stage in ("prepare", "analyze", "run"):
         command = stages.add_parser(stage)
@@ -171,7 +173,13 @@ def main() -> int:
     try:
         return asyncio.run(execute(args))
     except (ValueError, OSError, KeyError, TypeError, ScanError) as exc:
-        print(f"Pipeline incomplete: {type(exc).__name__}: {exc}", file=sys.stderr)
+        TextReporter(use_color=sys.stderr.isatty()).diagnostic(
+            Severity.ERROR,
+            "pipeline.incomplete",
+            f"Pipeline incomplete: {exc}",
+            sys.stderr,
+            details=(f"Stage: {args.stage}",),
+        )
         return 1
 
 
