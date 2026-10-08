@@ -5,6 +5,10 @@ import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.stmt.*;
+import com.github.javaparser.printer.DefaultPrettyPrinter;
+import com.github.javaparser.printer.configuration.DefaultConfigurationOption;
+import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration;
+import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration.ConfigOption;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.*;
 import com.google.gson.GsonBuilder;
@@ -13,6 +17,11 @@ import java.util.*;
 
 /** MAZE-owned helper. Parses target source; never compiles or loads target classes. */
 public final class MazeJavaFacts {
+    // Comments are source evidence, not part of a serialized argument expression.
+    static final DefaultPrettyPrinter HTTP_ARGUMENT_PRINTER = new DefaultPrettyPrinter(
+        new DefaultPrinterConfiguration()
+            .removeOption(new DefaultConfigurationOption(ConfigOption.PRINT_COMMENTS))
+            .removeOption(new DefaultConfigurationOption(ConfigOption.PRINT_JAVADOC)));
     static int line(Node node) { return node.getBegin().map(p -> p.line).orElse(1); }
     static boolean ignored(Path path) {
         for (Path part : path) {
@@ -417,7 +426,7 @@ public final class MazeJavaFacts {
                     if (!Set.of("getForObject", "getForEntity", "postForObject", "postForEntity", "put", "delete", "headForHeaders", "optionsForAllow", "exchange", "execute", "patchForObject", "retrieve", "bodyToMono", "bodyToFlux").contains(name)) continue;
                     String receiver = httpReceiver(call);
                     var position = call.getName().getBegin().orElseThrow();
-                    httpCalls.add(Map.of("file", file, "line", position.line, "column", position.column, "name", name, "receiver", receiver, "arguments", call.getArguments().stream().map(a -> a.toString()).toList()));
+                    httpCalls.add(Map.of("file", file, "line", position.line, "column", position.column, "name", name, "receiver", receiver, "arguments", call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList()));
                     if (!receiver.equals("supported")) continue;
                     if (Set.of("postForObject", "postForEntity", "put").contains(name) && call.getArguments().size() > 1) {
                         var body = call.getArgument(1);
