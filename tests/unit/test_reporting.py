@@ -1,18 +1,63 @@
 """Presentation filters must preserve findings, failures and underlying evidence."""
 
+import json
 import os
 import unittest
 from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.diagnostics import buf_message
 from orchestrator.core.models import AnalysisReport, Severity, ValidationResult, Violation
+from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
+from orchestrator.pipeline.reporting import write_pillar
 
 
 class ReportingTests(unittest.TestCase):
+    def test_saved_reports_share_findings_and_preserve_coverage_evidence(self) -> None:
+        analysis = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="REST compatibility",
+                    violations=(
+                        Violation(
+                            severity=Severity.ERROR,
+                            file="/source/orders/Client.java",
+                            line_number=8,
+                            line_content='String evidence = "```";',
+                            issue="Producer does not declare this route.",
+                            rule_id="rest.missing_route",
+                        ),
+                    ),
+                    coverage=(
+                        CoverageIssue(
+                            CoverageReason.UNKNOWN_SCHEMA,
+                            "orders/Client.java",
+                            8,
+                            "Unknown response shape",
+                        ),
+                    ),
+                ),
+            )
+        )
+        report = PillarReport(Pillar.LOGICAL, PillarStatus.FAILED, "source", "rules", analysis)
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            write_pillar(report, directory, source_root=Path("/source"))
+            text = (directory / "report.txt").read_text()
+            markdown = (directory / "summary.md").read_text()
+            self.assertIn("error[rest.missing_route]", text)
+            self.assertIn("--> orders/Client.java:8", text)
+            self.assertIn(text.strip(), markdown)
+            self.assertIn("````text\n", markdown)
+            self.assertIn("<summary>Coverage and analysis limits</summary>", markdown)
+            self.assertIn("Unknown response shape", markdown)
+            self.assertNotIn("Unknown response shape", text)
+            self.assertEqual(json.loads((directory / "report.json").read_text()), report.to_dict())
+
     def test_normal_and_debug_output_preserve_errors_and_evidence(self) -> None:
         result = ValidationResult(
             validator_name="Contract",

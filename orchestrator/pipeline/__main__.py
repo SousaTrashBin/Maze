@@ -121,7 +121,7 @@ async def execute(args: argparse.Namespace) -> int:
             args.hub_degree,
             include_supporting_checks=args.include_supporting_checks,
         )
-        write_pillar(report, args.output)
+        write_pillar(report, args.output, source_root=prepared.cache.target)
         print((args.output / "report.txt").read_text())
         return int(report.status in {PillarStatus.FAILED, PillarStatus.INCOMPLETE})
     changes = None
@@ -152,7 +152,11 @@ async def execute(args: argparse.Namespace) -> int:
         )
     )
     for pillar_report in pillar_reports:
-        write_pillar(pillar_report, args.output / pillar_report.pillar.value)
+        write_pillar(
+            pillar_report,
+            args.output / pillar_report.pillar.value,
+            source_root=prepared.cache.target,
+        )
     serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]
     decision = DecisionPolicy(expected_settings=settings or LogicalAnalysisSettings()).evaluate(
         serialized, {args.sample: args.revision}
