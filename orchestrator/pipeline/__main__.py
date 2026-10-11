@@ -147,7 +147,7 @@ async def execute(args: argparse.Namespace) -> int:
         )
         return 0
     args.output.mkdir(parents=True, exist_ok=True)
-    prepared.save(args.output / "prepared.json")
+    prepared.save(args.output / "prepared")
     pillar_reports = await asyncio.gather(
         *(
             analyze(

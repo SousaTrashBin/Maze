@@ -1,6 +1,8 @@
 """Versioned portable artifact codec; source paths are rebound and verified on load."""
 
+import hashlib
 import json
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 from types import MappingProxyType
@@ -49,7 +51,34 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
+
+# Each module has one owner; repository-wide context is never sliced by service.
+MODULES = {
+    "services": ("services", "affected", "changes"),
+    "http": (
+        "rest_operations",
+        "http_clients",
+        "java_controllers",
+        "java_endpoints",
+        "java_loops",
+        "java_payloads",
+        "java_dtos",
+        "rest_coverage",
+        "extraction_capabilities",
+    ),
+    "topology": ("calls", "graph", "coverage"),
+    "contracts": (
+        "specs",
+        "baseline_specs",
+        "contract_coverage",
+        "baseline_contract_coverage",
+    ),
+    "protobuf": ("protobuf", "buf"),
+    "maven": ("maven",),
+    "java": ("java_inputs",),
+    "scans": ("scans",),
+}
 
 
 def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
@@ -140,8 +169,54 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
 
 
 def save(self: "PreparedAnalysis", path: Path) -> None:
+    data = self.to_dict()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(self.to_dict(), indent=2) + "\n")
+    if path.suffix == ".json":
+        # Explicit compatibility export for existing consumers.
+        path.write_text(json.dumps(data, indent=2) + "\n")
+        return
+    if path.exists():
+        raise ValueError("Prepared bundle already exists; choose a new output directory")
+    with tempfile.TemporaryDirectory(prefix=".maze-prepared-", dir=path.parent) as temporary:
+        staging = Path(temporary) / "bundle"
+        staging.mkdir()
+        modules = {}
+        for name, keys in MODULES.items():
+            content = (json.dumps({key: data.pop(key) for key in keys}, indent=2) + "\n").encode()
+            filename = name + ".json"
+            (staging / filename).write_bytes(content)
+            modules[name] = {"path": filename, "sha256": hashlib.sha256(content).hexdigest()}
+        data["modules"] = modules
+        (staging / "manifest.json").write_text(json.dumps(data, indent=2) + "\n")
+        staging.rename(path)
+
+
+def read_bundle(path: Path) -> dict[str, Any]:
+    """Verify every module before passing its schema to the typed codec."""
+    data = json.loads((path / "manifest.json").read_text() if path.is_dir() else path.read_text())
+    if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError("Unsupported preparation schema; rerun preparation")
+    if not path.is_dir():
+        return data
+    modules = data.pop("modules", None)
+    if not isinstance(modules, dict) or set(modules) != set(MODULES):
+        raise ValueError("Prepared module inventory is incomplete or unknown")
+    for name, keys in MODULES.items():
+        entry = modules[name]
+        filename = name + ".json"
+        if not isinstance(entry, dict) or entry.get("path") != filename:
+            raise ValueError("Invalid prepared module path")
+        module_path = path / filename
+        if module_path.is_symlink():
+            raise ValueError("Prepared modules must not be symbolic links")
+        content = module_path.read_bytes()
+        if hashlib.sha256(content).hexdigest() != entry.get("sha256"):
+            raise ValueError(f"Prepared module checksum changed: {name}")
+        module = json.loads(content)
+        if not isinstance(module, dict) or set(module) != set(keys) or set(module) & set(data):
+            raise ValueError(f"Prepared module fields are inconsistent: {name}")
+        data.update(module)
+    return data
 
 
 def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAnalysis":
@@ -152,7 +227,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         contained,
     )
 
-    data = json.loads(path.read_text())
+    data = read_bundle(path)
     if data["schema_version"] != SCHEMA_VERSION:
         raise ValueError("Unsupported preparation schema; rerun preparation")
     if data["toolchain"] != dict(tool_versions()):
