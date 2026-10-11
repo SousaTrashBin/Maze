@@ -1,0 +1,47 @@
+# MAZE Java helpers
+
+This Java 17 helper run as isolated analyzer processes. They parse source or
+index supplied bytecode without loading target application classes. Dependency
+versions and checksums remain in the repository's `toolchain.lock.json`;
+`make setup-tools` compiles the helper with annotation processing disabled.
+No Maven or Gradle project is needed to build the helpers.
+
+`MazeJavaFacts` remains the process entry point. Their arguments,
+JSON keys, array ordering, explicit nulls and failure behavior form the Python
+adapter protocol. JSON object member order is not part of that protocol.
+
+| Package/module | Responsibility |
+| --- | --- |
+| `maze.facts.JavaSourceInputs` | Read service-owned source/dependency inputs or discover source-only inputs |
+| `maze.facts.JavaParserFactory` | Construct JDK, owned-source and ordered JAR type solvers |
+| `maze.facts.JavaFactsAnalyzer` | Parse files, check duplicate source classes and coordinate extraction |
+| `maze.facts.FactDocument` | Typed JSON records, observation kinds and receiver states |
+| `maze.facts.AstValues`, `RouteAnnotations` | Bounded AST values and routing/media annotations |
+| `maze.facts.HttpDeclarationExtractor` | Controllers, routes, clients, declared responses and source coverage |
+| `maze.facts.HttpCallExtractor`, `HttpReceiverResolver` | Loop calls, HTTP calls and receiver provenance |
+| `maze.facts.RequestExtractor` | Request-body and validation facts |
+| `maze.facts.MessagingExtractor` | Messaging bindings and explicit unsupported patterns |
+| `maze.facts.DtoExtractor` | Flat DTO/record fields and unsupported-shape limits |
+
+Implementation classes are package-private; only the analyzer facades are public.
+Immutable rule sets, media mappings and defaults live beside their owning logic.
+Nullable fields retain unknown information; never replace unknown types, media or
+body presence with guessed successful facts. Parse failures remain explicit facts,
+and invalid/ambiguous dependency or compiled inputs terminate the helper.
+
+`orchestrator/core/java_tools.py` defines each helper's source inventory and isolated
+compiled output under `.tools/classes/<tool>/`. Installation checks hash all source
+modules and all compiled files, including nested classes, with portable relative
+paths. Setup clears each helper's compiled directory before rebuilding. Preparation
+and evaluation fingerprints include the complete Java source inventory. Changes
+require rebuilding helpers and regenerating prepared artifacts.
+
+For maintenance:
+
+1. Change the responsible extractor and keep the adapter protocol stable.
+2. Run `make setup-tools`. Unchecked/deprecated Java API warnings fail compilation.
+3. Run the relevant real-tool integration tests, then `make check`.
+
+Use explicit imports and Google Java Format style for Java sources. Existing
+integration fixtures exercise the actual pinned analyzers; integrity regressions
+also reject changed, missing or additional helper modules and compiled classes.
