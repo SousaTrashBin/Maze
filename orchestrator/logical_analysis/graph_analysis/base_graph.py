@@ -38,6 +38,7 @@ class GraphAnalysisValidator(BaseValidator):
         cache = CURRENT_EXTRACTION.get()
         if cache is not None and cache.target == target:
             async with cache.graph_lock:
+                cache.verify_java_context()
                 if cache.graph is None:
                     cache.graph = await cls._build_graph(target)
                 return cache.graph

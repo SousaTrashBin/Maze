@@ -80,6 +80,13 @@
         "sha256": "44b6b900ca352f4a0048e9428efab16582a014e10f8f65b4e58f5136c704624e",
         "name": "javassist-3.31.0-GA.jar"
       }
+    ],
+    "fixture_jars": [
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/springframework/spring-web/6.2.11/spring-web-6.2.11.jar",
+        "sha256": "b8a7000ac68dea59f208148bf40a1e02cf3f1f6c120e9eb6696d7d46f57d7ed0",
+        "name": "spring-web-6.2.11.jar"
+      }
     ]
   }
 }

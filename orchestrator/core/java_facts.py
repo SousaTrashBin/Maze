@@ -1,6 +1,7 @@
 """JavaParser DTO facts, scoped per service and immutable across analysis jobs."""
 
 import json
+import tempfile
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -8,6 +9,13 @@ from typing import Any
 
 from orchestrator.core.cache import CURRENT_EXTRACTION
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.java_inputs import (
+    JavaAnalysisInputs,
+    dependency_coverage,
+    source_inputs,
+    validate_dependencies,
+    verify_inputs,
+)
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import Service, owner
 from orchestrator.core.toolchain import run_tool
@@ -127,6 +135,8 @@ class JavaHttpCall:
 class JavaAnnotation:
     name: str
     arguments: str
+    qualified_name: str = ""
+    line: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +157,8 @@ class JavaClient:
     line: int
     annotations: tuple[JavaAnnotation, ...]
     methods: tuple[JavaClientMethod, ...]
+    qualified_name: str = ""
+    inherited: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,36 +175,78 @@ class JavaFacts:
     http_calls: tuple[JavaHttpCall, ...] = ()
     client_methods: tuple[JavaClientMethod, ...] = ()
     clients: tuple[JavaClient, ...] = ()
+    customizations: tuple[CoverageIssue, ...] = ()
 
 
-async def extract_java(target: Path, services: tuple[Service, ...]) -> JavaFacts:
+async def extract_java(
+    target: Path,
+    services: tuple[Service, ...],
+    inputs: tuple[JavaAnalysisInputs, ...] | None = None,
+) -> JavaFacts:
     target = target.resolve()
     cache = CURRENT_EXTRACTION.get()
+    if inputs is None and cache is not None and cache.target == target:
+        inputs = cache.java_inputs
+    inputs = inputs if inputs is not None else source_inputs(target, services)
+    identity = tuple(i.fingerprint for i in inputs)
     if cache is not None and cache.target == target:
         async with cache.java_lock:
-            if cache.java is None or cache.java_services != services:
-                cache.java = await _extract_java(target, services)
+            if (
+                cache.java is None
+                or cache.java_services != services
+                or cache.java_fingerprint != identity
+            ):
+                cache.rest = None
+                cache.graph = None
+                cache.java = None
                 cache.java_services = services
+                cache.java_inputs = inputs
+                cache.java_fingerprint = ()
+                verify_inputs(target, inputs, services)
+                cache.java = await _extract_java(target, services, inputs)
+                cache.java_fingerprint = identity
+            else:
+                verify_inputs(target, inputs, services)
             return cache.java
-    return await _extract_java(target, services)
+    verify_inputs(target, inputs, services)
+    return await _extract_java(target, services, inputs)
 
 
-async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFacts:
+async def _extract_java(
+    target: Path, services: tuple[Service, ...], inputs: tuple[JavaAnalysisInputs, ...]
+) -> JavaFacts:
     dtos = []
     responses = []
     requests = []
     http_calls = []
     client_methods = []
     clients = []
-    coverage = []
+    customizations: list[CoverageIssue] = []
+    coverage: list[CoverageIssue] = []
     controllers: list[JavaController] = []
     endpoints: list[JavaEndpoint] = []
     loops: list[JavaLoopCall] = []
     messages: list[JavaMessage] = []
     payloads: list[JavaPayload] = []
-    for service in services:
+    for service, analysis_inputs in zip(services, inputs, strict=True):
         directory = (target / service.root).resolve()
-        data: Any = json.loads(await run_tool("javaparser", str(directory)))
+        validate_dependencies(target, analysis_inputs)
+        coverage.extend(dependency_coverage(analysis_inputs))
+        # Target JARs are solver inputs, never entries on the analyzer's runtime classpath.
+        with tempfile.TemporaryDirectory(prefix="maze-java-inputs-") as temporary:
+            boundary = Path(temporary) / "inputs.json"
+            boundary.write_text(
+                json.dumps(
+                    {
+                        "source_roots": [str(target / p) for p in analysis_inputs.source_roots],
+                        "sources": [str(target / p.path) for p in analysis_inputs.sources],
+                        "dependencies": [
+                            str(target / p.path) for p in analysis_inputs.dependencies
+                        ],
+                    }
+                )
+            )
+            data: Any = json.loads(await run_tool("javaparser", str(directory), str(boundary)))
         if (
             not isinstance(data, dict)
             or not isinstance(data.get("dtos"), list)
@@ -239,9 +293,19 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                 for a in rows
             ):
                 raise ScanError("JavaParser returned invalid annotation facts")
-            return tuple(JavaAnnotation(a["name"], a["arguments"]) for a in rows)
+            if not all(
+                isinstance(a.get("qualified_name"), str)
+                and type(a.get("line")) is int
+                and a["line"] > 0
+                for a in rows
+            ):
+                raise ScanError("JavaParser returned invalid annotation provenance")
+            return tuple(
+                JavaAnnotation(a["name"], a["arguments"], a["qualified_name"], a["line"])
+                for a in rows
+            )
 
-        for key in ("clients", "coverage"):
+        for key in ("clients", "coverage", "customizations"):
             if not isinstance(data.get(key), list):
                 raise ScanError("JavaParser returned invalid capability facts")
             for row in data[key]:
@@ -258,15 +322,20 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                 relative = file.relative_to(target).as_posix()
                 if owner(relative, services) != service.name:
                     continue
-                if key == "coverage":
+                if key != "clients":
                     if not isinstance(row.get("detail"), str):
                         raise ScanError("JavaParser returned invalid capability gap")
-                    coverage.append(
+                    (coverage if key == "coverage" else customizations).append(
                         CoverageIssue(
                             CoverageReason.UNSUPPORTED_SOURCE, relative, row["line"], row["detail"]
                         )
                     )
                 else:
+                    if (
+                        not isinstance(row.get("qualified_name"), str)
+                        or type(row.get("inherited")) is not bool
+                    ):
+                        raise ScanError("JavaParser returned invalid client identity")
                     methods = []
                     if not isinstance(row.get("methods"), list):
                         raise ScanError("JavaParser returned invalid client methods")
@@ -304,6 +373,8 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                             row["line"],
                             annotations(row.get("annotations")),
                             tuple(methods),
+                            row["qualified_name"],
+                            row["inherited"],
                         )
                     )
         for key in ("controllers", "endpoints", "loops", "payloads"):
@@ -517,6 +588,7 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
                     service.name, relative, line, str(row["name"]), fields, tuple(row["limits"])
                 )
             )
+    verify_inputs(target, inputs, services)
     return JavaFacts(
         tuple(dtos),
         tuple(responses),
@@ -530,4 +602,5 @@ async def _extract_java(target: Path, services: tuple[Service, ...]) -> JavaFact
         tuple(http_calls),
         tuple(client_methods),
         tuple(clients),
+        tuple(customizations),
     )

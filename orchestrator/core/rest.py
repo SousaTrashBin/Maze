@@ -1018,6 +1018,7 @@ async def rest_facts(target: Path) -> RestExtraction:
     cache = CURRENT_EXTRACTION.get()
     if cache is not None and cache.target == target:
         async with cache.rest_lock:
+            cache.verify_java_context()
             if cache.rest is None:
                 services = discover_services(target)
                 java = await extract_java(target, services)

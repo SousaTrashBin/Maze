@@ -72,7 +72,7 @@ def main() -> None:
         destination = TOOLS / "bin" / name
         destination.write_bytes(data)
         destination.chmod(0o755)
-    for entry in lock["javaparser"]["jars"]:
+    for entry in [*lock["javaparser"]["jars"], *lock["javaparser"].get("fixture_jars", [])]:
         destination = TOOLS / "lib" / entry["name"]
         if (
             not destination.exists()

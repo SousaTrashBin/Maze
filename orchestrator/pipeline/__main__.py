@@ -29,6 +29,11 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--output", required=True, type=Path)
         if stage in {"prepare", "run"}:
             command.add_argument(
+                "--java-dependencies",
+                type=Path,
+                help="Source-local per-service dependency JAR/provenance manifest",
+            )
+            command.add_argument(
                 "--changed-files",
                 type=Path,
                 help="Newline-delimited paths relative to target; omitted means full scan",
@@ -131,7 +136,9 @@ async def execute(args: argparse.Namespace) -> int:
         changes = tuple(line for line in args.changed_files.read_text().splitlines() if line)
         if any(Path(path).is_absolute() or ".." in Path(path).parts for path in changes):
             raise ValueError("Changed paths must be relative to target without traversal")
-    prepared = await prepare(args.target, args.baseline, changes)
+    prepared = await prepare(
+        args.target, args.baseline, changes, java_dependency_manifest=args.java_dependencies
+    )
     prepared = replace(prepared, sample=args.sample, source_revision=args.revision)
     if args.stage == "prepare":
         prepared.save(args.output)
