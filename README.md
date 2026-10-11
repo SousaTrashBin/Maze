@@ -225,6 +225,8 @@ source calls trigger conservative service selection.
 
 Use `prepare`/`run --java-dependencies` to select checksummed, per-service dependency JARs for static Java type resolution. MAZE does not invoke Maven/Gradle or load target classes. See the [dependency input guide](examples/java-dependencies/README.md) for provenance and coverage limits.
 
+Preparation defaults to a directory containing `manifest.json` and checksummed fact modules. `analyze --prepared` accepts that directory; an explicit `.json` output retains single-file export. Regenerate older preparations after updating MAZE.
+
 ## Scope and limitations
 
 MAZE uses static source evidence and existing contracts. In particular:
