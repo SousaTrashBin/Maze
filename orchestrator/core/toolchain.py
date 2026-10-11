@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import subprocess
 from pathlib import Path
 
 from orchestrator.core.java_tools import java_helper
@@ -83,3 +84,31 @@ def tool_versions() -> tuple[tuple[str, str], ...]:
     """Read version identities from the committed analyzer lock boundary."""
     lock = json.loads((ROOT / "toolchain.lock.json").read_text())
     return tuple((name, str(lock[name]["version"])) for name in ("oasdiff", "buf", "javaparser"))
+
+
+def java_runtime_version() -> str:
+    """Bind JDK reflection evidence to the analyzer JVM, with no target classpath."""
+    try:
+        process = subprocess.run(
+            (tool_command("javaparser")[0], "-version"),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ScanError("Cannot identify Java analysis runtime; analysis is incomplete") from exc
+    lines = (process.stdout + process.stderr).splitlines()
+    # JVM launchers can echo JAVA_TOOL_OPTIONS; keep only version/build identity lines.
+    identity = " ".join(
+        line.strip()
+        for line in lines
+        if line.startswith(("openjdk version ", "java version "))
+        or "Runtime Environment" in line
+        and "(build " in line
+        or " VM " in line
+        and "(build " in line
+    )
+    if not any(line.startswith(("openjdk version ", "java version ")) for line in lines):
+        raise ScanError("Java analysis runtime returned no version identity")
+    return identity

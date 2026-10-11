@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from orchestrator.core.buf_contracts import BufFacts
     from orchestrator.core.coverage import CoverageIssue
     from orchestrator.core.java_facts import JavaFacts
+    from orchestrator.core.java_inputs import JavaAnalysisInputs
     from orchestrator.core.maven import MavenProject
     from orchestrator.core.protobuf import ProtoBundle
     from orchestrator.core.rest import RestExtraction
@@ -37,10 +38,23 @@ class ExtractionCache:
     graph: nx.DiGraph | None = None
     java: JavaFacts | None = None
     java_services: tuple[Service, ...] = ()
+    java_inputs: tuple[JavaAnalysisInputs, ...] | None = None
+    java_fingerprint: tuple[str, ...] = ()
     java_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     rest_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     graph_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     scan_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
+
+    def verify_java_context(self) -> None:
+        """Cached derived facts must not hide changed dependency or source inputs."""
+        if self.java_inputs is not None:
+            from orchestrator.core.java_inputs import verify_inputs
+
+            verify_inputs(self.target, self.java_inputs, self.java_services)
+            if self.java_fingerprint and self.java_fingerprint != tuple(
+                i.fingerprint for i in self.java_inputs
+            ):
+                raise ValueError("Cached Java resolution context changed; rerun extraction")
 
 
 CURRENT_EXTRACTION: ContextVar[ExtractionCache | None] = ContextVar("extraction", default=None)

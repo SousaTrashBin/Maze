@@ -223,6 +223,8 @@ source calls trigger conservative service selection.
 
 </details>
 
+Use `prepare`/`run --java-dependencies` to select checksummed, per-service dependency JARs for static Java type resolution. MAZE does not invoke Maven/Gradle or load target classes. See the [dependency input guide](examples/java-dependencies/README.md) for provenance and coverage limits.
+
 ## Scope and limitations
 
 MAZE uses static source evidence and existing contracts. In particular:

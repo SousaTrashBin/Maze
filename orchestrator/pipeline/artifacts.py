@@ -25,6 +25,13 @@ from orchestrator.core.java_facts import (
     JavaPayload,
     JavaResponseKind,
 )
+from orchestrator.core.java_inputs import (
+    JavaAnalysisInputs,
+    JavaDependencyArtifact,
+    JavaInputIdentity,
+    JavaResolutionContext,
+    JavaResolutionState,
+)
 from orchestrator.core.maven import MavenDependency, MavenPlugin, MavenProject
 from orchestrator.core.models import Severity
 from orchestrator.core.protobuf import bundle_from_dict, bundle_to_dict
@@ -42,13 +49,14 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 
 def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
     target = self.cache.target
     return {
         "schema_version": SCHEMA_VERSION,
+        "java_inputs": [asdict(i) for i in self.model.java_inputs],
         "toolchain": dict(tool_versions()),
         "sample": self.sample,
         "source_revision": self.source_revision,
@@ -115,7 +123,11 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
                 "artifact": project.artifact_id,
                 "packaging": project.packaging,
                 "dependencies": [
-                    {"group": d.group_id, "artifact": d.artifact_id, "scope": d.scope}
+                    {
+                        "group": d.group_id,
+                        "artifact": d.artifact_id,
+                        "scope": d.scope,
+                    }
                     for d in project.dependencies
                 ],
                 "plugins": [p.artifact_id for p in project.plugins],
@@ -514,6 +526,30 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     unresolved = tuple(UnresolvedCall(c.file, c.line) for c in calls if c.destination is None)
     if set(graph.edges) != edges or graph.graph["unresolved_calls"] != unresolved:
         raise ValueError("Prepared graph disagrees with call provenance")
+    cache.java_inputs = tuple(
+        JavaAnalysisInputs(
+            **{
+                **row,
+                "source_roots": tuple(row["source_roots"]),
+                "sources": tuple(JavaInputIdentity(**i) for i in row["sources"]),
+                "dependencies": tuple(JavaDependencyArtifact(**i) for i in row["dependencies"]),
+                "resolution": JavaResolutionContext(
+                    **{
+                        **row["resolution"],
+                        "state": JavaResolutionState(row["resolution"]["state"]),
+                        "profiles": tuple(row["resolution"]["profiles"]),
+                        "build_inputs": tuple(
+                            JavaInputIdentity(**i) for i in row["resolution"]["build_inputs"]
+                        ),
+                    }
+                ),
+                "manifest": JavaInputIdentity(**row["manifest"]) if row["manifest"] else None,
+            }
+        )
+        for row in data["java_inputs"]
+    )
+    cache.java_services = services
+    cache.java_fingerprint = tuple(i.fingerprint for i in cache.java_inputs)
     prepared = PreparedAnalysis(
         cache,
         application_model(cache, services, baseline),

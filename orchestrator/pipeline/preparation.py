@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -15,6 +16,7 @@ from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.java_facts import extract_java
+from orchestrator.core.java_inputs import dependency_coverage
 from orchestrator.core.java_tools import JAVA_HELPERS
 from orchestrator.core.maven import MavenProject, projects
 from orchestrator.core.protobuf import extract_protobuf
@@ -23,6 +25,7 @@ from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.services import Service, discover_services, owner
 from orchestrator.core.source import rule_path
 from orchestrator.core.topology import UnresolvedCall, extract_topology
+from orchestrator.pipeline.java_dependencies import select_java_inputs, verify_java_inputs
 
 FINGERPRINT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
 RULES = (
@@ -63,6 +66,7 @@ def rules_fingerprint() -> str:
             "compose.py",
             "storage.py",
             "maven.py",
+            "java_inputs.py",
             "contracts.py",
             "topology.py",
             "resolution.py",
@@ -83,11 +87,18 @@ def rules_fingerprint() -> str:
     inputs.extend(
         (
             Path(__file__).resolve().parents[2] / "toolchain.lock.json",
-            core / "java_tools.py",
             core / "java_facts.py",
+            core / "java_tools.py",
             core / "toolchain.py",
             core / "buf_contracts.py",
             core / "oasdiff.py",
+        )
+    )
+    inputs.extend(
+        (
+            Path(__file__),
+            Path(__file__).with_name("artifacts.py"),
+            Path(__file__).with_name("java_dependencies.py"),
         )
     )
     inputs.extend(path for helper in JAVA_HELPERS for path in helper.sources(core.parents[1]))
@@ -122,10 +133,19 @@ class PreparedAnalysis:
     def services(self) -> tuple[Service, ...]:
         return self.model.services
 
+    @property
+    def preparation_fingerprint(self) -> str:
+        """Bind pillar identity to facts and input selection, as well as source bytes."""
+        canonical = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()
+
     def validator_cache(self) -> ExtractionCache:
         """Adapt immutable model facts to existing validators without sharing mutable views."""
         cache = ExtractionCache(self.cache.target)
         cache.scans.update(self.cache.scans)
+        cache.java_inputs = self.model.java_inputs
+        cache.java_services = self.services
+        cache.java_fingerprint = tuple(i.fingerprint for i in self.model.java_inputs)
         cache.rest = self.model.rest
         cache.protobuf = self.model.protobuf
         cache.buf = self.model.buf
@@ -169,6 +189,13 @@ class PreparedAnalysis:
             raise ValueError("Prepared rules changed; rerun preparation")
         if self.baseline is not None and fingerprint(self.baseline) != self.baseline_fingerprint:
             raise ValueError("Prepared baseline changed; rerun preparation")
+        verify_java_inputs(self.cache.target, self.model.java_inputs, self.services)
+        if any(
+            issue not in self.model.rest.coverage or issue not in self.model.coverage
+            for inputs in self.model.java_inputs
+            for issue in dependency_coverage(inputs)
+        ):
+            raise ValueError("Prepared Java dependency coverage is incomplete")
 
     def to_dict(self) -> dict[str, Any]:
         from orchestrator.pipeline.artifacts import to_dict
@@ -194,6 +221,7 @@ def application_model(
     if cache.graph is None or cache.protobuf is None or cache.rest is None:
         raise ValueError("Preparation is missing shared extraction facts")
     return ApplicationModel(
+        java_inputs=cache.java_inputs or (),
         contract_coverage=cache.spec_coverage.get(cache.target, ()),
         baseline_contract_coverage=cache.spec_coverage.get(baseline, ()) if baseline else (),
         rest=cache.rest,
@@ -227,7 +255,11 @@ def application_model(
 
 
 async def prepare(
-    target: Path, baseline: Path | None = None, changes: tuple[str, ...] | None = None
+    target: Path,
+    baseline: Path | None = None,
+    changes: tuple[str, ...] | None = None,
+    *,
+    java_dependency_manifest: Path | None = None,
 ) -> PreparedAnalysis:
     target = target.resolve()
     if not target.is_dir():
@@ -239,9 +271,11 @@ async def prepare(
     baseline_hash = fingerprint(baseline) if baseline else None
     cache = ExtractionCache(target)
     with extraction_scope(cache):
-        await asyncio.gather(*(run_semgrep(target, rule_path(rule)) for rule in RULES))
         tuple(projects(target))
         services = discover_services(target)
+        cache.java_services = services
+        await asyncio.gather(*(run_semgrep(target, rule_path(rule)) for rule in RULES))
+        cache.java_inputs = select_java_inputs(target, services, java_dependency_manifest)
         java = await extract_java(target, services)
         rest = extract_rest(target, services, java)
         cache.rest = with_java_facts(rest, java)

@@ -10,6 +10,7 @@ from typing import Any
 
 from orchestrator.core.buf_contracts import BufFacts
 from orchestrator.core.coverage import CoverageIssue
+from orchestrator.core.java_inputs import JavaAnalysisInputs
 from orchestrator.core.maven import MavenDependency, MavenPlugin
 from orchestrator.core.protobuf import ProtoBundle
 from orchestrator.core.rest import RestExtraction
@@ -54,6 +55,7 @@ class ApplicationModel:
     coverage: tuple[CoverageIssue, ...] = ()
     contract_coverage: tuple[CoverageIssue, ...] = ()
     baseline_contract_coverage: tuple[CoverageIssue, ...] = ()
+    java_inputs: tuple[JavaAnalysisInputs, ...] = ()
 
     @property
     def edges(self) -> tuple[tuple[str, str], ...]:
