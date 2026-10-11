@@ -15,6 +15,7 @@ from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.java_facts import extract_java
+from orchestrator.core.java_tools import JAVA_HELPERS
 from orchestrator.core.maven import MavenProject, projects
 from orchestrator.core.protobuf import extract_protobuf
 from orchestrator.core.rest import extract_rest, with_java_facts
@@ -82,13 +83,14 @@ def rules_fingerprint() -> str:
     inputs.extend(
         (
             Path(__file__).resolve().parents[2] / "toolchain.lock.json",
-            Path(__file__).resolve().parents[2] / "tools/java/MazeJavaFacts.java",
+            core / "java_tools.py",
             core / "java_facts.py",
             core / "toolchain.py",
             core / "buf_contracts.py",
             core / "oasdiff.py",
         )
     )
+    inputs.extend(path for helper in JAVA_HELPERS for path in helper.sources(core.parents[1]))
     inputs.extend(sorted((Path(__file__).resolve().parents[1] / "logical_analysis").rglob("*.py")))
     for path in inputs:
         digest.update(path.name.encode() + b"\0")

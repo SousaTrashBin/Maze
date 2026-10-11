@@ -12,6 +12,8 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
+from orchestrator.core.java_tools import JAVA_HELPERS
+
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / ".tools"
 
@@ -78,44 +80,40 @@ def main() -> None:
         ):
             destination.write_bytes(download(entry))
     java = jdk()
-    classes = TOOLS / "classes"
-    classes.mkdir(exist_ok=True)
-    subprocess.run(
-        [
-            str(java.with_name("javac")),
-            "--release",
-            "17",
-            "-cp",
-            os.pathsep.join(
-                str(TOOLS / "lib" / entry["name"]) for entry in lock["javaparser"]["jars"]
-            ),
-            "-d",
-            str(classes),
-            str(ROOT / "tools/java/MazeJavaFacts.java"),
-        ],
-        check=True,
-    )
     identities = {
         name: hashlib.sha256((TOOLS / "bin" / name).read_bytes()).hexdigest()
         for name in ("oasdiff", "buf")
     }
-    identities["java_helper"] = hashlib.sha256(
-        (classes / "MazeJavaFacts.class").read_bytes()
-    ).hexdigest()
-    (TOOLS / "installation.json").write_text(
-        json.dumps(
-            {
-                "java": str(java),
-                "lock": hashlib.sha256((ROOT / "toolchain.lock.json").read_bytes()).hexdigest(),
-                "helper_source": hashlib.sha256(
-                    (ROOT / "tools/java/MazeJavaFacts.java").read_bytes()
-                ).hexdigest(),
-                "identities": identities,
-            },
-            indent=2,
+    installation = {
+        "java": str(java),
+        "lock": hashlib.sha256((ROOT / "toolchain.lock.json").read_bytes()).hexdigest(),
+        "identities": identities,
+    }
+    for helper in JAVA_HELPERS:
+        classes = helper.classes(TOOLS)
+        # Rebuild only this helper's isolated classpath; removed classes cannot linger.
+        if classes.exists():
+            shutil.rmtree(classes)
+        classes.mkdir(parents=True)
+        subprocess.run(
+            [
+                str(java.with_name("javac")),
+                "--release",
+                "17",
+                "-proc:none",
+                "-Xlint:unchecked,deprecation",
+                "-Werror",
+                "-cp",
+                os.pathsep.join(str(TOOLS / "lib" / e["name"]) for e in lock[helper.name]["jars"]),
+                "-d",
+                str(classes),
+                *(str(path) for path in helper.sources(ROOT)),
+            ],
+            check=True,
         )
-        + "\n"
-    )
+        installation[helper.source_key] = helper.source_fingerprint(ROOT)
+        identities[helper.identity_key] = helper.class_fingerprint(TOOLS)
+    (TOOLS / "installation.json").write_text(json.dumps(installation, indent=2) + "\n")
     print(
         "Installed oasdiff "
         + lock["oasdiff"]["version"]

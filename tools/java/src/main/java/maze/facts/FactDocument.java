@@ -1,0 +1,103 @@
+package maze.facts;
+
+import com.google.gson.annotations.SerializedName;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Typed wire facts. Null values intentionally encode unknown information. */
+final class FactDocument {
+  final List<DtoFact> dtos = new ArrayList<>();
+  final List<Response> responses = new ArrayList<>();
+  final List<Controller> controllers = new ArrayList<>();
+  final List<Endpoint> endpoints = new ArrayList<>();
+  final List<LoopCall> loops = new ArrayList<>();
+  final List<Message> messages = new ArrayList<>();
+  final List<Payload> payloads = new ArrayList<>();
+  final List<Request> requests = new ArrayList<>();
+
+  @SerializedName("http_calls")
+  final List<HttpCall> httpCalls = new ArrayList<>();
+
+  final List<Client> clients = new ArrayList<>();
+  final List<Coverage> customizations = new ArrayList<>();
+  final List<Coverage> coverage = new ArrayList<>();
+
+  enum ResponseKind {
+    @SerializedName("declaration")
+    DECLARATION,
+    @SerializedName("call")
+    CALL
+  }
+
+  enum HttpReceiverKind {
+    @SerializedName("supported")
+    SUPPORTED,
+    @SerializedName("other")
+    OTHER,
+    @SerializedName("unknown")
+    UNKNOWN
+  }
+
+  sealed interface DtoFact permits Dto, ParseProblem {}
+
+  record Dto(String file, int line, String name, List<Field> fields, List<String> limits)
+      implements DtoFact {}
+
+  record ParseProblem(String file, int line, String problem) implements DtoFact {}
+
+  record Field(String name, String type, int line) {}
+
+  record Response(String file, int first, int last, String type, ResponseKind kind, int column) {}
+
+  record Controller(String file, int line, String name, List<String> fields) {}
+
+  record Endpoint(
+      String file, int line, List<String> paths, boolean versioned, boolean uncertain) {}
+
+  record LoopCall(String file, int line, int column, String name) {}
+
+  record Message(
+      String file,
+      int line,
+      String framework,
+      String role,
+      List<String> names,
+      List<String> limits) {}
+
+  record Payload(
+      String file, int line, String parameter, String type, boolean validated, Boolean json) {}
+
+  record Request(
+      String file,
+      int first,
+      int column,
+      int last,
+      ResponseKind kind,
+      String type,
+      Boolean present,
+      List<String> media) {}
+
+  record HttpCall(
+      String file,
+      int line,
+      int column,
+      String name,
+      HttpReceiverKind receiver,
+      List<String> arguments) {}
+
+  record Annotation(String name, @SerializedName("qualified_name") String qualifiedName, int line, String arguments) {}
+
+  record ClientMethod(
+      int first,
+      int last,
+      int column,
+      String name,
+      List<Annotation> annotations,
+      String parameters,
+      @SerializedName("return_type") String returnType) {}
+
+  record Client(String file, int line, List<Annotation> annotations, List<ClientMethod> methods,
+      @SerializedName("qualified_name") String qualifiedName, boolean inherited) {}
+
+  record Coverage(String file, int line, String detail) {}
+}
