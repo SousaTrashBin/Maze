@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 
+from orchestrator.core.java_tools import java_helper
 from orchestrator.core.scanner import ScanError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,18 +22,12 @@ def tool_command(name: str) -> tuple[str, ...]:
             raise ValueError("Tool lock changed")
         if name == "javaparser":
             lock = json.loads(lock_bytes)
-            source_hash = hashlib.sha256(
-                (ROOT / "tools/java/MazeJavaFacts.java").read_bytes()
-            ).hexdigest()
-            if installation["helper_source"] != source_hash:
+            helper = java_helper(name)
+            if installation[helper.source_key] != helper.source_fingerprint(ROOT):
                 raise ValueError("Java helper changed")
-            helper = TOOLS / "classes/MazeJavaFacts.class"
-            if (
-                hashlib.sha256(helper.read_bytes()).hexdigest()
-                != installation["identities"]["java_helper"]
-            ):
+            if helper.class_fingerprint(TOOLS) != installation["identities"][helper.identity_key]:
                 raise ValueError("Java helper checksum changed")
-            for entry in lock["javaparser"]["jars"]:
+            for entry in lock[name]["jars"]:
                 if (
                     hashlib.sha256((TOOLS / "lib" / entry["name"]).read_bytes()).hexdigest()
                     != entry["sha256"]
@@ -43,14 +38,11 @@ def tool_command(name: str) -> tuple[str, ...]:
                 "-cp",
                 os.pathsep.join(
                     (
-                        str(TOOLS / "classes"),
-                        *(
-                            str(TOOLS / "lib" / entry["name"])
-                            for entry in lock["javaparser"]["jars"]
-                        ),
+                        str(helper.classes(TOOLS)),
+                        *(str(TOOLS / "lib" / entry["name"]) for entry in lock[name]["jars"]),
                     )
                 ),
-                "MazeJavaFacts",
+                helper.entry_point,
             )
         if name not in {"buf", "oasdiff"}:
             raise ValueError("Unknown analyzer")

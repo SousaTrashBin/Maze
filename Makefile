@@ -5,7 +5,7 @@ setup:
 	$(MAKE) setup-tools
 
 setup-tools:
-	uv run --locked --no-sync python scripts/setup_tools.py
+	uv run --locked --no-sync python -m scripts.setup_tools
 
 check: lint typecheck test workflows
 

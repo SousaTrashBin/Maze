@@ -1,0 +1,125 @@
+package maze.facts;
+
+import static maze.facts.AstValues.line;
+import static maze.facts.AstValues.type;
+
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.expr.LambdaExpr;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.stmt.DoStmt;
+import com.github.javaparser.ast.stmt.ForEachStmt;
+import com.github.javaparser.ast.stmt.ForStmt;
+import com.github.javaparser.ast.stmt.WhileStmt;
+import com.github.javaparser.printer.DefaultPrettyPrinter;
+import com.github.javaparser.printer.configuration.DefaultConfigurationOption;
+import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration;
+import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration.ConfigOption;
+import java.util.Set;
+
+/** Imperative-loop sites and bounded Spring HTTP calls. */
+final class HttpCallExtractor {
+  private static final Set<String> HTTP_METHODS =
+      Set.of(
+          "getForObject",
+          "getForEntity",
+          "postForObject",
+          "postForEntity",
+          "put",
+          "delete",
+          "headForHeaders",
+          "optionsForAllow",
+          "exchange",
+          "execute",
+          "patchForObject",
+          "retrieve",
+          "bodyToMono",
+          "bodyToFlux");
+  private static final Set<String> BODY_METHODS = Set.of("postForObject", "postForEntity", "put");
+  private static final Set<String> GET_RESPONSE_METHODS = Set.of("getForObject", "getForEntity");
+  private static final Set<String> POST_RESPONSE_METHODS = Set.of("postForObject", "postForEntity");
+
+  private HttpCallExtractor() {}
+
+  // Comments are source evidence, not part of a serialized argument expression.
+  private static final DefaultPrettyPrinter HTTP_ARGUMENT_PRINTER =
+      new DefaultPrettyPrinter(
+          new DefaultPrinterConfiguration()
+              .removeOption(new DefaultConfigurationOption(ConfigOption.PRINT_COMMENTS))
+              .removeOption(new DefaultConfigurationOption(ConfigOption.PRINT_JAVADOC)));
+
+  static void extract(CompilationUnit unit, String file, FactDocument facts) {
+    collectLoops(unit, file, facts);
+    collectCalls(unit, file, facts);
+  }
+
+  private static void collectLoops(CompilationUnit unit, String file, FactDocument facts) {
+    for (MethodCallExpr call : unit.findAll(MethodCallExpr.class)) {
+      Node ancestor = call.getParentNode().orElse(null);
+      while (ancestor != null
+          && !(ancestor instanceof MethodDeclaration)
+          && !(ancestor instanceof LambdaExpr)) {
+        if (ancestor instanceof ForStmt
+            || ancestor instanceof ForEachStmt
+            || ancestor instanceof WhileStmt
+            || ancestor instanceof DoStmt) {
+          var position = call.getName().getBegin().orElseThrow();
+          facts.loops.add(
+              new FactDocument.LoopCall(
+                  file, position.line, position.column, call.getNameAsString()));
+          break;
+        }
+        ancestor = ancestor.getParentNode().orElse(null);
+      }
+    }
+  }
+
+  private static void collectCalls(CompilationUnit unit, String file, FactDocument facts) {
+    for (MethodCallExpr call : unit.findAll(MethodCallExpr.class)) {
+      String name = call.getNameAsString();
+      if (!HTTP_METHODS.contains(name)) continue;
+      FactDocument.HttpReceiverKind receiver = HttpReceiverResolver.httpReceiver(call);
+      var position = call.getName().getBegin().orElseThrow();
+      facts.httpCalls.add(
+          new FactDocument.HttpCall(
+              file,
+              position.line,
+              position.column,
+              name,
+              receiver,
+              call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList()));
+      if (receiver != FactDocument.HttpReceiverKind.SUPPORTED) continue;
+      if (BODY_METHODS.contains(name) && call.getArguments().size() > 1) {
+        var body = call.getArgument(1);
+        String bodyType = null;
+        try {
+          if (!body.isNullLiteralExpr()) bodyType = body.calculateResolvedType().describe();
+        } catch (RuntimeException unresolved) {
+          // Unknown body types remain null in the wire facts.
+        }
+        RequestExtractor.request(
+            facts.requests,
+            file,
+            call,
+            FactDocument.ResponseKind.CALL,
+            bodyType,
+            !body.isNullLiteralExpr(),
+            null);
+      }
+      int argument =
+          GET_RESPONSE_METHODS.contains(name) ? 1 : POST_RESPONSE_METHODS.contains(name) ? 2 : -1;
+      if (argument < 0
+          || call.getArguments().size() <= argument
+          || !call.getArgument(argument).isClassExpr()) continue;
+      facts.responses.add(
+          new FactDocument.Response(
+              file,
+              position.line,
+              call.getEnd().map(p -> p.line).orElse(line(call)),
+              type(call.getArgument(argument).asClassExpr().getType()),
+              FactDocument.ResponseKind.CALL,
+              position.column));
+    }
+  }
+}

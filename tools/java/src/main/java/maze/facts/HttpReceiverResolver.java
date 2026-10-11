@@ -1,0 +1,188 @@
+package maze.facts;
+
+import com.github.javaparser.ast.Node;
+import com.github.javaparser.ast.body.CallableDeclaration;
+import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.body.FieldDeclaration;
+import com.github.javaparser.ast.body.Parameter;
+import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.stmt.ForEachStmt;
+import com.github.javaparser.ast.stmt.ForStmt;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/** Resolves Spring HTTP receiver ancestry without treating unknown parents as unrelated. */
+final class HttpReceiverResolver {
+  private static final Set<String> SPRING_HTTP_TYPES =
+      Set.of(
+          "org.springframework.web.client.RestTemplate",
+          "org.springframework.web.client.RestOperations");
+  private static final Set<String> SPRING_HTTP_SIMPLE_TYPES =
+      Set.of("RestTemplate", "RestOperations");
+
+  private HttpReceiverResolver() {}
+
+  static FactDocument.HttpReceiverKind httpReceiver(MethodCallExpr call) {
+    if (call.getScope().isEmpty()) return FactDocument.HttpReceiverKind.UNKNOWN;
+    Expression scope = call.getScope().get();
+    try {
+      FactDocument.HttpReceiverKind kind =
+          resolvedHttpType(scope.calculateResolvedType(), new HashSet<>());
+      if (kind != FactDocument.HttpReceiverKind.UNKNOWN) return kind;
+    } catch (RuntimeException unresolved) {
+      /* Source-only declarations may lack dependency jars. */
+    }
+    Node declaration = null;
+    try {
+      if (scope.isNameExpr()) declaration = scope.asNameExpr().resolve().toAst().orElse(null);
+      else if (scope.isFieldAccessExpr())
+        declaration = scope.asFieldAccessExpr().resolve().toAst().orElse(null);
+    } catch (RuntimeException unresolved) {
+    }
+    if (declaration == null) {
+      String receiver =
+          scope.isNameExpr()
+              ? scope.asNameExpr().getNameAsString()
+              : scope.isFieldAccessExpr() && scope.asFieldAccessExpr().getScope().isThisExpr()
+                  ? scope.asFieldAccessExpr().getNameAsString()
+                  : null;
+      if (receiver != null) {
+        Optional<CallableDeclaration<?>> callable = AstValues.enclosingCallable(call);
+        if (scope.isNameExpr() && callable.isPresent()) {
+          for (var parameter : callable.get().getParameters())
+            if (parameter.getNameAsString().equals(receiver)) declaration = parameter;
+          // Only preceding locals whose lexical scope contains this call may shadow a field.
+          for (var variable : callable.get().findAll(VariableDeclarator.class)) {
+            if (!variable.getNameAsString().equals(receiver)
+                || AstValues.ancestor(variable, FieldDeclaration.class).isPresent()
+                || variable.getBegin().isEmpty()
+                || call.getBegin().isEmpty()
+                || variable.getBegin().get().isAfter(call.getBegin().get())) continue;
+            Node lexical = variable.getParentNode().orElse(null);
+            while (lexical != null
+                && !(lexical instanceof BlockStmt)
+                && !(lexical instanceof ForStmt)
+                && !(lexical instanceof ForEachStmt))
+              lexical = lexical.getParentNode().orElse(null);
+            boolean visible = false;
+            for (Node node = call; node != null; node = node.getParentNode().orElse(null))
+              if (node == lexical) visible = true;
+            if (visible) declaration = variable;
+          }
+        }
+        if (declaration == null) {
+          var cls = AstValues.ancestor(call, ClassOrInterfaceDeclaration.class);
+          if (cls.isPresent())
+            for (var field : cls.get().getFields())
+              for (var variable : field.getVariables())
+                if (variable.getNameAsString().equals(receiver)) declaration = variable;
+        }
+      }
+    }
+    var declaredType =
+        declaration instanceof VariableDeclarator variable
+            ? variable.getType()
+            : declaration instanceof Parameter parameter
+                ? parameter.getType()
+                : declaration instanceof FieldDeclaration field ? field.getElementType() : null;
+    if (declaredType == null || declaredType.isVarType())
+      return FactDocument.HttpReceiverKind.UNKNOWN;
+    return httpType(declaredType, new HashSet<>());
+  }
+
+  private static FactDocument.HttpReceiverKind httpType(
+      com.github.javaparser.ast.type.Type declaredType, Set<String> visited) {
+    String spelling = declaredType.asString();
+    try {
+      return resolvedHttpType(declaredType.resolve(), visited);
+    } catch (RuntimeException unresolved) {
+      /* Unresolved dependencies cannot establish non-HTTP ancestry. */
+    }
+    if (SPRING_HTTP_TYPES.contains(spelling)) return FactDocument.HttpReceiverKind.SUPPORTED;
+    if (!SPRING_HTTP_SIMPLE_TYPES.contains(spelling)) return FactDocument.HttpReceiverKind.UNKNOWN;
+    var unit = declaredType.findCompilationUnit().orElseThrow();
+    var imports = unit.getImports();
+    if (imports.stream()
+        .anyMatch(
+            i ->
+                !i.isAsterisk()
+                    && !i.isStatic()
+                    && i.getNameAsString().equals("org.springframework.web.client." + spelling)))
+      return FactDocument.HttpReceiverKind.SUPPORTED;
+    if (imports.stream()
+        .anyMatch(i -> !i.isAsterisk() && i.getName().getIdentifier().equals(spelling)))
+      return FactDocument.HttpReceiverKind.UNKNOWN;
+    // A sole Spring wildcard is affirmative provenance; competing wildcard packages are ambiguous.
+    if (imports.stream()
+            .anyMatch(
+                i ->
+                    !i.isStatic()
+                        && i.isAsterisk()
+                        && i.getNameAsString().equals("org.springframework.web.client"))
+        && imports.stream()
+            .noneMatch(
+                i ->
+                    !i.isStatic()
+                        && i.isAsterisk()
+                        && !i.getNameAsString().equals("org.springframework.web.client")))
+      return FactDocument.HttpReceiverKind.SUPPORTED;
+    return FactDocument.HttpReceiverKind.UNKNOWN;
+  }
+
+  private static FactDocument.HttpReceiverKind resolvedHttpType(
+      com.github.javaparser.resolution.types.ResolvedType resolved, Set<String> visited) {
+    if (resolved.isTypeVariable() || resolved.isWildcard() || resolved.isArray())
+      return FactDocument.HttpReceiverKind.UNKNOWN;
+    if (!resolved.isReferenceType()) return FactDocument.HttpReceiverKind.OTHER;
+    var reference = resolved.asReferenceType();
+    String name = reference.getQualifiedName();
+    if (SPRING_HTTP_TYPES.contains(name)) return FactDocument.HttpReceiverKind.SUPPORTED;
+    if (!visited.add(name)) return FactDocument.HttpReceiverKind.UNKNOWN;
+    var declaration = reference.getTypeDeclaration();
+    if (declaration.isEmpty()) return FactDocument.HttpReceiverKind.UNKNOWN;
+    var ast = declaration.get().toAst();
+    boolean uncertain = false;
+    if (ast.isPresent() && ast.get() instanceof ClassOrInterfaceDeclaration cls) {
+      // Source-only parents retain bounded import-aware fallback and declaration ownership.
+      for (var parent : cls.getExtendedTypes()) {
+        FactDocument.HttpReceiverKind kind = httpType(parent, new HashSet<>(visited));
+        if (kind == FactDocument.HttpReceiverKind.SUPPORTED) return kind;
+        uncertain |= kind == FactDocument.HttpReceiverKind.UNKNOWN;
+      }
+      for (var parent : cls.getImplementedTypes()) {
+        FactDocument.HttpReceiverKind kind = httpType(parent, new HashSet<>(visited));
+        if (kind == FactDocument.HttpReceiverKind.SUPPORTED) return kind;
+        uncertain |= kind == FactDocument.HttpReceiverKind.UNKNOWN;
+      }
+    } else {
+      List<com.github.javaparser.resolution.types.ResolvedReferenceType> parents;
+      try {
+        parents = declaration.get().getAncestors(false);
+      } catch (RuntimeException incomplete) {
+        // Partial parents can prove support, but cannot prove an unrelated hierarchy.
+        uncertain = true;
+        try {
+          parents = declaration.get().getAncestors(true);
+        } catch (RuntimeException unresolved) {
+          return FactDocument.HttpReceiverKind.UNKNOWN;
+        }
+      }
+      for (var parent : parents) {
+        FactDocument.HttpReceiverKind kind;
+        try {
+          kind = resolvedHttpType(parent, new HashSet<>(visited));
+        } catch (RuntimeException unresolved) {
+          kind = FactDocument.HttpReceiverKind.UNKNOWN;
+        }
+        if (kind == FactDocument.HttpReceiverKind.SUPPORTED) return kind;
+        uncertain |= kind == FactDocument.HttpReceiverKind.UNKNOWN;
+      }
+    }
+    return uncertain ? FactDocument.HttpReceiverKind.UNKNOWN : FactDocument.HttpReceiverKind.OTHER;
+  }
+}

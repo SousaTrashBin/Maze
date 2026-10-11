@@ -14,6 +14,7 @@ from typing import Any
 
 from orchestrator.core.base_validator import BaseValidator
 from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.java_tools import JAVA_HELPERS
 from orchestrator.core.runner import run_validators
 from orchestrator.core.toolchain import ROOT, tool_versions
 from orchestrator.evaluation.manifest import Detector, LabeledCase, load_manifest
@@ -48,7 +49,7 @@ def detector_fingerprint() -> str:
         *sorted((ROOT / "orchestrator/rules").glob("*.yml")),
         ROOT / "toolchain.lock.json",
         ROOT / "uv.lock",
-        ROOT / "tools/java/MazeJavaFacts.java",
+        *(path for helper in JAVA_HELPERS for path in helper.sources(ROOT)),
     )
     for path in inputs:
         digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0")
