@@ -18,17 +18,21 @@ import java.util.Set;
 /** Service-owned source and ordered dependency solvers; target classes are never loaded. */
 final class JavaParserFactory {
   private static final ParserConfiguration.LanguageLevel DEFAULT_LANGUAGE_LEVEL =
-      ParserConfiguration.LanguageLevel.JAVA_17;
+      ParserConfiguration.LanguageLevel.JAVA_21;
   private static final String MODULE_DESCRIPTOR = "module-info";
 
   private JavaParserFactory() {}
 
   static JavaParser create(JavaSourceInputs inputs) throws Exception {
     CombinedTypeSolver solver = new CombinedTypeSolver(new ReflectionTypeSolver(true));
+    var config =
+        new ParserConfiguration()
+            .setLanguageLevel(DEFAULT_LANGUAGE_LEVEL)
+            .setSymbolResolver(new JavaSymbolSolver(solver));
     // JDK first, then service-local source, then the explicit ordered dependency classpath.
     Set<Path> ownedSources = Set.copyOf(inputs.sourceFiles());
     for (Path path : inputs.sourceRoots()) {
-      solver.add(new OwnedSourceTypeSolver(path, ownedSources));
+      solver.add(new OwnedSourceTypeSolver(path, ownedSources, config));
     }
     Set<String> dependencyClasses = new HashSet<>();
     for (Path path : inputs.dependencies()) {
@@ -43,18 +47,15 @@ final class JavaParserFactory {
       for (String name : jar.getKnownClasses())
         if (!name.equals(MODULE_DESCRIPTOR)) jar.solveType(name);
     }
-    var config =
-        new ParserConfiguration()
-            .setLanguageLevel(DEFAULT_LANGUAGE_LEVEL)
-            .setSymbolResolver(new JavaSymbolSolver(solver));
     return new JavaParser(config);
   }
 
   private static final class OwnedSourceTypeSolver extends JavaParserTypeSolver {
     private final Set<Path> ownedSources;
 
-    private OwnedSourceTypeSolver(Path sourceRoot, Set<Path> ownedSources) {
-      super(sourceRoot);
+    private OwnedSourceTypeSolver(
+        Path sourceRoot, Set<Path> ownedSources, ParserConfiguration config) {
+      super(sourceRoot, config);
       this.ownedSources = ownedSources;
     }
 

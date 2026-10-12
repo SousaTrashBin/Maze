@@ -257,6 +257,9 @@ receiver ancestry from those JARs; omitted inputs retain source-only behavior an
 applicable uncertainty. See the [dependency input guide](examples/java-dependencies/README.md)
 for the manifest, pinned Maven preparation recipe, scope, provenance and relocation.
 MAZE does not invoke Maven/Gradle; supplied classpaths do not imply complete resolution.
+The native extractor uses stable Java 21 grammar for parsing and source type resolution,
+including older Java 17 syntax. Preview features and general pattern-sensitive data flow
+are unsupported. Run `make setup` and regenerate prepared analyses after this upgrade.
 
 Use `--generate-openapi` with a source-local generation manifest to generate
 Spring MVC/Quarkus JAX-RS provider schemas from SmallRye compiled inputs or
