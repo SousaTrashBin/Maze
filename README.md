@@ -195,6 +195,8 @@ survive preparation round trips and are rendered from retained evidence; no sour
 positions are inferred from diagnostic prose. Rerun preparation for older analyzer
 fingerprints and run `make setup` after updating the Java helper.
 
+
+
 ```bash
 uv run python main.py --target /path/to/services --all --view overview
 uv run python main.py --target /path/to/services --all --view detailed
@@ -274,7 +276,7 @@ expects core checks with thresholds `6` and `8`; analyze with those same thresho
 Add `--include-supporting-checks` to both stages when using the extended scope.
 `run` uses its analysis settings as the intended gate configuration automatically.
 
-Preparation uses **schema 21**; pillar reports use **schema 4**. Older artifacts
+Preparation uses **schema 22**; pillar reports use **schema 4**. Older artifacts
 are rejected and must be regenerated. A result's `check_id` identifies its validator;
 a finding's `rule_id` identifies a specific rule. The
 [check inventory](orchestrator/core/checks.py) defines twelve core checks and four
@@ -339,7 +341,7 @@ contexts support ordered literal gateway prefix rewrites for contract comparison
 preparation and pillar reports preserve fingerprints and resolution reasons without
 raw environment values. See the [manifest and limitations](examples/deployment/README.md).
 
-Preparation schema 21 stores normalized engine evidence in `architecture.json`, with
+Preparation schema 22 stores normalized engine evidence in `architecture.json`, with
 the engine revision, source identity, service ownership, relationship kinds and source
 locations. Only source-owned HTTP flows with known Java locations enter the call graph;
 deployment, broker and database relationships remain separate. Legacy traces with
@@ -376,12 +378,27 @@ REST-client exclusion. Application paths are retained and joined to the explicit
 deployment prefix. Unsupported profile/property conditions fail rather than
 produce a claimed complete schema.
 
-Preparation schema 21 retains the selected generator, revision, profile, source fingerprints
+Preparation schema 22 retains the selected generator, revision, profile, source fingerprints
 and explicit coverage in generated contract evidence. Later jobs reuse the saved
 schemas, while declared contracts remain separate. Source dependency types, custom
 serializers, streaming shapes and complete response behavior remain unknown.
 Provider/spec drift checks supported positive operation inventories; schema/serialization drift and security/energy pillars remain unimplemented.
 The fork preserves the upstream Apache-2.0 license and academic attribution.
+
+The consumer checker now projects qualified Jackson names/ignore/access annotations
+on public fields and record components in opposite request/response directions.
+Recognized Spring/Quarkus dependencies select the bounded default Jackson model;
+custom mapper/provider source, competing serializers, dependency profiles/exclusions
+and serializer configuration retain explicit gaps. Saved selections are rechecked
+against owned source evidence. Nested concrete DTOs and arrays/List/Set retain full
+wire paths; recursive, composed and unresolved branches remain partial coverage.
+Presence/nullability/coercion and runtime converter selection are not guaranteed.
+
+The pinned AutoOAS revision `2c881a508037779d3e1f420662e89d9491a64637` preserves
+Jackson read/write access flags, honors `JsonIgnore(false)` and extracts record
+components without synthetic properties. `make setup` installs this published
+revision and verifies its archive checksum. Provider/schema drift and runtime
+behavior remain outside these repairs.
 
 ## Piloting microFreshener
 
@@ -423,7 +440,7 @@ No target services or endpoints are executed.
 
 Use a new output directory. Schema-2 `microfreshener.json`, `report.txt` and
 `summary.md` record source/preparation/context/engine identities, operation evidence,
-detector-specific coverage and analysis time. Preparation schema 21 stores these
+detector-specific coverage and analysis time. Preparation schema 22 stores these
 facts in `http.json`; regenerate older preparations. These experimental artifacts
 remain separate from logical checks and CI gate evidence. Exit 0 means completed
 selected analysis without a shared-persistence comparison disagreement; warnings
@@ -442,8 +459,9 @@ Security and energy remain unimplemented.
 MAZE uses static source evidence, existing contracts and optional annotation-derived
 provider schemas. In particular:
 
-- REST payload checks support scalar and flat DTO shapes within documented bounds.
-  Nested/generic payloads, custom serialization, runtime values and ambiguous media
+- REST payload checks support scalar, flat and bounded nested public-field/record DTO
+  shapes, arrays and resolved List/Set elements under a selected default Jackson model.
+  Beans/inheritance, maps/wildcards, arbitrary generic DTOs, custom serialization, runtime values and ambiguous media
   selection can remain unchecked.
 - Graph paths represent possible dependencies. They do not prove request-level chains,
   deadlocks, call frequency or energy consumption. Cycles use strongly connected
@@ -548,8 +566,3 @@ The normal CI gate and preparation schema remain unchanged.
 Schema-4 topology labels require comparison mode. Select `--variant native`
 for a native-only run; the older single-detector path rejects topology labels
 rather than ignoring them.
-
-The pinned AutoOAS revision `2c881a508037779d3e1f420662e89d9491a64637`
-preserves Jackson read/write access flags, honors `JsonIgnore(false)` and extracts
-record components without synthetic properties. `make setup` installs and verifies
-this checksum-pinned analyzer; regenerate prepared analyses after updating it.

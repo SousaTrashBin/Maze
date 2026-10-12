@@ -88,13 +88,14 @@ interfaces do not become provider endpoints.
 
 Source-only/no-classpath extraction retains explicit coverage for external types,
 custom serialization and runtime behavior. Nested DTO/collection schemas can be
-recovered; this does not expand MAZE's consumer payload checker into full generic
-compatibility analysis. Declared/generated schemas remain distinct. MAZE compares supported positive operation inventories; schema/serialization drift and complete provider agreement remain pending. The fork retains the upstream
+recovered. MAZE now compares bounded nested concrete DTOs and resolved arrays/List/Set
+under a supported default Jackson dependency model; arbitrary generic DTO classes,
+maps, wildcards, beans and inheritance remain unsupported. Declared/generated schemas remain distinct. MAZE compares supported positive operation inventories; schema/serialization drift and complete provider agreement remain pending. The fork retains the upstream
 license, third-party notices and [academic citation](https://github.com/MSA-API-Management/AutoOAS#academic-use).
 
 # Prepared artifacts and formats
 
-Preparation schema 21 defaults to a directory:
+Preparation schema 22 defaults to a directory:
 
 ```text
 prepared/
@@ -142,7 +143,25 @@ Upstream: [SmallRye builder](https://github.com/smallrye/smallrye-open-api/blob/
 [Spring scanner](https://github.com/smallrye/smallrye-open-api/tree/4.3.5/extension-spring),
 [JAX-RS scanner](https://github.com/smallrye/smallrye-open-api/tree/4.3.5/extension-jaxrs).
 
-The pinned AutoOAS revision `2c881a508037779d3e1f420662e89d9491a64637`
-preserves Jackson read/write access flags, honors `JsonIgnore(false)` and extracts
-record components without synthetic properties. `make setup` installs and verifies
-this checksum-pinned analyzer; regenerate prepared analyses after updating it.
+## Directional consumer wire comparison
+
+Public fields and record components support qualified `JsonProperty` names/access
+and literal `JsonIgnore` true/false. Consumer requests use serializable fields;
+consumer responses use deserializable fields. Producer read-only properties are
+excluded from request requirements and write-only properties from responses.
+Nested mismatches identify complete paths such as `items[].wire_count` and retain
+call and field evidence. Requiredness is directional; value presence, nullability,
+coercion, custom converters and runtime registration remain unknown.
+
+Recognized Spring/Quarkus Jackson dependencies establish a bounded default model,
+not an observed runtime serializer. JSON-B/competing dependencies, source mapper
+customizations, profiled/excluded dependencies and serializer configuration retain
+gaps. Comments and string/text-block examples do not create mapper evidence.
+Preparation schema 22 preserves typed fields, resolved element types and selected
+serializer evidence; reload rechecks dependency/source applicability without
+rerunning analyzers. Older preparations must be regenerated.
+
+The published AutoOAS revision `2c881a508037779d3e1f420662e89d9491a64637` is
+checksum-pinned. It preserves read/write flags, honors `JsonIgnore(false)` and
+extracts record components without synthetic properties. Regenerate artifacts
+after installing the updated engine with `make setup`.
