@@ -12,6 +12,7 @@ from orchestrator.core.models import Severity
 
 
 class Detector(StrEnum):
+    PROVIDER_DRIFT = "provider_spec_drift"
     MICROFRESHENER_WOBBLY = "microfreshener-wobbly"
     REST = "rest"
     LEGACY_GRPC = "grpc"

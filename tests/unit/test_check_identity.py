@@ -33,6 +33,6 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
                 include_supporting_checks=scope is LogicalScope.CORE_AND_SUPPORTING_CHECKS
             )
             ids = [v.check_id for v in validators]
-            self.assertEqual(len(ids), 11 if scope is LogicalScope.MICROSERVICE_CORE else 15)
+            self.assertEqual(len(ids), 12 if scope is LogicalScope.MICROSERVICE_CORE else 16)
             self.assertEqual(len(ids), len(set(ids)))
             self.assertEqual(set(ids), set(required_check_ids(scope)))

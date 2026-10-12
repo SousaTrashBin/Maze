@@ -1,0 +1,290 @@
+{
+  "schema_version": 3,
+  "label_provenance": "Hand-authored labels from explicit Java annotation and specification mutations before running MAZE. Source fragments only; no dynamic ground truth.",
+  "cases": [
+    {
+      "id": "spring-agreement",
+      "target": "spring-agreement",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Direct source and documentation operations agree.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        }
+      ]
+    },
+    {
+      "id": "spring-undocumented",
+      "target": "spring-undocumented",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Literal GET /api/items missing from empty documentation.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "rule_id": "contract.provider_spec_drift",
+          "severity": "WARNING",
+          "file": "producer/src/main/java/example/Provider.java"
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        }
+      ]
+    },
+    {
+      "id": "spring-method",
+      "target": "spring-method",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source GET differs from documented POST; bounded generation cannot prove POST absent.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "rule_id": "contract.provider_spec_drift",
+          "severity": "WARNING",
+          "file": "producer/src/main/java/example/Provider.java"
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNSUPPORTED",
+          "file": "producer/openapi.json"
+        }
+      ]
+    },
+    {
+      "id": "spring-prefix",
+      "target": "spring-prefix",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source /api/items differs from documented /items; no prefix correction.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "rule_id": "contract.provider_spec_drift",
+          "severity": "WARNING",
+          "file": "producer/src/main/java/example/Provider.java"
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNSUPPORTED",
+          "file": "producer/openapi.json"
+        }
+      ]
+    },
+    {
+      "id": "spring-template",
+      "target": "spring-template",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Parameter names id/key have the same path shape.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        }
+      ]
+    },
+    {
+      "id": "spring-unsupported",
+      "target": "spring-unsupported",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Constrained route templates are outside the literal-template model; generation cannot establish operation agreement or endpoint absence.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNSUPPORTED",
+          "file": "producer/openapi.json"
+        },
+        {
+          "reason": "UNSUPPORTED",
+          "file": "producer/openapi.json"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-agreement",
+      "target": "quarkus-agreement",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Direct source and documentation operations agree.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-undocumented",
+      "target": "quarkus-undocumented",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Literal GET /api/items missing from empty documentation.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "rule_id": "contract.provider_spec_drift",
+          "severity": "WARNING",
+          "file": "producer/src/main/java/example/Provider.java"
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-method",
+      "target": "quarkus-method",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Source GET differs from documented POST; bounded generation cannot prove POST absent.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "rule_id": "contract.provider_spec_drift",
+          "severity": "WARNING",
+          "file": "producer/src/main/java/example/Provider.java"
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNSUPPORTED",
+          "file": "producer/openapi.json"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-prefix",
+      "target": "quarkus-prefix",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Source /api/items differs from documented /items; no prefix correction.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "rule_id": "contract.provider_spec_drift",
+          "severity": "WARNING",
+          "file": "producer/src/main/java/example/Provider.java"
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNSUPPORTED",
+          "file": "producer/openapi.json"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-template",
+      "target": "quarkus-template",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Parameter names id/key have the same path shape.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-unsupported",
+      "target": "quarkus-unsupported",
+      "detector": "provider_spec_drift",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Constrained route templates are outside the literal-template model; generation cannot establish operation agreement or endpoint absence.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNSUPPORTED",
+          "file": "producer/openapi.json"
+        },
+        {
+          "reason": "UNSUPPORTED",
+          "file": "producer/openapi.json"
+        }
+      ]
+    }
+  ]
+}

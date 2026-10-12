@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "name": "quarkus-prod",
+  "sources": [
+    "consumer/pom.xml",
+    "producer/pom.xml"
+  ],
+  "services": [
+    {
+      "root": "consumer",
+      "framework": "quarkus",
+      "profile": "prod",
+      "config_files": [
+        "consumer/src/main/resources/application.properties"
+      ],
+      "environment": {}
+    },
+    {
+      "root": "producer",
+      "framework": "quarkus",
+      "profile": "prod",
+      "config_files": [
+        "producer/src/main/resources/application.properties"
+      ],
+      "environment": {}
+    }
+  ],
+  "routes": []
+}

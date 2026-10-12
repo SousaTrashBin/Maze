@@ -26,6 +26,9 @@ from orchestrator.evaluation.results import CaseResult, Counts, count_case
 from orchestrator.logical_analysis.contract_analysis.grpc_compatibility import (
     GrpcCompatibilityValidator,
 )
+from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
+    ProviderSpecDriftValidator,
+)
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
@@ -39,6 +42,7 @@ from orchestrator.pipeline.preparation import fingerprint, prepare
 def detector_for(case: LabeledCase) -> BaseValidator:
     factories: dict[Detector, Callable[[], BaseValidator]] = {
         Detector.REST: RestCompatibilityValidator,
+        Detector.PROVIDER_DRIFT: ProviderSpecDriftValidator,
         Detector.LEGACY_GRPC: GrpcCompatibilityValidator,
         Detector.CYCLE: CyclicDependencyValidator,
         Detector.SHARED_DATABASE: SharedPersistencyValidator,
@@ -108,6 +112,28 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
                         check_id="research.microfreshener.wobbly",
                         failure_reason=f"Research evaluation incomplete ({type(exc).__name__}): {exc}",
                     )
+            elif case.detector is Detector.PROVIDER_DRIFT:
+                try:
+                    prepared = await prepare(
+                        target,
+                        generation_manifest=target / case.generation_manifest
+                        if case.generation_manifest
+                        else None,
+                        deployment_manifest=target / case.deployment_context
+                        if case.deployment_context
+                        else None,
+                    )
+                    preparation_seconds = perf_counter() - started
+                    started = perf_counter()
+                    with extraction_scope(prepared.validator_cache()):
+                        report = await run_validators((detector_for(isolated),), target)
+                    prepared.verify()
+                    result = report.results[0]
+                except (OSError, ScanError, TimeoutError) as exc:
+                    result = ValidationResult(
+                        validator_name="Provider specification drift",
+                        failure_reason=f"Preparation incomplete: {exc}",
+                    )
             else:
                 with extraction_scope(ExtractionCache(target)):
                     report = await run_validators((detector_for(isolated),), target)
@@ -121,7 +147,7 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
             counts = count_case(isolated, result)
             totals += counts
             row = CaseResult(isolated, result, source_identity, seconds, counts).to_dict()
-            if case.detector in {Detector.MICROFRESHENER_WOBBLY}:
+            if case.detector in {Detector.MICROFRESHENER_WOBBLY, Detector.PROVIDER_DRIFT}:
                 row.update(
                     preparation_seconds=preparation_seconds,
                     operation_evidence=operation_evidence,

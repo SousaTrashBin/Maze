@@ -30,7 +30,7 @@ class PreparationEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 'class ExchangeClient { org.springframework.web.client.RestTemplate rest; void call() { rest.exchange("http://payments/items", HttpMethod.GET, null, Integer.class); } }'
             )
             (target / "payments/src/main/java/ReturnClient.java").write_text(
-                '@FeignClient(name="orders") interface ReturnClient {}'
+                '@org.springframework.cloud.openfeign.FeignClient(name="orders") interface ReturnClient {}'
             )
             changes = ("payments/src/main/java/ReturnClient.java",)
             prepared = await prepare(target, changes=changes)

@@ -12,6 +12,7 @@ class LogicalCheckId(StrEnum):
     API_VERSIONING = "contract.api_versioning"
     GRPC_COMPATIBILITY = "contract.grpc_compatibility"
     OPENAPI_DIFF = "contract.openapi_diff"
+    PROVIDER_SPEC_DRIFT = "contract.provider_spec_drift"
     REST_COMPATIBILITY = "contract.rest_compatibility"
     CYCLIC_DEPENDENCY = "graph.cyclic_dependency"
     MESSAGE_CHAINS = "graph.message_chains"

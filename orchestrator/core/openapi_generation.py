@@ -100,10 +100,10 @@ def generation_coverage(contract: GeneratedContract) -> CoverageIssue:
             f"Profile {contract.profile} and deployment context are explicitly selected. "
             "Source-only/no-classpath analysis does not establish runtime registration, "
             "external dependency types, custom serializers or complete response behavior. "
-            "Declared/generated agreement is not checked in this generation step. "
+            "Provider drift compares supported positive operations only; schemas and complete agreement are not checked. "
             + " ".join(contract.coverage).replace(
                 "declared/generated agreement is not checked.",
-                "The generator does not compare declared contracts.",
+                "The generator does not compare declared contracts; MAZE checks supported positive operation drift separately.",
             ),
         )
     return CoverageIssue(
@@ -114,7 +114,7 @@ def generation_coverage(contract: GeneratedContract) -> CoverageIssue:
         "Compiled inputs are fingerprinted; correspondence to source/build description is not verified. "
         "Runtime registration, profiles, filters, model readers, enum values and custom serializers "
         "are not executed or established. Context path is explicitly supplied. "
-        "Declared/generated agreement and source/bytecode correspondence are not established.",
+        "Provider drift abstains without established compiled-input/source correspondence; schemas and complete agreement are not checked.",
     )
 
 
