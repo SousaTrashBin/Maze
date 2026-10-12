@@ -24,6 +24,10 @@ jobs:
           version: '0.12.19'
           python-version: '3.13'
           enable-cache: true
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
       - run: make setup
       - name: Install pinned actionlint
         run: |
@@ -45,6 +49,10 @@ jobs:
           version: '0.12.19'
           python-version: '3.13'
           enable-cache: true
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
       - run: make setup
       - run: make integration e2e
       - name: Exercise staged pipeline CLI

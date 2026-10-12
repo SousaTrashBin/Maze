@@ -19,6 +19,12 @@ from orchestrator.core.java_facts import extract_java
 from orchestrator.core.java_inputs import dependency_coverage
 from orchestrator.core.java_tools import JAVA_HELPERS
 from orchestrator.core.maven import MavenProject, projects
+from orchestrator.core.openapi_generation import (
+    ContractSource,
+    generate_contracts,
+    generation_coverage,
+    verify_generated,
+)
 from orchestrator.core.protobuf import extract_protobuf
 from orchestrator.core.rest import extract_rest, with_java_facts
 from orchestrator.core.scanner import run_semgrep
@@ -68,6 +74,7 @@ def rules_fingerprint() -> str:
             "maven.py",
             "java_inputs.py",
             "contracts.py",
+            "openapi_generation.py",
             "topology.py",
             "resolution.py",
             "messaging.py",
@@ -128,6 +135,7 @@ class PreparedAnalysis:
     baseline: Path | None
     sample: str = "local"
     source_revision: str = "local"
+    contract_source: ContractSource = ContractSource.DECLARED
 
     @property
     def services(self) -> tuple[Service, ...]:
@@ -144,6 +152,8 @@ class PreparedAnalysis:
         cache = ExtractionCache(self.cache.target)
         cache.scans.update(self.cache.scans)
         cache.java_inputs = self.model.java_inputs
+        cache.declared_contracts = self.model.contracts
+        cache.generated_contracts = self.model.generated_contracts
         cache.java_services = self.services
         cache.java_fingerprint = tuple(i.fingerprint for i in self.model.java_inputs)
         cache.rest = self.model.rest
@@ -161,6 +171,13 @@ class PreparedAnalysis:
         )
         cache.graph = graph
         cache.specs[cache.target] = {c.service: c.decode() for c in self.model.contracts}
+        for contract in self.model.generated_contracts:
+            if (
+                self.contract_source is ContractSource.GENERATED
+                or contract.service not in cache.specs[cache.target]
+            ):
+                cache.specs[cache.target][contract.service] = contract.decode()
+                # Generated schemas are in-memory documents, with no source contract path.
         if self.baseline is not None:
             cache.spec_coverage[self.baseline] = self.model.baseline_contract_coverage
             cache.specs[self.baseline] = {
@@ -189,6 +206,7 @@ class PreparedAnalysis:
             raise ValueError("Prepared rules changed; rerun preparation")
         if self.baseline is not None and fingerprint(self.baseline) != self.baseline_fingerprint:
             raise ValueError("Prepared baseline changed; rerun preparation")
+        verify_generated(self.cache.target, self.model.generated_contracts, self.services)
         verify_java_inputs(self.cache.target, self.model.java_inputs, self.services)
         if any(
             issue not in self.model.rest.coverage or issue not in self.model.coverage
@@ -196,6 +214,13 @@ class PreparedAnalysis:
             for issue in dependency_coverage(inputs)
         ):
             raise ValueError("Prepared Java dependency coverage is incomplete")
+        if any(
+            generation_coverage(c) not in self.model.contract_coverage
+            for c in self.model.generated_contracts
+        ):
+            raise ValueError("Generated contract coverage is incomplete")
+        if self.contract_source is ContractSource.GENERATED and not self.model.generated_contracts:
+            raise ValueError("Generated selection lacks generated contracts")
 
     def to_dict(self) -> dict[str, Any]:
         from orchestrator.pipeline.artifacts import to_dict
@@ -259,9 +284,14 @@ async def prepare(
     baseline: Path | None = None,
     changes: tuple[str, ...] | None = None,
     *,
+    generation_manifest: Path | None = None,
+    contract_source: ContractSource = ContractSource.DECLARED,
     java_dependency_manifest: Path | None = None,
 ) -> PreparedAnalysis:
     target = target.resolve()
+    contract_source = ContractSource(contract_source)
+    if contract_source is ContractSource.GENERATED and generation_manifest is None:
+        raise ValueError("Generated contract selection requires --generate-openapi")
     if not target.is_dir():
         raise ValueError("Source directory does not exist")
     baseline = baseline.resolve() if baseline is not None else None
@@ -276,6 +306,11 @@ async def prepare(
         cache.java_services = services
         await asyncio.gather(*(run_semgrep(target, rule_path(rule)) for rule in RULES))
         cache.java_inputs = select_java_inputs(target, services, java_dependency_manifest)
+        generated = (
+            await generate_contracts(target, services, generation_manifest)
+            if generation_manifest
+            else ()
+        )
         java = await extract_java(target, services)
         rest = extract_rest(target, services, java)
         cache.rest = with_java_facts(rest, java)
@@ -293,6 +328,10 @@ async def prepare(
         repository.load(target)
         if baseline is not None:
             repository.load(baseline)
+        cache.spec_coverage[target] = (
+            *cache.spec_coverage.get(target, ()),
+            *(generation_coverage(c) for c in generated),
+        )
     affected = {s.name for s in services}
     if changes is not None:
         affected = set()
@@ -322,13 +361,14 @@ async def prepare(
             affected.update(nx.ancestors(cache.graph, service))
     prepared = PreparedAnalysis(
         cache,
-        application_model(cache, services, baseline),
+        replace(application_model(cache, services, baseline), generated_contracts=generated),
         tuple(sorted(affected)),
         changes,
         before,
         baseline_hash,
         rules_fingerprint(),
         baseline,
+        contract_source=contract_source,
     )
     prepared.verify()
     return prepared

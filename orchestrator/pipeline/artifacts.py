@@ -3,7 +3,7 @@
 import hashlib
 import json
 import tempfile
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -36,6 +36,12 @@ from orchestrator.core.java_inputs import (
 )
 from orchestrator.core.maven import MavenDependency, MavenPlugin, MavenProject
 from orchestrator.core.models import Severity
+from orchestrator.core.openapi_generation import (
+    ContractSource,
+    GeneratedContract,
+    GenerationEngine,
+    GenerationInput,
+)
 from orchestrator.core.protobuf import bundle_from_dict, bundle_to_dict
 from orchestrator.core.rest import HttpClientBinding, RestExtraction, RestOperation
 from orchestrator.core.scanner import SemgrepFinding, SemgrepScan
@@ -51,7 +57,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {
@@ -73,6 +79,8 @@ MODULES = {
         "baseline_specs",
         "contract_coverage",
         "baseline_contract_coverage",
+        "generated_contracts",
+        "contract_source",
     ),
     "protobuf": ("protobuf", "buf"),
     "maven": ("maven",),
@@ -165,6 +173,10 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
         ],
         "specs": {c.service: c.decode() for c in self.model.contracts},
         "baseline_specs": {c.service: c.decode() for c in self.model.baseline_contracts},
+        "generated_contracts": [
+            {**asdict(c), "document": c.decode()} for c in self.model.generated_contracts
+        ],
+        "contract_source": self.contract_source,
     }
 
 
@@ -187,6 +199,18 @@ def save(self: "PreparedAnalysis", path: Path) -> None:
             (staging / filename).write_bytes(content)
             modules[name] = {"path": filename, "sha256": hashlib.sha256(content).hexdigest()}
         data["modules"] = modules
+        generated_files = {}
+        if self.model.generated_contracts:
+            (staging / "openapi").mkdir()
+        for contract in self.model.generated_contracts:
+            filename = "openapi/" + hashlib.sha256(contract.service.encode()).hexdigest() + ".json"
+            content = (json.dumps(contract.decode(), indent=2) + "\n").encode()
+            (staging / filename).write_bytes(content)
+            generated_files[contract.service] = {
+                "path": filename,
+                "sha256": hashlib.sha256(content).hexdigest(),
+            }
+        data["openapi"] = generated_files
         (staging / "manifest.json").write_text(json.dumps(data, indent=2) + "\n")
         staging.rename(path)
 
@@ -199,6 +223,7 @@ def read_bundle(path: Path) -> dict[str, Any]:
     if not path.is_dir():
         return data
     modules = data.pop("modules", None)
+    generated_files = data.pop("openapi", None)
     if not isinstance(modules, dict) or set(modules) != set(MODULES):
         raise ValueError("Prepared module inventory is incomplete or unknown")
     for name, keys in MODULES.items():
@@ -216,6 +241,23 @@ def read_bundle(path: Path) -> dict[str, Any]:
         if not isinstance(module, dict) or set(module) != set(keys) or set(module) & set(data):
             raise ValueError(f"Prepared module fields are inconsistent: {name}")
         data.update(module)
+    expected = {c["service"]: c["document"] for c in data["generated_contracts"]}
+    if not isinstance(generated_files, dict) or set(generated_files) != set(expected):
+        raise ValueError("Generated OpenAPI file inventory is inconsistent")
+    for service, schema in expected.items():
+        filename = "openapi/" + hashlib.sha256(service.encode()).hexdigest() + ".json"
+        entry = generated_files[service]
+        if not isinstance(entry, dict) or entry.get("path") != filename:
+            raise ValueError("Invalid generated OpenAPI file path")
+        file = path / filename
+        if file.is_symlink() or not file.resolve().is_relative_to(path.resolve()):
+            raise ValueError("Generated OpenAPI file escapes bundle")
+        content = file.read_bytes()
+        if (
+            hashlib.sha256(content).hexdigest() != entry.get("sha256")
+            or json.loads(content) != schema
+        ):
+            raise ValueError("Generated OpenAPI file disagrees with contract module")
     return data
 
 
@@ -601,6 +643,19 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     unresolved = tuple(UnresolvedCall(c.file, c.line) for c in calls if c.destination is None)
     if set(graph.edges) != edges or graph.graph["unresolved_calls"] != unresolved:
         raise ValueError("Prepared graph disagrees with call provenance")
+    generated = tuple(
+        GeneratedContract(
+            **{
+                **row,
+                "document": json.dumps(row["document"], sort_keys=True, separators=(",", ":")),
+                "inputs": tuple(GenerationInput(**i) for i in row["inputs"]),
+                "manifest": GenerationInput(**row["manifest"]),
+                "engine": GenerationEngine(row["engine"]),
+                "coverage": tuple(row["coverage"]),
+            }
+        )
+        for row in data["generated_contracts"]
+    )
     cache.java_inputs = tuple(
         JavaAnalysisInputs(
             **{
@@ -627,7 +682,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     cache.java_fingerprint = tuple(i.fingerprint for i in cache.java_inputs)
     prepared = PreparedAnalysis(
         cache,
-        application_model(cache, services, baseline),
+        replace(application_model(cache, services, baseline), generated_contracts=generated),
         tuple(data["affected"]),
         tuple(data["changes"]) if data["changes"] is not None else None,
         data["source_fingerprint"],
@@ -636,6 +691,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         baseline,
         data["sample"],
         data["source_revision"],
+        ContractSource(data["contract_source"]),
     )
     prepared.verify()
     return prepared

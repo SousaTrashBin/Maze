@@ -21,7 +21,7 @@ def tool_command(name: str) -> tuple[str, ...]:
         installation = json.loads((TOOLS / "installation.json").read_text())
         if installation["lock"] != hashlib.sha256(lock_bytes).hexdigest():
             raise ValueError("Tool lock changed")
-        if name == "javaparser":
+        if name in {"javaparser", "smallrye"}:
             lock = json.loads(lock_bytes)
             helper = java_helper(name)
             if installation[helper.source_key] != helper.source_fingerprint(ROOT):
@@ -57,13 +57,26 @@ def tool_command(name: str) -> tuple[str, ...]:
         ) from exc
 
 
-async def run_tool(name: str, *args: str, accepted: tuple[int, ...] = (0,)) -> bytes:
-    process = await asyncio.create_subprocess_exec(
-        *tool_command(name),
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+async def run_tool(
+    name: str, *args: str, accepted: tuple[int, ...] = (0,), cwd: Path | None = None
+) -> bytes:
+    creation = asyncio.create_task(
+        asyncio.create_subprocess_exec(
+            *tool_command(name),
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=cwd,
+        )
     )
+    try:
+        process = await asyncio.shield(creation)
+    except asyncio.CancelledError:
+        process = await creation
+        if process.returncode is None:
+            process.kill()
+        await process.communicate()
+        raise
     try:
         stdout, _ = await asyncio.wait_for(process.communicate(), TIMEOUT_SECONDS)
     except (TimeoutError, asyncio.CancelledError):
@@ -83,7 +96,15 @@ async def run_tool(name: str, *args: str, accepted: tuple[int, ...] = (0,)) -> b
 def tool_versions() -> tuple[tuple[str, str], ...]:
     """Read version identities from the committed analyzer lock boundary."""
     lock = json.loads((ROOT / "toolchain.lock.json").read_text())
-    return tuple((name, str(lock[name]["version"])) for name in ("oasdiff", "buf", "javaparser"))
+    return tuple(
+        (name, str(lock[name]["version"]))
+        for name in (
+            "oasdiff",
+            "buf",
+            "javaparser",
+            "smallrye",
+        )
+    )
 
 
 def java_runtime_version() -> str:
