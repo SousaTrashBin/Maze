@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "name": "spring-profile-prod",
+  "sources": [
+    "a/pom.xml",
+    "b/pom.xml",
+    "c/pom.xml"
+  ],
+  "services": [
+    {
+      "root": "a",
+      "framework": "spring",
+      "profile": "prod",
+      "config_files": [
+        "a/src/main/resources/application.properties",
+        "a/src/main/resources/application-prod.properties"
+      ],
+      "environment": {}
+    },
+    {
+      "root": "b",
+      "framework": "spring",
+      "profile": "prod",
+      "config_files": [
+        "b/src/main/resources/application.properties"
+      ],
+      "environment": {}
+    },
+    {
+      "root": "c",
+      "framework": "spring",
+      "profile": "prod",
+      "config_files": [
+        "c/src/main/resources/application.properties"
+      ],
+      "environment": {}
+    }
+  ],
+  "routes": []
+}

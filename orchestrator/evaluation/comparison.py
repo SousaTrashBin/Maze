@@ -4,7 +4,7 @@ import hashlib
 import json
 import shutil
 import tempfile
-from dataclasses import replace
+from dataclasses import asdict, replace
 from enum import StrEnum
 from pathlib import Path
 from time import perf_counter
@@ -24,6 +24,12 @@ from orchestrator.core.toolchain import tool_versions
 from orchestrator.evaluation.__main__ import detector_fingerprint, detector_for
 from orchestrator.evaluation.manifest import Detector, load_manifest
 from orchestrator.evaluation.results import CaseResult, Counts, count_case, relative_location
+from orchestrator.evaluation.topology import (
+    RecoveryCounts,
+    TopologyEvaluation,
+    changes_from_native,
+    evaluate_topology,
+)
 from orchestrator.pipeline.preparation import fingerprint, prepare
 
 
@@ -67,7 +73,9 @@ async def compare(
     identity = detector_fingerprint()
     sources = {case.id: fingerprint(case.target) for case in dataset.cases}
     variants = []
+    topology: dict[tuple[Variant, str], TopologyEvaluation] = {}
     for variant in selected_variants:
+        recovery = RecoveryCounts()
         totals = Counts()
         rows = []
         for case in dataset.cases:
@@ -102,6 +110,7 @@ async def compare(
                     )
                     counts = count_case(isolated, result)
                     totals += counts
+                    recovery += RecoveryCounts(incomplete_cases=1)
                     row = CaseResult(isolated, result, source, seconds, counts).to_dict()
                     destination = (
                         artifacts / variant.value / hashlib.sha256(case.id.encode()).hexdigest()
@@ -131,6 +140,9 @@ async def compare(
                     report = await run_validators((detector_for(isolated),), target)
                 analysis_seconds = perf_counter() - started
                 result = report.results[0]
+                observed = evaluate_topology(prepared, isolated, result)
+                topology[variant, case.id] = observed
+                recovery += observed.counts
                 counts = count_case(isolated, result)
                 totals += counts
                 destination = (
@@ -141,6 +153,7 @@ async def compare(
                     isolated, result, source, preparation_seconds + analysis_seconds, counts
                 ).to_dict()
                 row.update(
+                    topology=observed.to_dict(),
                     preparation_seconds=preparation_seconds,
                     analysis_seconds=analysis_seconds,
                     artifact=destination.relative_to(output.parent).as_posix(),
@@ -182,6 +195,7 @@ async def compare(
         variants.append(
             {
                 "name": variant.value,
+                "recovery_counts": asdict(recovery),
                 "counts": totals.to_dict(),
                 "precision": tp / (tp + fp) if fully_evaluated and tp + fp else None,
                 "recall": tp / (tp + fn) if fully_evaluated and tp + fn else None,
@@ -194,6 +208,17 @@ async def compare(
                 "cases": rows,
             }
         )
+    for variant_report in variants:
+        for row in variant_report["cases"]:
+            current_topology = topology.get((Variant(variant_report["name"]), row["id"]))
+            row["changes_from_native"] = (
+                changes_from_native(current_topology, topology.get((Variant.NATIVE, row["id"])))
+                if current_topology
+                else None
+            )
+            (output.parent / row["artifact"] / "result.json").write_text(
+                json.dumps(row, indent=2) + "\n"
+            )
     if hashlib.sha256(manifest.read_bytes()).hexdigest() != dataset.manifest_fingerprint:
         raise ValueError("Comparison labels changed during analysis")
     if any(fingerprint(case.target) != sources[case.id] for case in dataset.cases):
@@ -201,7 +226,7 @@ async def compare(
     if detector_fingerprint() != identity:
         raise ValueError("Comparison analyzer changed during analysis")
     return {
-        "schema_version": 3,
+        "schema_version": 4,
         "selected_variants": [v.value for v in selected_variants],
         "manifest_fingerprint": dataset.manifest_fingerprint,
         "detector_fingerprint": identity,

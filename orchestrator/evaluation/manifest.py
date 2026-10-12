@@ -9,6 +9,7 @@ from typing import Any
 
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.models import Severity
+from orchestrator.core.services import discover_services, owner
 
 
 class Detector(StrEnum):
@@ -83,7 +84,7 @@ def load_manifest(path: Path) -> Dataset:
         raise ValueError("A versioned evaluation manifest is required")
     version = value["schema_version"]
     rows = value.get("cases")
-    if version not in {1, 2, 3} or not isinstance(rows, list) or not rows:
+    if version not in {1, 2, 3, 4} or not isinstance(rows, list) or not rows:
         raise ValueError("A supported non-empty evaluation manifest is required")
     provenance = _text(value.get("label_provenance"), "label_provenance")
     cases = []
@@ -151,6 +152,9 @@ def load_manifest(path: Path) -> Dataset:
                     _text(item.get("file"), "coverage file"),
                 )
             )
+        dependencies = unresolved = None
+        if version == 4:
+            dependencies, unresolved = _topology_labels(target, row)
         cases.append(
             LabeledCase(
                 identifier,
@@ -162,6 +166,8 @@ def load_manifest(path: Path) -> Dataset:
                 frameworks,
                 _input(target, row.get("generation_manifest")) if version >= 3 else None,
                 _input(target, row.get("deployment_context")) if version >= 3 else None,
+                dependencies,
+                unresolved,
             )
         )
     return Dataset(hashlib.sha256(raw).hexdigest(), provenance, tuple(cases))
@@ -182,3 +188,49 @@ def _input(target: Path, value: Any) -> str | None:
     ):
         raise ValueError("Preparation input must be an existing case-local JSON file")
     return relative.as_posix()
+
+
+def _topology_labels(
+    target: Path, row: dict[str, Any]
+) -> tuple[tuple[ExpectedDependency, ...], tuple[ExpectedUnresolved, ...]]:
+    services = discover_services(target)
+    names = {s.name for s in services}
+    edges = row.get("expected_dependencies")
+    unknown = row.get("expected_unresolved")
+    if not isinstance(edges, list) or not isinstance(unknown, list):
+        raise ValueError("Schema 4 requires expected_dependencies and expected_unresolved lists")
+    dependencies = []
+    unresolved = []
+    for value in edges:
+        if not isinstance(value, dict) or set(value) != {"source", "destination"}:
+            raise ValueError("Dependency labels require source and destination only")
+        source = _text(value["source"], "dependency source")
+        destination = _text(value["destination"], "dependency destination")
+        if source not in names or destination not in names:
+            raise ValueError("Dependency labels must name discovered services")
+        dependencies.append(ExpectedDependency(source, destination))
+    for value in unknown:
+        if not isinstance(value, dict) or set(value) != {"source", "file", "line"}:
+            raise ValueError("Unresolved labels require source, file and line only")
+        source = _text(value["source"], "unresolved source")
+        relative = Path(_text(value["file"], "unresolved file"))
+        line = value["line"]
+        file = target / relative
+        if (
+            source not in names
+            or relative.is_absolute()
+            or ".." in relative.parts
+            or not file.resolve().is_relative_to(target)
+            or not file.is_file()
+            or file.suffix != ".java"
+            or any(p.is_symlink() for p in (file, *file.parents))
+            or type(line) is not int
+            or line < 1
+            or line > len(file.read_text().splitlines())
+            or owner(relative.as_posix(), services) != source
+        ):
+            raise ValueError("Unresolved label must identify an owned source location")
+        unresolved.append(ExpectedUnresolved(source, relative.as_posix(), line))
+    if len(set(dependencies)) != len(dependencies) or len(set(unresolved)) != len(unresolved):
+        raise ValueError("Duplicate topology labels")
+    return tuple(sorted(dependencies)), tuple(sorted(unresolved))

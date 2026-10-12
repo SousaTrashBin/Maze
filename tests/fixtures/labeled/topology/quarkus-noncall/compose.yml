@@ -1,0 +1,8 @@
+services:
+  a:
+    build: ./a
+    depends_on: [b]
+  b:
+    build: ./b
+  c:
+    build: ./c

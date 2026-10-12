@@ -67,6 +67,10 @@ def detector_fingerprint() -> str:
 
 async def evaluate(manifest: Path) -> dict[str, Any]:
     dataset = load_manifest(manifest)
+    if any(c.dependencies is not None for c in dataset.cases):
+        raise ValueError(
+            "Topology labels require --compare-integrations; use --variant native for a native-only evaluation"
+        )
     detector_identity = detector_fingerprint()
     rows = []
     totals = Counts()
@@ -185,13 +189,29 @@ def main() -> int:
         action="store_true",
         help="Compare native, Code2DFD, AutoOAS and combined preparation; preserve bundles beside the output",
     )
+    parser.add_argument(
+        "--variant",
+        action="append",
+        choices=("native", "code2dfd", "autooas", "combined"),
+        help="Repeat to select integration comparison variants; defaults to all four",
+    )
     args = parser.parse_args()
+    if args.variant and not args.compare_integrations:
+        parser.error("--variant requires --compare-integrations")
+    if args.variant and len(set(args.variant)) != len(args.variant):
+        parser.error("--variant must not contain duplicates")
     if args.output.resolve().is_relative_to(args.manifest.parent.resolve()):
         parser.error("Evaluation output must be outside the dataset")
     if args.compare_integrations:
-        from orchestrator.evaluation.comparison import compare
+        from orchestrator.evaluation.comparison import Variant, compare
 
-        result = asyncio.run(compare(args.manifest, args.output))
+        result = asyncio.run(
+            compare(
+                args.manifest,
+                args.output,
+                tuple(Variant(v) for v in args.variant) if args.variant else tuple(Variant),
+            )
+        )
     else:
         result = asyncio.run(evaluate(args.manifest))
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -202,6 +222,11 @@ def main() -> int:
                 v["counts"]["false_positive"]
                 or v["counts"]["false_negative"]
                 or v["counts"]["incomplete_cases"]
+                or v["recovery_counts"]["extra_edges"]
+                or v["recovery_counts"]["missed_edges"]
+                or v["recovery_counts"]["extra_unresolved"]
+                or v["recovery_counts"]["missed_unresolved"]
+                or v["recovery_counts"]["incomplete_cases"]
                 for v in result["variants"]
             )
         )
