@@ -376,3 +376,20 @@ uv run python -m orchestrator.evaluation \
 
 
 </details>
+
+
+Compare the research integrations on twelve labeled Spring/Quarkus cases:
+
+```bash
+uv run python -m orchestrator.evaluation \
+  --manifest tests/fixtures/labeled/integrations/manifest.json \
+  --compare-integrations --output /tmp/maze-integration-comparison.json
+```
+
+This runs native, Code2DFD, AutoOAS and combined preparation with shared deployment
+inputs. It retains prepared bundles beside a new output path and measures each
+case's labeled detector, coverage and preparation time. Finding mismatches or
+engine failures return a nonzero exit status. Partial coverage remains explicit
+and suppresses aggregate precision/recall. These controlled source fragments do
+not establish runtime correctness or general accuracy; see the
+[corpus notes](tests/fixtures/labeled/integrations/README.md).
