@@ -55,7 +55,7 @@ retain explicit coverage limits; strict coverage does not treat these as complet
 
 ## Source-only AutoOAS generation
 
-The pinned [AutoOAS fork](https://github.com/SousaTrashBin/AutoOAS/tree/feat/maze-source-spring-quarkus)
+The pinned [AutoOAS fork](https://github.com/SousaTrashBin/AutoOAS/tree/2c881a508037779d3e1f420662e89d9491a64637)
 reuses its source analysis for Spring MVC and Jakarta-based Quarkus. Choose
 `"generator": "autooas"` instead of the default `"smallrye"`; different services
 can select different generators in the same manifest. Copy
@@ -141,3 +141,8 @@ benchmark tables. None needs to replace these modest, portable fact modules yet.
 Upstream: [SmallRye builder](https://github.com/smallrye/smallrye-open-api/blob/4.3.5/core/src/main/java/io/smallrye/openapi/api/SmallRyeOpenAPI.java),
 [Spring scanner](https://github.com/smallrye/smallrye-open-api/tree/4.3.5/extension-spring),
 [JAX-RS scanner](https://github.com/smallrye/smallrye-open-api/tree/4.3.5/extension-jaxrs).
+
+The pinned AutoOAS revision `2c881a508037779d3e1f420662e89d9491a64637`
+preserves Jackson read/write access flags, honors `JsonIgnore(false)` and extracts
+record components without synthetic properties. `make setup` installs and verifies
+this checksum-pinned analyzer; regenerate prepared analyses after updating it.

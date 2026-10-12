@@ -360,7 +360,7 @@ policy favors trustworthy corroboration over additional heuristic edges.
 
 ## Reusing AutoOAS
 
-`make setup` installs a checksum-pinned [AutoOAS fork](https://github.com/SousaTrashBin/AutoOAS/tree/feat/maze-source-spring-quarkus)
+`make setup` installs a checksum-pinned [AutoOAS fork](https://github.com/SousaTrashBin/AutoOAS/tree/2c881a508037779d3e1f420662e89d9491a64637)
 and compiles only that analyzer with its isolated, checksum-locked dependencies.
 Select `"generator": "autooas"` for a service in the existing `--generate-openapi`
 manifest, with explicit source roots, framework, profile and deployment context.
@@ -548,3 +548,8 @@ The normal CI gate and preparation schema remain unchanged.
 Schema-4 topology labels require comparison mode. Select `--variant native`
 for a native-only run; the older single-detector path rejects topology labels
 rather than ignoring them.
+
+The pinned AutoOAS revision `2c881a508037779d3e1f420662e89d9491a64637`
+preserves Jackson read/write access flags, honors `JsonIgnore(false)` and extracts
+record components without synthetic properties. `make setup` installs and verifies
+this checksum-pinned analyzer; regenerate prepared analyses after updating it.
