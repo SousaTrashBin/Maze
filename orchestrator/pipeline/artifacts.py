@@ -17,6 +17,7 @@ from orchestrator.core.capabilities import (
     CapabilityStatus,
     ExtractionCapability,
 )
+from orchestrator.core.code2dfd import architecture_from_dict
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import (
     JavaController,
@@ -57,7 +58,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {
@@ -74,6 +75,7 @@ MODULES = {
         "extraction_capabilities",
     ),
     "topology": ("calls", "graph", "coverage"),
+    "architecture": ("architecture",),
     "contracts": (
         "specs",
         "baseline_specs",
@@ -95,6 +97,9 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
     target = self.cache.target
     return {
         "schema_version": SCHEMA_VERSION,
+        "architecture": self.model.architecture.to_dict()
+        if self.model.architecture is not None
+        else None,
         "java_inputs": [asdict(i) for i in self.model.java_inputs],
         "toolchain": dict(tool_versions()),
         "sample": self.sample,
@@ -283,6 +288,10 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     if (data["baseline_fingerprint"] is not None) != (baseline is not None):
         raise ValueError("Supply the same baseline used during preparation")
     cache = ExtractionCache(target)
+    cache.architecture = (
+        architecture_from_dict(data["architecture"]) if data["architecture"] is not None else None
+    )
+    cache.use_code2dfd = cache.architecture is not None
     for rule, findings in data["scans"].items():
         if rule not in RULES:
             raise ValueError("Unknown prepared rule")

@@ -245,6 +245,43 @@ The decision gate verifies imported finding counts and statuses against their ev
 
 Use `--generate-openapi` to generate Spring MVC/Quarkus JAX-RS schemas from explicit compiled inputs with SmallRye; `--contract-source generated` selects them for existing checks. Declared schemas remain separate. See the [generation guide](examples/openapi/README.md). Target applications are not built or executed.
 
+## Reusing Code2DFD
+
+`make setup` installs a checksum-pinned [Code2DFD fork](https://github.com/SousaTrashBin/code2DFD/tree/feat/maze-headless-quarkus)
+with its own locked Python environment. Enable it during preparation or graph analysis:
+
+```bash
+uv run python -m orchestrator.pipeline prepare --target /path/to/services \
+  --output /path/to/prepared --code2dfd
+uv run python main.py --target /path/to/services --graph --code2dfd
+```
+
+The fork runs Code2DFD's extraction and classification on an isolated source snapshot.
+It performs no Git checkout, target application execution, endpoint calls or diagram
+rendering. Its bounded Quarkus extension recognizes MicroProfile REST-client interfaces
+with literal configuration keys/base URIs and explicit default `application.properties`
+URL/URI bindings. Dynamic, conflicting, external and profile-dependent destinations
+remain unresolved in the default mode; programmatic clients are not covered.
+
+Preparation schema 17 stores normalized engine evidence in `architecture.json`, with
+the engine revision, source identity, service ownership, relationship kinds and source
+locations. Only source-owned HTTP flows with known Java locations enter the call graph;
+deployment, broker and database relationships remain separate. Legacy traces with
+uncertain line numbering retain unknown positions. Configuration values and credentials
+are omitted from imported architecture evidence. Later pillar jobs reuse the saved
+facts. Regenerate older prepared artifacts after updating MAZE.
+
+Code2DFD enrichment retains explicit heuristic coverage and does not implement the
+security or energy pillars. Its upstream authors and Apache-2.0 license remain credited
+in the fork.
+
+Application-call imports require a matching MAZE HTTP declaration or call at the
+same owned source location and with the same resolved destination. Unsupported or
+disagreeing relationships remain research evidence with coverage diagnostics.
+Client annotations must resolve to the supported Spring/MicroProfile qualified
+types; a lookalike annotation does not establish a client. This bounded import
+policy favors trustworthy corroboration over additional heuristic edges.
+
 ## Scope and limitations
 
 MAZE uses static source evidence and existing contracts. In particular:

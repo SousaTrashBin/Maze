@@ -36,6 +36,11 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
     )
     parser.add_argument("--no-color", action="store_true", help="Disable colored output")
     parser.add_argument(
+        "--code2dfd",
+        action="store_true",
+        help="Enrich graph analysis with the pinned headless Code2DFD research engine",
+    )
+    parser.add_argument(
         "--debug", action="store_true", help="Alias for --view debug; overrides --view"
     )
     parser.add_argument(
@@ -72,6 +77,8 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
     groups = frozenset(group for group in AnalysisGroup if args.all or getattr(args, group.value))
     if not groups:
         parser.error("No validators selected. Use --infra, --contract, --graph, or --all.")
+    if args.code2dfd and AnalysisGroup.GRAPH not in groups:
+        parser.error("--code2dfd requires --graph or --all.")
     try:
         return AnalysisOptions(
             target=target,
@@ -83,6 +90,7 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
             debug=args.debug,
             view=ReportView.DEBUG if args.debug else args.view,
             include_supporting_checks=args.include_supporting_checks,
+            use_code2dfd=args.code2dfd,
         )
     except ValueError as exc:
         parser.error(str(exc))

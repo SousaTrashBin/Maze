@@ -17,7 +17,7 @@ from orchestrator.core.scanner import ScanError
 async def main(argv: Sequence[str] | None = None) -> int:
     options = parse_options(argv)
     print(f"Analyzing {options.target}")
-    with extraction_scope(ExtractionCache(options.target)):
+    with extraction_scope(ExtractionCache(options.target, use_code2dfd=options.use_code2dfd)):
         report = await run_validators(build_validators(options), options.target)
     report = replace(
         report,

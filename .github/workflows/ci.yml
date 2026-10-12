@@ -60,7 +60,7 @@ jobs:
           uv run --no-sync python -m orchestrator.pipeline run \
             --target tests/fixtures/microservices --baseline tests/fixtures/openapi/baseline \
             --output reports --revision "$GITHUB_SHA" \
-            --chain-length 6 --hub-degree 8
+            --chain-length 6 --hub-degree 8 --code2dfd
       - name: Publish static report summaries
         if: always()
         run: |

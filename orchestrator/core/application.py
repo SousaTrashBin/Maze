@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from orchestrator.core.openapi_generation import GeneratedContract
 
 from orchestrator.core.buf_contracts import BufFacts
+from orchestrator.core.code2dfd import ArchitectureExtraction
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.java_inputs import JavaAnalysisInputs
 from orchestrator.core.maven import MavenDependency, MavenPlugin
@@ -63,6 +64,7 @@ class ApplicationModel:
     baseline_contract_coverage: tuple[CoverageIssue, ...] = ()
     generated_contracts: tuple["GeneratedContract", ...] = ()
     java_inputs: tuple[JavaAnalysisInputs, ...] = ()
+    architecture: ArchitectureExtraction | None = None
 
     @property
     def edges(self) -> tuple[tuple[str, str], ...]:
