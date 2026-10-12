@@ -154,6 +154,12 @@ finding, location, rule and evidence, including informational findings.
 extractor capabilities. `--debug` is an alias for debug and takes precedence when
 combined with `--view`. Presentation never changes severity or gate decisions.
 
+Finding rule IDs use canonical `maze:<descriptive-kebab-case-key>` identifiers,
+independently of gate check IDs. The [rule catalog](orchestrator/core/rules.py)
+provides names and review guidance. Pillar schema 4 rejects older gate artifacts
+and legacy rule IDs; regenerate reports and update rule-specific benchmark labels.
+No aliases are supplied. Check IDs and gate inventories remain unchanged.
+
 ```bash
 uv run python main.py --target /path/to/services --all --view overview
 uv run python main.py --target /path/to/services --all --view detailed
@@ -233,7 +239,7 @@ expects core checks with thresholds `6` and `8`; analyze with those same thresho
 Add `--include-supporting-checks` to both stages when using the extended scope.
 `run` uses its analysis settings as the intended gate configuration automatically.
 
-Preparation uses **schema 21**; pillar reports use **schema 3**. Older artifacts
+Preparation uses **schema 21**; pillar reports use **schema 4**. Older artifacts
 are rejected and must be regenerated. A result's `check_id` identifies its validator;
 a finding's `rule_id` identifies a specific rule. The
 [check inventory](orchestrator/core/checks.py) defines twelve core checks and four
