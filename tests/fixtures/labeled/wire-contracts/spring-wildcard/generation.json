@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "services": {
+    "producer": {
+      "generator": "autooas",
+      "framework": "spring",
+      "sources": [
+        "producer/src/main/java"
+      ],
+      "context_path": "/",
+      "profile": "default",
+      "preparation": "Owned provider sources; no target preparation or execution"
+    }
+  }
+}
