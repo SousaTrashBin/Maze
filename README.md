@@ -227,6 +227,8 @@ Use `prepare`/`run --java-dependencies` to select checksummed, per-service depen
 
 Preparation defaults to a directory containing `manifest.json` and checksummed fact modules. `analyze --prepared` accepts that directory; an explicit `.json` output retains single-file export. Regenerate older preparations after updating MAZE.
 
+The decision gate verifies imported finding counts and statuses against their evidence and rejects mixed preparation fingerprints. These checks establish consistency, not artifact authenticity.
+
 ## Scope and limitations
 
 MAZE uses static source evidence and existing contracts. In particular:

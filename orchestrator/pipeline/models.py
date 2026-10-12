@@ -36,6 +36,7 @@ class PillarReport:
     sample: str = "local"
     source_revision: str = "local"
     analysis_settings: LogicalAnalysisSettings | None = None
+    preparation_fingerprint: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -47,6 +48,7 @@ class PillarReport:
             "source_fingerprint": self.source_fingerprint,
             "rule_fingerprint": self.rule_fingerprint,
             "baseline_fingerprint": self.baseline_fingerprint,
+            "preparation_fingerprint": self.preparation_fingerprint,
             "affected_services": list(self.affected_services),
             "reason": self.reason,
             "errors": self.analysis.error_count if self.analysis else None,
