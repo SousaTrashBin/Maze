@@ -112,7 +112,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             empty_baseline.mkdir()
             empty_prepared = await prepare(target, empty_baseline)
             empty_report = await analyze(empty_prepared, Pillar.LOGICAL)
-            self.assertEqual(len(empty_report.analysis.results), 11)
+            self.assertEqual(len(empty_report.analysis.results), 12)
             skipped_diff = next(
                 r for r in empty_report.analysis.results if r.check_id == "contract.openapi_diff"
             )

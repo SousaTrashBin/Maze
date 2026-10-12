@@ -241,6 +241,7 @@ class PipelinePolicyTests(unittest.TestCase):
             self.assertTrue(policy.evaluate(clean, expected).allowed)
             for kind in (
                 "missing",
+                "missing drift",
                 "duplicate",
                 "unknown",
                 "no id",
@@ -251,6 +252,10 @@ class PipelinePolicyTests(unittest.TestCase):
                 rows = bad[0]["results"]
                 if kind == "missing":
                     rows.pop()
+                elif kind == "missing drift":
+                    rows[:] = [
+                        r for r in rows if r["check_id"] != LogicalCheckId.PROVIDER_SPEC_DRIFT
+                    ]
                 elif kind == "duplicate":
                     rows[-1] = deepcopy(rows[0])
                 elif kind == "unknown":

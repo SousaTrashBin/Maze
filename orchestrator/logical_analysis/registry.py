@@ -13,6 +13,9 @@ from orchestrator.logical_analysis.contract_analysis.grpc_schema import GrpcSche
 from orchestrator.logical_analysis.contract_analysis.json_schema import JsonSchemaValidator
 from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
 from orchestrator.logical_analysis.contract_analysis.openapi_schema import OpenApiSchemaValidator
+from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
+    ProviderSpecDriftValidator,
+)
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
@@ -64,6 +67,7 @@ def build_validators(
                 ApiVersioningValidator(),
                 BufCompatibilityValidator(baseline),
                 OpenApiDiffValidator(baseline),
+                ProviderSpecDriftValidator(),
                 RestCompatibilityValidator(),
             )
         )
