@@ -179,7 +179,12 @@ class RestCompatibilityValidator(BaseValidator):
                             title="REST consumer/producer disagreement",
                             category=category,
                             sources=(
-                                *source_excerpt(target, call.file, call.line, call.source),
+                                *(
+                                    call.routing_sources
+                                    if category in {"missing route", "missing operation"}
+                                    and call.routing_sources
+                                    else source_excerpt(target, call.file, call.line, call.source)
+                                ),
                                 *sources,
                             ),
                             message=message,

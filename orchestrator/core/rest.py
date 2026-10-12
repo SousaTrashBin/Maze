@@ -25,8 +25,10 @@ from orchestrator.core.java_facts import (
     JavaResponseKind,
     extract_java,
 )
+from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.resolution import ServiceResolver, expand
 from orchestrator.core.services import IGNORED, Service, discover_services, owner, service_aliases
+from orchestrator.core.source import source_excerpt
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +55,7 @@ class RestOperation:
     contract_path: str | None = None
     contract_detail: str | None = None
     contract_coverage_reason: CoverageReason | None = None
+    routing_sources: tuple[SourceExcerpt, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,7 +409,12 @@ def _bind_contract(call: RestOperation, resolver: ServiceResolver, value: str) -
 
 
 def _ast_client(
-    client: JavaClient, source: str, resolver: ServiceResolver, default_key: str = ""
+    client: JavaClient,
+    source: str,
+    resolver: ServiceResolver,
+    default_key: str = "",
+    *,
+    target: Path,
 ) -> tuple[tuple[RestOperation, ...], tuple[HttpClientBinding, ...], tuple[CoverageIssue, ...]]:
     """Interpret bounded HTTP annotations on AST-owned declarations."""
     candidates = [a for a in client.annotations if a.name in _CLIENT_TYPES]
@@ -570,6 +578,18 @@ def _ast_client(
                     query_known=query_known,
                     response_type=method.return_type,
                     column=method.column,
+                    routing_sources=tuple(
+                        excerpt
+                        for annotation in method.annotations
+                        if annotation.name in {spring or jax, "Path"}
+                        for excerpt in source_excerpt(
+                            target,
+                            client.file,
+                            annotation.line,
+                            source,
+                            end_line=annotation.end_line or annotation.line,
+                        )
+                    ),
                 ),
                 resolver,
                 value,
@@ -811,7 +831,9 @@ def extract_rest(
                 key = (
                     ((package[1] + ".") if package else "") + interface["name"] if interface else ""
                 )
-                declared, bindings, gaps = _ast_client(declaration, source, resolver, key)
+                declared, bindings, gaps = _ast_client(
+                    declaration, source, resolver, key, target=target
+                )
                 operations.extend(declared)
                 clients.extend(bindings)
                 coverage.extend(gaps)

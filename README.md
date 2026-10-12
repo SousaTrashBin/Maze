@@ -188,6 +188,13 @@ Prepared artifacts are checked against the updated analyzer fingerprint as usual
 The full built-in catalog is in
 [`orchestrator/core/rules.py`](orchestrator/core/rules.py).
 
+REST route/method mismatch excerpts use the AST-owned HTTP and path annotation spans,
+including multiline annotations, rather than neighboring declarations or unrelated
+resilience annotations. Other findings keep their bounded context. Routing excerpts
+survive preparation round trips and are rendered from retained evidence; no source
+positions are inferred from diagnostic prose. Rerun preparation for older analyzer
+fingerprints and run `make setup` after updating the Java helper.
+
 ```bash
 uv run python main.py --target /path/to/services --all --view overview
 uv run python main.py --target /path/to/services --all --view detailed

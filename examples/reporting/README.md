@@ -168,3 +168,10 @@ Pillar report schema 4 deliberately rejects legacy artifacts and rule-specific l
 regenerate reports and update labels. Severity sorts first, then catalog review priority.
 Both CLIs support `--no-color`; ordinary fonts suffice and dumb terminals use ASCII
 ornaments. Source snapshots survive later checkout edits; missing evidence is explicit.
+
+REST route/method mismatch excerpts use the AST-owned HTTP and path annotation spans,
+including multiline annotations, rather than neighboring declarations or unrelated
+resilience annotations. Other findings keep their bounded context. Routing excerpts
+survive preparation round trips and are rendered from retained evidence; no source
+positions are inferred from diagnostic prose. Rerun preparation for older analyzer
+fingerprints and run `make setup` after updating the Java helper.

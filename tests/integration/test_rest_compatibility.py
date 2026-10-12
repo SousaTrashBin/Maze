@@ -1,16 +1,24 @@
 """REST regressions through real source extraction and producer contract files."""
 
 import unittest
+from dataclasses import replace
+from io import StringIO
 from typing import Any
 
 import yaml
 
+from orchestrator.cli.groups import ReportView
+from orchestrator.cli.markdown import MarkdownReporter
+from orchestrator.cli.reporting import TextReporter
+from orchestrator.core.cache import extraction_scope
 from orchestrator.core.java_facts import JavaResponseKind, extract_java
+from orchestrator.core.models import AnalysisReport
 from orchestrator.core.rest import extract_rest, with_java_facts
 from orchestrator.core.services import discover_services
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
+from orchestrator.pipeline.preparation import PreparedAnalysis, prepare
 from tests.support import FIXTURES, microservices
 
 
@@ -19,6 +27,91 @@ def contract() -> dict[str, Any]:
 
 
 class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_route_findings_retain_only_owned_http_and_path_annotations(self):
+        with microservices() as target:
+            client = target / "orders/src/main/java/PaymentsClient.java"
+            (target / "payments/openapi.yaml").write_text(yaml.safe_dump(contract()))
+            for mapping in ('@Path("playe/{server}")', '@Path(\n        "playe/{server}"\n    )'):
+                with self.subTest(mapping=mapping):
+                    client.write_text(
+                        "import jakarta.ws.rs.GET;\nimport jakarta.ws.rs.Path;\n"
+                        '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(baseUri="http://payments/api/v1/riot")\n'
+                        "interface Client {\n"
+                        '    @GET\n    @Path("other")\n'
+                        "    String previous(String tag);\n"
+                        + "\n" * 24
+                        + "    @GET\n    "
+                        + mapping
+                        + "\n"
+                        "    @org.eclipse.microprofile.faulttolerance.Retry(maxRetries = 4)\n"
+                        "    String player(String server);\n}\n"
+                    )
+                    result = await RestCompatibilityValidator().validate(target)
+                    finding = next(v for v in result.violations if "playe/{server}" in v.issue)
+                    self.assertEqual(finding.line_number, 32)
+                    self.assertIsNotNone(finding.presentation)
+                    assert finding.presentation is not None
+                    sources = finding.presentation.sources
+                    self.assertEqual([s.line for s in sources], [32, 33])
+                    self.assertEqual(sources[0].content, "    @GET")
+                    self.assertEqual(sources[1].content, "    " + mapping)
+                    self.assertNotIn("previous", str(sources))
+                    self.assertNotIn("@Retry", str(sources))
+                    self.assertNotIn("maxRetries", str(sources))
+                    self.assertNotIn("String player", str(sources))
+                    prepared = await prepare(target)
+                    bundle = (
+                        target.parent / f"routing-prepared-{len(sources[1].content.splitlines())}"
+                    )
+                    prepared.save(bundle)
+                    restored = PreparedAnalysis.load(bundle, target)
+                    operation = next(
+                        op
+                        for op in restored.model.rest.operations
+                        if op.path.endswith("playe/{server}")
+                    )
+                    for altered in (
+                        replace(
+                            operation.routing_sources[0], line=1_000_000, highlight_line=1_000_000
+                        ),
+                        replace(operation.routing_sources[0], content="    @POST"),
+                        replace(operation.routing_sources[0], label="wrong-service"),
+                    ):
+                        forged_operation = replace(operation, routing_sources=(altered,))
+                        forged = replace(
+                            restored,
+                            model=replace(
+                                restored.model,
+                                rest=replace(
+                                    restored.model.rest,
+                                    operations=tuple(
+                                        forged_operation if op == operation else op
+                                        for op in restored.model.rest.operations
+                                    ),
+                                ),
+                            ),
+                        )
+                        with self.assertRaises(ValueError):
+                            forged.verify()
+                        changed_bundle = target.parent / "forged-routing.json"
+                        forged.save(changed_bundle)
+                        with self.assertRaises(ValueError):
+                            PreparedAnalysis.load(changed_bundle, target)
+                    with extraction_scope(restored.cache):
+                        replay = await RestCompatibilityValidator().validate(target)
+                    replayed = next(v for v in replay.violations if "playe/{server}" in v.issue)
+                    self.assertEqual(replayed.presentation.sources, sources)
+                    for view in ReportView:
+                        output = StringIO()
+                        TextReporter(view=view).render(AnalysisReport((result,)), stream=output)
+                        # The preceding method has its own finding; inspect this finding's retained frame.
+                        for rendered in (
+                            output.getvalue(),
+                            MarkdownReporter().render(AnalysisReport((result,)), view),
+                        ):
+                            self.assertIn("playe/{server}", rendered)
+                            self.assertNotIn("maxRetries", rendered)
+
     async def test_qualified_client_and_mapping_annotations_check_removed_routes(self):
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"

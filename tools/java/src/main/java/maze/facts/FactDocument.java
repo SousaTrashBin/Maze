@@ -85,7 +85,7 @@ final class FactDocument {
       HttpReceiverKind receiver,
       List<String> arguments) {}
 
-  record Annotation(String name, @SerializedName("qualified_name") String qualifiedName, int line, String arguments) {}
+  record Annotation(String name, @SerializedName("qualified_name") String qualifiedName, int line, @SerializedName("end_line") int endLine, String arguments) {}
 
   record ClientMethod(
       int first,

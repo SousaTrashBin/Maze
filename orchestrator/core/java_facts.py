@@ -137,6 +137,7 @@ class JavaAnnotation:
     arguments: str
     qualified_name: str = ""
     line: int = 0
+    end_line: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -297,11 +298,15 @@ async def _extract_java(
                 isinstance(a.get("qualified_name"), str)
                 and type(a.get("line")) is int
                 and a["line"] > 0
+                and type(a.get("end_line")) is int
+                and a["end_line"] >= a["line"]
                 for a in rows
             ):
                 raise ScanError("JavaParser returned invalid annotation provenance")
             return tuple(
-                JavaAnnotation(a["name"], a["arguments"], a["qualified_name"], a["line"])
+                JavaAnnotation(
+                    a["name"], a["arguments"], a["qualified_name"], a["line"], a["end_line"]
+                )
                 for a in rows
             )
 
