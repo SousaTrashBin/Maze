@@ -10,10 +10,44 @@ from tests.support import microservices
 
 
 class RestExtractionTests(unittest.TestCase):
+    def test_literal_client_requires_unambiguous_framework_identity(self):
+        with microservices() as target:
+            client = target / "orders/src/main/java/PaymentsClient.java"
+            for prefix, annotation, supported in (
+                ("", "FeignClient", False),
+                ("import org.springframework.cloud.openfeign.FeignClient;", "FeignClient", True),
+                ("import example.FeignClient;", "FeignClient", False),
+                (
+                    "import example.FeignClient; import org.springframework.cloud.openfeign.FeignClient;",
+                    "FeignClient",
+                    False,
+                ),
+                (
+                    "import org.springframework.cloud.openfeign.FeignClient; @interface FeignClient {}",
+                    "FeignClient",
+                    False,
+                ),
+                ("", "org.springframework.cloud.openfeign.FeignClient", True),
+                ("", "example.FeignClient", False),
+            ):
+                with self.subTest(prefix=prefix, annotation=annotation):
+                    client.write_text(
+                        f'{prefix}\n@{annotation}(name="payments") interface Client {{ @GetMapping("/items") Integer fetch(); }}'
+                    )
+                    rest = extract_rest(target)
+                    self.assertEqual(bool(rest.clients), supported)
+                    self.assertEqual(
+                        any(op.source == "orders" for op in rest.operations), supported
+                    )
+                    if not supported:
+                        self.assertTrue(any("qualification" in gap.detail for gap in rest.coverage))
+
     def test_unparseable_recognized_client_has_annotation_coverage(self):
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"
-            client.write_text('\n@FeignClient(name="payments") class Unsupported {}\n')
+            client.write_text(
+                '\n@org.springframework.cloud.openfeign.FeignClient(name="payments") class Unsupported {}\n'
+            )
             extraction = extract_rest(target)
             self.assertFalse(any(op.source == "orders" for op in extraction.operations))
             gaps = [g for g in extraction.coverage if g.file.endswith("PaymentsClient.java")]
@@ -30,15 +64,15 @@ class RestExtractionTests(unittest.TestCase):
             source.write_text(r'''
 class Documentation {
     String example = """
-        @FeignClient(name="payments") interface Example {
+        @org.springframework.cloud.openfeign.FeignClient(name="payments") interface Example {
             @GetMapping("/removed") Integer call();
         }
-        @RegisterRestClient(configKey="payments") interface Other {}
+        @org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments") interface Other {}
         // URLs and comment markers are literal documentation here:
         rest.getForObject("http://payments/removed", Integer.class);
         client.retrieve(); /* example */
         """;
-    String ordinary = "@FeignClient(name=\"payments\") interface Fake { @GetMapping(\"/removed\") Integer call(); }";
+    String ordinary = "@org.springframework.cloud.openfeign.FeignClient(name=\"payments\") interface Fake { @GetMapping(\"/removed\") Integer call(); }";
 }
 ''')
             for services in (None, ()):
@@ -53,19 +87,19 @@ class Documentation {
             client.write_text('''
 class Documentation {
     String example = """
-        @FeignClient(name="inventory") @RequestMapping("/wrong") interface Fake {}
+        @org.springframework.cloud.openfeign.FeignClient(name="inventory") @RequestMapping("/wrong") interface Fake {}
         """;
 }
-@FeignClient(name="payments", path="/api") interface Client {
+@org.springframework.cloud.openfeign.FeignClient(name="payments", path="/api") interface Client {
     String example = """
-        } @FeignClient(name="inventory") interface Fake {
+        } @org.springframework.cloud.openfeign.FeignClient(name="inventory") interface Fake {
             @GetMapping("/removed") Integer call(); }
         """;
     @GetMapping(value="/items", params="filter=active") Integer call();
 }
 class MoreDocumentation {
     String example = """
-        @FeignClient(name="inventory") interface Fake {}
+        @org.springframework.cloud.openfeign.FeignClient(name="inventory") interface Fake {}
         """;
 }
 ''')
@@ -89,7 +123,7 @@ class MoreDocumentation {
             ):
                 with self.subTest(mapping=mapping):
                     client.write_text(
-                        '@FeignClient(name="payments") interface Client { '
+                        '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { '
                         f'@GetMapping(value="/items", {mapping}) Integer items(); }}'
                     )
                     extraction = extract_rest(target)
