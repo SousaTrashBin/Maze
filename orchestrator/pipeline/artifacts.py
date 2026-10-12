@@ -43,6 +43,7 @@ from orchestrator.core.openapi_generation import (
     GenerationEngine,
     GenerationInput,
 )
+from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.protobuf import bundle_from_dict, bundle_to_dict
 from orchestrator.core.rest import HttpClientBinding, RestExtraction, RestOperation
 from orchestrator.core.scanner import SemgrepFinding, SemgrepScan
@@ -344,6 +345,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         RestOperation(
             **{
                 **op,
+                "routing_sources": tuple(SourceExcerpt(**s) for s in op.get("routing_sources", ())),
                 "query_parameters": tuple(op["query_parameters"]),
                 "header_parameters": tuple(op["header_parameters"]),
                 "response_kind": JavaResponseKind(op["response_kind"]),
@@ -610,6 +612,11 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         ):
             raise ValueError("Prepared call references an unknown service")
     for operation in operations:
+        if any(
+            source.file != operation.file or source.line < operation.line
+            for source in operation.routing_sources
+        ):
+            raise ValueError("Prepared REST routing source provenance is inconsistent")
         if (
             type(operation.column) is not int
             or operation.column < 0

@@ -63,6 +63,7 @@ final class AstValues {
                     simple(a),
                     qualified(a),
                     line(a),
+                    a.getEnd().orElseThrow().line,
                     String.join(
                         ", ",
                         attributes(a).entrySet().stream()
