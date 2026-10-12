@@ -19,7 +19,12 @@
 MAZE reads source code, configuration and existing API specifications to identify
 contract mismatches, dependency cycles and coupling risks. It produces findings and
 coverage limits that developers can review locally or use in a CI/CD gate.
-It does not build, start or contact the applications being analyzed.
+Preparation reads source and specifications and can optionally generate OpenAPI
+from compiled Spring MVC/Quarkus JAX-RS classes with an isolated SmallRye scanner.
+It does not build, start or contact the applications being analyzed. Zero-execution means that static
+validation does not run the target application; compilation and static bytecode
+analysis are compatible with that approach. Dynamic benchmark execution is used
+for research evaluation, with its measurements distinguished from static findings.
 
 The current source adapters focus on **Java microservices using Spring Boot or
 Quarkus with Maven**. Logical validation is implemented within explicit bounds;
@@ -41,7 +46,7 @@ cross-service contract compatibility; it does not provide energy or security sco
 ## Quick start
 
 You need **Python 3.13+**, **[uv](https://github.com/astral-sh/uv)** and **JDK 21+**.
-The JDK is used for MAZE's own JavaParser helper, not to build your services.
+The JDK builds MAZE's Java analyzers, including AutoOAS; it does not build your services.
 
 From the root of a checkout of this repository:
 
@@ -74,7 +79,8 @@ uv run python main.py --target /path/to/services --all --debug
 | `--include-supporting-checks` | Add local declaration and tooling checks |
 | `--chain-length` | Suspicious dependency path length in services; default `4` |
 | `--hub-degree` | Suspicious incoming/outgoing degree; default `5` |
-| `--debug` | Show coverage, informational findings and all check statuses |
+| `--view overview\|detailed\|debug` | Select presentation; default `overview` |
+| `--debug` | Alias for `--view debug`; overrides `--view` |
 | `--no-color` | Disable terminal colors; `NO_COLOR` is also respected |
 
 Select `--all` or at least one group. Run `uv run python main.py --help` for usage.
@@ -91,6 +97,7 @@ evidence establishes, rather than claiming that a runtime failure occurred.
 | Area | Checks | Main boundary |
 | --- | --- | --- |
 | REST contracts | Consumer routes, HTTP methods, required queries and bounded request/response shapes | Existing producer OpenAPI contracts and supported client patterns |
+| Provider documentation | Supported generated operations missing from declared OpenAPI | Warning only; requires owned generated/declared pairs and supported source evidence; schemas and runtime registration remain unknown |
 | Contract evolution | OpenAPI and gRPC compatibility against baseline contracts | Baseline required; unresolved schemas retain coverage gaps |
 | gRPC schemas | Replicated RPC methods, payloads and streaming modes | Client/server source roles are not inferred |
 | Service topology | Cycles, long dependency paths, hubs and loop HTTP call candidates | Possible dependencies, not observed request chains |
@@ -209,6 +216,8 @@ Use `--help` on each stage for its required inputs.
 The gate checks expected revisions, fingerprints, check inventory and recorded
 analysis settings, including scope, chain length and hub degree.
 Missing, duplicate, incomplete or inconsistent reports block acceptance.
+Imported logical statuses and counts must agree with their findings and reasons;
+success summaries cannot hide errors. These checks do not authenticate reports.
 
 For separate jobs, use the same analysis settings when evaluating their reports:
 
@@ -224,10 +233,10 @@ expects core checks with thresholds `6` and `8`; analyze with those same thresho
 Add `--include-supporting-checks` to both stages when using the extended scope.
 `run` uses its analysis settings as the intended gate configuration automatically.
 
-Preparation uses **schema 13**; pillar reports use **schema 3**. Older artifacts
+Preparation uses **schema 21**; pillar reports use **schema 3**. Older artifacts
 are rejected and must be regenerated. A result's `check_id` identifies its validator;
 a finding's `rule_id` identifies a specific rule. The
-[check inventory](orchestrator/core/checks.py) defines eleven core checks and four
+[check inventory](orchestrator/core/checks.py) defines twelve core checks and four
 optional supporting checks. Configuration fingerprints detect inconsistencies;
 they do not authenticate reports or prove that analysis ran correctly.
 
@@ -235,15 +244,28 @@ Changed-service selection can narrow local findings. Global topology, shared-res
 and contract checks retain repository context. Unresolved destinations or unsupported
 source calls trigger conservative service selection.
 
+Preparation now defaults to a directory with `manifest.json` and separate service,
+HTTP, topology, contract, protobuf, Maven, Java dependency and scanner modules. `run` writes it under
+`prepared/`; `analyze --prepared` accepts that directory. Module checksums and
+typed provenance reject damaged or mixed files. An explicit `.json` output still
+exports one compatibility file. Pillars also record the complete preparation
+fingerprint, including contract selection, so the gate rejects mixed preparations.
+
+Use `--java-dependencies` on `prepare`/`run` to supply an ordered, checksummed
+classpath for each service. JavaParser resolves library types and supported Spring
+receiver ancestry from those JARs; omitted inputs retain source-only behavior and
+applicable uncertainty. See the [dependency input guide](examples/java-dependencies/README.md)
+for the manifest, pinned Maven preparation recipe, scope, provenance and relocation.
+MAZE does not invoke Maven/Gradle; supplied classpaths do not imply complete resolution.
+
+Use `--generate-openapi` with a source-local generation manifest to generate
+Spring MVC/Quarkus JAX-RS provider schemas from SmallRye compiled inputs or
+AutoOAS source roots. Declared contracts remain separate;
+`--contract-source generated` explicitly prefers generated schemas for existing
+REST checks. See the [generation guide and example](examples/openapi/README.md)
+for compilation inputs, context paths, coverage limits and format choices.
+
 </details>
-
-Use `prepare`/`run --java-dependencies` to select checksummed, per-service dependency JARs for static Java type resolution. MAZE does not invoke Maven/Gradle or load target classes. See the [dependency input guide](examples/java-dependencies/README.md) for provenance and coverage limits.
-
-Preparation defaults to a directory containing `manifest.json` and checksummed fact modules. `analyze --prepared` accepts that directory; an explicit `.json` output retains single-file export. Regenerate older preparations after updating MAZE.
-
-The decision gate verifies imported finding counts and statuses against their evidence and rejects mixed preparation fingerprints. These checks establish consistency, not artifact authenticity.
-
-Use `--generate-openapi` to generate Spring MVC/Quarkus JAX-RS schemas from explicit compiled inputs with SmallRye; `--contract-source generated` selects them for existing checks. Declared schemas remain separate. See the [generation guide](examples/openapi/README.md). Target applications are not built or executed.
 
 ## Reusing Code2DFD
 
@@ -263,7 +285,17 @@ with literal configuration keys/base URIs and explicit default `application.prop
 URL/URI bindings. Dynamic, conflicting, external and profile-dependent destinations
 remain unresolved in the default mode; programmatic clients are not covered.
 
-Preparation schema 17 stores normalized engine evidence in `architecture.json`, with
+Use `prepare`/`run --deployment-context /path/to/source/maze-deployment.json`
+to select reviewed profiles, configuration files, environment values and gateway
+routes. Native REST extraction and the fork consume the same source-owned bindings.
+Omitted variables stay unknown; explicit null permits placeholder defaults.
+External routes keep their topology classification and can explicitly bind a local
+OpenAPI document or a selected service's generated/declared contract. Schema-2
+contexts support ordered literal gateway prefix rewrites for contract comparisons. Context-sensitive
+preparation and pillar reports preserve fingerprints and resolution reasons without
+raw environment values. See the [manifest and limitations](examples/deployment/README.md).
+
+Preparation schema 21 stores normalized engine evidence in `architecture.json`, with
 the engine revision, source identity, service ownership, relationship kinds and source
 locations. Only source-owned HTTP flows with known Java locations enter the call graph;
 deployment, broker and database relationships remain separate. Legacy traces with
@@ -300,102 +332,12 @@ REST-client exclusion. Application paths are retained and joined to the explicit
 deployment prefix. Unsupported profile/property conditions fail rather than
 produce a claimed complete schema.
 
-Schema 18 retains the selected generator, revision, profile, source fingerprints
+Preparation schema 21 retains the selected generator, revision, profile, source fingerprints
 and explicit coverage in generated contract evidence. Later jobs reuse the saved
 schemas, while declared contracts remain separate. Source dependency types, custom
 serializers, streaming shapes and complete response behavior remain unknown.
 Provider/spec drift checks supported positive operation inventories; schema/serialization drift and security/energy pillars remain unimplemented.
 The fork preserves the upstream Apache-2.0 license and academic attribution.
-
-Use `prepare`/`run --deployment-context` to select reviewed profiles, configuration, environment values, and routing. Native and research engines retain context identities and explicit uncertainty; runtime configuration is not proven. See the [deployment guide](examples/deployment/README.md).
-
-Reviewed routes may bind external providers to local contracts and apply ordered literal prefix rewrites. Contract ownership stays separate from topology classification, and unsupported/ambiguous bindings retain coverage gaps.
-
-Provider documentation drift is now a default core check: supported positive AutoOAS operations missing from current declared contracts warn; uncertain source evidence and compiled-input/source linkage abstain. Schema/serialization drift remains unimplemented. The core inventory contains twelve checks, or sixteen with supporting checks.
-
-## Scope and limitations
-
-MAZE uses static source evidence and existing contracts. In particular:
-
-- REST payload checks support scalar and flat DTO shapes within documented bounds.
-  Nested/generic payloads, custom serialization, runtime values and ambiguous media
-  selection can remain unchecked.
-- Graph paths represent possible dependencies. They do not prove request-level chains,
-  deadlocks, call frequency or energy consumption. Cycles use strongly connected
-  components and representative witnesses; path exploration has a work budget.
-- Dynamic URLs, deployment aliases, profiles, reflection and unresolved inheritance
-  limit source resolution. The Java extractor does not load application dependency jars.
-- Maven analysis handles repository-local parents and properties. External parents,
-  BOMs, profiles and transitive dependencies are not fully resolved; Maven modules
-  are not guaranteed to map one-to-one to deployed services.
-- Python and other non-Java source adapters remain unimplemented. Detected unsupported
-  source retains coverage gaps, including JavaScript/TypeScript module extensions.
-  The source inventory cannot guarantee recognition of every custom construct.
-
-**Energy estimation and security analysis remain research work.** Energy models need
-calibration and uncertainty bounds; security targets, rules and thresholds still need
-to be defined. Neither topology warnings nor code complexity are energy measurements.
-
-## Development
-
-```bash
-make setup
-make check
-```
-
-`make check` runs Ruff, formatting, mypy, unit/integration/E2E tests and actionlint.
-Install actionlint separately; on macOS, use `brew install actionlint`.
-Analyzer tests use isolated fixtures and real scanner tools without building or
-executing the fixture microservices.
-
-For focused checks, use `make lint`, `make typecheck`, `make unit`,
-`make integration` or `make e2e`.
-
-<details>
-<summary>Code structure and evaluation</summary>
-
-| Directory | Responsibility |
-| --- | --- |
-| `orchestrator/core` | Typed facts/results, scanner adapters, service discovery and invocation-scoped caches |
-| `orchestrator/logical_analysis` | Contract, topology and infrastructure validators |
-| `orchestrator/pipeline` | Portable preparation, pillar reports, serialization and gate policy |
-| `orchestrator/cli` | CLI options, validator selection and terminal reporting |
-| `orchestrator/evaluation` | Labeled evaluation and separate runtime evidence workflows |
-| `tests` | Unit, real-scanner integration and CLI regression tests |
-
-Validators return immutable `ValidationResult` objects. Shared runner failures become
-incomplete results; cancellation propagates. Use `to_dict()` at serialization
-boundaries. Standalone graph-validator calls rebuild facts; explicit extraction
-scopes share them within an invocation.
-
-Run the eighteen labeled cross-service source-fragment cases:
-
-```bash
-uv run python -m orchestrator.evaluation \
-  --manifest tests/fixtures/labeled/cross-service/manifest.json \
-  --output /tmp/maze-evaluation.json
-```
-
-
-</details>
-
-
-Compare the research integrations on twelve labeled Spring/Quarkus cases:
-
-```bash
-uv run python -m orchestrator.evaluation \
-  --manifest tests/fixtures/labeled/integrations/manifest.json \
-  --compare-integrations --output /tmp/maze-integration-comparison.json
-```
-
-This runs native, Code2DFD, AutoOAS and combined preparation with shared deployment
-inputs. It retains prepared bundles beside a new output path and measures each
-case's labeled detector, coverage and preparation time. Finding mismatches or
-engine failures return a nonzero exit status. Partial coverage remains explicit
-and suppresses aggregate precision/recall. These controlled source fragments do
-not establish runtime correctness or general accuracy; see the
-[corpus notes](tests/fixtures/labeled/integrations/README.md).
-
 
 ## Piloting microFreshener
 
@@ -451,6 +393,91 @@ importer and model tests pass; its full historical suite retains reproduced upst
 team-analysis failures and missing optional Kubernetes-refiner dependencies.
 Security and energy remain unimplemented.
 
+## Scope and limitations
+
+MAZE uses static source evidence, existing contracts and optional annotation-derived
+provider schemas. In particular:
+
+- REST payload checks support scalar and flat DTO shapes within documented bounds.
+  Nested/generic payloads, custom serialization, runtime values and ambiguous media
+  selection can remain unchecked.
+- Graph paths represent possible dependencies. They do not prove request-level chains,
+  deadlocks, call frequency or energy consumption. Cycles use strongly connected
+  components and representative witnesses; path exploration has a work budget.
+- Dynamic URLs, deployment aliases, profiles, reflection and unresolved inheritance
+  limit source resolution. The Java extractor statically inspects explicitly selected
+  per-service dependency JARs; missing ancestors remain unknown.
+  The optional provider generator indexes selected compiled classes/JARs without
+  loading target classes. Source/bytecode correspondence and runtime registration
+  remain explicit limits; independent provider/spec agreement is still pending.
+- Maven analysis handles repository-local parents and properties. External parents,
+  BOMs, profiles and transitive dependencies are not fully resolved; Maven modules
+  are not guaranteed to map one-to-one to deployed services.
+- Python and other non-Java source adapters remain unimplemented. Detected unsupported
+  source retains coverage gaps, including JavaScript/TypeScript module extensions.
+  The source inventory cannot guarantee recognition of every custom construct.
+
+**Energy estimation and security analysis remain research work.** Energy models need
+calibration and uncertainty bounds; security targets, rules and thresholds still need
+to be defined. Neither topology warnings nor code complexity are energy measurements.
+
+## Development
+
+```bash
+make setup
+make check
+```
+
+`make check` runs Ruff, formatting, mypy, unit/integration/E2E tests and actionlint.
+Install actionlint separately; on macOS, use `brew install actionlint`.
+Analyzer tests use isolated fixtures and real scanner tools without building or
+executing the fixture microservices.
+
+For focused checks, use `make lint`, `make typecheck`, `make unit`,
+`make integration` or `make e2e`.
+
+<details>
+<summary>Code structure and evaluation</summary>
+
+| Directory | Responsibility |
+| --- | --- |
+| `orchestrator/core` | Typed facts/results, scanner adapters, service discovery and invocation-scoped caches |
+| `orchestrator/logical_analysis` | Contract, topology and infrastructure validators |
+| `orchestrator/pipeline` | Portable preparation, pillar reports, serialization and gate policy |
+| `orchestrator/cli` | CLI options, validator selection and terminal reporting |
+| `orchestrator/evaluation` | Labeled evaluation and separate runtime evidence workflows |
+| `tests` | Unit, real-scanner integration and CLI regression tests |
+
+Validators return immutable `ValidationResult` objects. Shared runner failures become
+incomplete results; cancellation propagates. Use `to_dict()` at serialization
+boundaries. Standalone graph-validator calls rebuild facts; explicit extraction
+scopes share them within an invocation.
+
+Run the eighteen labeled cross-service source-fragment cases:
+
+```bash
+uv run python -m orchestrator.evaluation \
+  --manifest tests/fixtures/labeled/cross-service/manifest.json \
+  --output /tmp/maze-evaluation.json
+```
+
+Compare the research integrations on twelve labeled Spring/Quarkus cases:
+
+```bash
+uv run python -m orchestrator.evaluation \
+  --manifest tests/fixtures/labeled/integrations/manifest.json \
+  --compare-integrations --output /tmp/maze-integration-comparison.json
+```
+
+This runs native, Code2DFD, AutoOAS and combined preparation with shared deployment
+inputs. It retains prepared bundles beside a new output path and measures each
+case's labeled detector, coverage and preparation time. Finding mismatches or
+engine failures return a nonzero exit status. Partial coverage remains explicit
+and suppresses aggregate precision/recall. These controlled source fragments do
+not establish runtime correctness or general accuracy; see the
+[corpus notes](tests/fixtures/labeled/integrations/README.md).
+
+</details>
 
 
 Topology recovery evaluation can select native and Code2DFD without generating
