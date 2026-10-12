@@ -87,8 +87,8 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
                 (directory / "payload.proto").write_text(payload)
                 (directory / "shop.proto").write_text(rpc)
                 # Target Buf configuration must not trigger remote dependency resolution.
-                (target / name / "maze:buf-yaml").write_text(
-                    "version: v2\ndeps: [maze:buf-build/invalid/must-not-contact]\n"
+                (target / name / "buf.yaml").write_text(
+                    "version: v2\ndeps: [buf.build/invalid/must-not-contact]\n"
                 )
             facts = await extract_buf(target)
             clean, coverage, count = await compare_buf(facts)
@@ -115,7 +115,7 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             )
             for finding in findings:
                 self.assertTrue(finding.issue.startswith("gRPC schema mismatch:"))
-                self.assertTrue(finding.rule_id.startswith("buf."))
+                self.assertTrue(finding.rule_id.startswith("maze:buf-"))
                 self.assertTrue(finding.tool_message)
                 self.assertEqual(finding.to_dict()["issue"], finding.issue)
                 self.assertIn("RPC service: shop.Shop", finding.details)
