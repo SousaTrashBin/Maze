@@ -54,4 +54,3 @@ OpenAPI files, model readers and filters are disabled in the isolated scanner.
 Target dependency JARs never enter its Java classpath. Runtime registration,
 custom serializers, profiles, enum values and unverified source/bytecode linkage
 retain explicit coverage limits; strict coverage does not treat these as complete.
-
