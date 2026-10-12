@@ -1,0 +1,666 @@
+{
+  "schema_version": 4,
+  "label_provenance": "Hand-authored source/configuration oracles defined before execution of MAZE. Declared dependencies and explicit destination selections; not runtime observations or representative accuracy labels.",
+  "cases": [
+    {
+      "id": "spring-acyclic",
+      "target": "spring-acyclic",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Literal A\u2192B\u2192C declarations are acyclic; they need not execute.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "c"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-cycle",
+      "target": "spring-cycle",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Literal A\u2192B\u2192C\u2192A declarations establish a possible dependency cycle.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "c"
+        },
+        {
+          "source": "c",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-parallel",
+      "target": "spring-parallel",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Two A\u2192B declarations collapse to one edge while B\u2192A closes one cycle; retain both locations.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-helper",
+      "target": "spring-helper",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Affirmative imported programmatic client construction/call with literal B destination adds A\u2192B; B\u2192A closes a possible cycle. Unsupported recovery is a measured miss.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        },
+        {
+          "source": "a",
+          "destination": "b"
+        }
+      ],
+      "expected_unresolved": []
+    },
+    {
+      "id": "spring-external",
+      "target": "spring-external",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Explicit URL to reviewed external b.example.invalid overrides local client name b; only B\u2192A is internal.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-profile-prod",
+      "target": "spring-profile-prod",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Explicit prod selects B; B\u2192A closes one cycle. Unselected dev must not leak.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-profile-dev",
+      "target": "spring-profile-dev",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Explicit dev selects C; B\u2192A\u2192C is acyclic. Unselected prod must not leak.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "c"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-supplied",
+      "target": "spring-supplied",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Supplied DESTINATION selects C instead of placeholder default B; B\u2192A\u2192C is acyclic.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "c"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-absent",
+      "target": "spring-absent",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Known-absent DESTINATION permits the default B; B\u2192A closes one cycle.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-omitted",
+      "target": "spring-omitted",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Omitted DESTINATION stays unknown; no A destination/default may be inferred. B\u2192A remains known.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [
+        {
+          "source": "a",
+          "file": "a/src/main/java/sample/Peer.java",
+          "line": 4
+        }
+      ],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-ambiguous",
+      "target": "spring-ambiguous",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Both B and C declare alias peer; A has one unknown destination, not a guessed internal edge.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [],
+      "expected_unresolved": [
+        {
+          "source": "a",
+          "file": "a/src/main/java/sample/Peer.java",
+          "line": 4
+        }
+      ],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "spring-noncall",
+      "target": "spring-noncall",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Compose depends_on and JDBC are deployment/persistence relationships; neither proves an application HTTP edge.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [],
+      "expected_unresolved": []
+    },
+    {
+      "id": "spring-annotation-lookalike",
+      "target": "spring-annotation-lookalike",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "The local custom annotation has no framework client semantics. Only the genuine B\u2192A declaration is a dependency; a guessed A\u2192B/cycle is extra.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": []
+    },
+    {
+      "id": "spring-receiver-lookalike",
+      "target": "spring-receiver-lookalike",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "The local receiver is not an HTTP client and its URL-shaped string returns locally. Only B\u2192A is a dependency.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": []
+    },
+    {
+      "id": "quarkus-acyclic",
+      "target": "quarkus-acyclic",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Literal A\u2192B\u2192C declarations are acyclic; they need not execute.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "c"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-cycle",
+      "target": "quarkus-cycle",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Literal A\u2192B\u2192C\u2192A declarations establish a possible dependency cycle.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "c"
+        },
+        {
+          "source": "c",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-parallel",
+      "target": "quarkus-parallel",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Two A\u2192B declarations collapse to one edge while B\u2192A closes one cycle; retain both locations.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-helper",
+      "target": "quarkus-helper",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Affirmative imported programmatic client construction/call with literal B destination adds A\u2192B; B\u2192A closes a possible cycle. Unsupported recovery is a measured miss.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        },
+        {
+          "source": "a",
+          "destination": "b"
+        }
+      ],
+      "expected_unresolved": []
+    },
+    {
+      "id": "quarkus-external",
+      "target": "quarkus-external",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Explicit URL to reviewed external b.example.invalid overrides local client name b; only B\u2192A is internal.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-profile-prod",
+      "target": "quarkus-profile-prod",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Explicit prod selects B; B\u2192A closes one cycle. Unselected dev must not leak.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-profile-dev",
+      "target": "quarkus-profile-dev",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Explicit dev selects C; B\u2192A\u2192C is acyclic. Unselected prod must not leak.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "c"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-supplied",
+      "target": "quarkus-supplied",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Supplied DESTINATION selects C instead of placeholder default B; B\u2192A\u2192C is acyclic.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "c"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-absent",
+      "target": "quarkus-absent",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Known-absent DESTINATION permits the default B; B\u2192A closes one cycle.",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        },
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-omitted",
+      "target": "quarkus-omitted",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Omitted DESTINATION stays unknown; no A destination/default may be inferred. B\u2192A remains known.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": [
+        {
+          "source": "a",
+          "file": "a/src/main/java/sample/Peer.java",
+          "line": 5
+        }
+      ],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-ambiguous",
+      "target": "quarkus-ambiguous",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Both B and C declare alias peer; A has one unknown destination, not a guessed internal edge.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [],
+      "expected_unresolved": [
+        {
+          "source": "a",
+          "file": "a/src/main/java/sample/Peer.java",
+          "line": 5
+        }
+      ],
+      "deployment_context": "context.json"
+    },
+    {
+      "id": "quarkus-noncall",
+      "target": "quarkus-noncall",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Compose depends_on and JDBC are deployment/persistence relationships; neither proves an application HTTP edge.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [],
+      "expected_unresolved": []
+    },
+    {
+      "id": "quarkus-annotation-lookalike",
+      "target": "quarkus-annotation-lookalike",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "The local custom annotation has no framework client semantics. Only the genuine B\u2192A declaration is a dependency; a guessed A\u2192B/cycle is extra.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": []
+    },
+    {
+      "id": "quarkus-receiver-lookalike",
+      "target": "quarkus-receiver-lookalike",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "The local receiver is not an HTTP client and its URL-shaped string returns locally. Only B\u2192A is a dependency.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "b",
+          "destination": "a"
+        }
+      ],
+      "expected_unresolved": []
+    }
+  ]
+}
