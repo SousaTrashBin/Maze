@@ -45,7 +45,11 @@ final class FactDocument {
 
   record ParseProblem(String file, int line, String problem) implements DtoFact {}
 
-  record Field(String name, String type, int line) {}
+  record Shape(String kind, String name, Shape element) {}
+
+  record Field(String name, String type, int line,
+      @SerializedName("wire_name") String wireName,
+      Boolean serialize, Boolean deserialize, boolean jackson, Shape shape, List<String> limits) {}
 
   record Response(String file, int first, int last, String type, ResponseKind kind, int column) {}
 
