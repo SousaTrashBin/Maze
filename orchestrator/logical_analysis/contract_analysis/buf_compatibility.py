@@ -9,6 +9,7 @@ from orchestrator.core.cache import CURRENT_EXTRACTION
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import ValidationResult
+from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
@@ -46,6 +47,18 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
                 skipped_reason="No existing protobuf contracts found.",
             )
         violations, coverage, _ = await compare_buf(facts)
+        violations = tuple(
+            replace(
+                finding,
+                presentation=replace(
+                    finding.presentation,
+                    sources=source_excerpt(target, finding.file, finding.line_number),
+                ),
+            )
+            if finding.presentation is not None
+            else finding
+            for finding in violations
+        )
         binding = CoverageIssue(
             CoverageReason.UNSUPPORTED,
             ".",

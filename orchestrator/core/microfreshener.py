@@ -267,7 +267,7 @@ async def analyze_microfreshener(
                             severity=Severity.WARNING,
                             file=operation_fact.file,
                             line_number=operation_fact.line,
-                            line_content="Direct client declaration",
+                            line_content="",
                             rule_id=RuleId.MICROFRESHENER_WOBBLY,
                             issue=f"{operation_fact.source} declares an unprotected direct-client operation to {operation_fact.destination}: {operation_fact.operation}.",
                             presentation=FindingPresentation(

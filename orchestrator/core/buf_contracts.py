@@ -93,7 +93,6 @@ async def extract_buf(target: Path, inventory: tuple[Service, ...] | None = None
                 BUF_CONFIG,
                 "--disable-symlinks",
                 "--as-file-descriptor-set",
-                "--exclude-source-info",
                 "--output",
                 str(output),
             )
@@ -140,7 +139,6 @@ async def _compare(
                 "--type",
                 identity,
                 "--as-file-descriptor-set",
-                "--exclude-source-info",
                 "--output",
                 str(output_file),
             )
@@ -167,12 +165,17 @@ async def _compare(
                 raise ScanError("Buf returned malformed compatibility diagnostics")
             locations = dict(zip(right.source_names, right.files, strict=True))
             location = locations.get(row.get("path", ""), f"{right.service} protobuf module")
+            line = row.get("start_line", 0)
+            if type(line) is not int or line < 0:
+                raise ScanError("Buf returned malformed source coordinates")
+            if row.get("path", "") not in locations:
+                line = 0
             findings.append(
                 Violation(
                     severity=severity,
                     file=location,
-                    line_number=0,
-                    line_content=identity,
+                    line_number=line,
+                    line_content="",
                     issue=f"gRPC schema mismatch: {buf_message(row['message'])}",
                     details=(
                         f"RPC service: {identity}",
