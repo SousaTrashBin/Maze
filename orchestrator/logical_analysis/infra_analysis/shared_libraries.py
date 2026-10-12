@@ -6,6 +6,7 @@ from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.maven import projects
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 
 
@@ -33,6 +34,7 @@ class SharedLibrariesValidator(InfraAnalysisValidator):
                     users[key].add(str(path.parent))
         violations = [
             Violation(
+                rule_id=RuleId.SHARED_LIBRARY,
                 severity=Severity.WARNING,
                 file="pom.xml (Multiple Modules)",
                 line_number=0,

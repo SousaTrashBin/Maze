@@ -7,6 +7,7 @@ from typing import Any
 
 from orchestrator.core.models import Severity, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.rules import external_rule_id
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.toolchain import run_tool
 
@@ -82,7 +83,7 @@ async def compare_openapi(
                         line_number=0,
                         line_content=location,
                         issue=f"OpenAPI compatibility: {row['text']}",
-                        rule_id=f"oasdiff.{row['id']}",
+                        rule_id=external_rule_id("oasdiff", row["id"]),
                         tool_message=row["text"],
                         presentation=FindingPresentation(
                             identity=(

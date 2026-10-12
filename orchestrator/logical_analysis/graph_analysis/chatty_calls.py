@@ -10,6 +10,7 @@ from orchestrator.core.java_facts import JavaResponseKind
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import RestOperation, rest_facts
+from orchestrator.core.rules import RuleId
 
 
 class ChattyCallsValidator(BaseValidator):
@@ -49,6 +50,7 @@ class ChattyCallsValidator(BaseValidator):
             call = candidates[0]
             violations.append(
                 Violation(
+                    rule_id=RuleId.LOOP_CALL,
                     severity=Severity.WARNING,
                     file=loop.file,
                     line_number=loop.line,

@@ -12,6 +12,7 @@ from orchestrator.core.java_facts import JavaEndpoint
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.openapi_generation import GenerationEngine, generation_coverage
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     _resolve,
     effective_operation_paths,
@@ -164,7 +165,7 @@ class ProviderSpecDriftValidator(BaseValidator):
                         file=source.file,
                         line_number=source.line,
                         line_content="",
-                        rule_id=self.check_id,
+                        rule_id=RuleId.PROVIDER_DRIFT,
                         issue=f"{service} generates {method} {observed[method, path]}, which its declared OpenAPI contract does not document.",
                         details=(
                             f"Declared contracts: {', '.join(document.paths) or 'path unavailable'}",

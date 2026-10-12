@@ -9,6 +9,7 @@ from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
+from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
 from orchestrator.core.topology import ServiceCall
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
@@ -77,6 +78,7 @@ class CyclicDependencyValidator(GraphAnalysisValidator):
                     unavailable.append(relationship)
             violations.append(
                 Violation(
+                    rule_id=RuleId.CYCLE,
                     severity=Severity.WARNING,
                     file="Topology Graph",
                     line_number=0,

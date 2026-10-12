@@ -8,6 +8,7 @@ from orchestrator.core.cache import CURRENT_EXTRACTION
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.protobuf import ProtoContract, ProtoService, extract_protobuf
+from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
@@ -128,6 +129,7 @@ class GrpcCompatibilityValidator(ContractAnalysisValidator):
                 for issue in differences(left, first, right, second):
                     violations.append(
                         Violation(
+                            rule_id=RuleId.GRPC_COMPATIBILITY,
                             severity=Severity.WARNING,
                             file=right.file,
                             line_number=second.methods[0].line if second.methods else 1,

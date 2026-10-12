@@ -3,6 +3,7 @@ from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
@@ -67,6 +68,7 @@ class MessageChainsValidator(GraphAnalysisValidator):
             )
             violations.append(
                 Violation(
+                    rule_id=RuleId.CHAIN_BUDGET,
                     severity=Severity.WARNING,
                     file="Topology Graph",
                     line_number=0,
@@ -77,6 +79,7 @@ class MessageChainsValidator(GraphAnalysisValidator):
         for path, chain_str in zip(sorted(unique_chains), maximal_chains, strict=True):
             violations.append(
                 Violation(
+                    rule_id=RuleId.CHAIN,
                     severity=Severity.WARNING,
                     file="Topology Graph",
                     line_number=0,

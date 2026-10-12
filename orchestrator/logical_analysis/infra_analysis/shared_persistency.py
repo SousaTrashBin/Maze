@@ -6,6 +6,7 @@ from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.databases import DatabaseExtraction, extract_databases, normalize_database
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
+from orchestrator.core.rules import RuleId
 from orchestrator.core.services import discover_services
 from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 
@@ -39,6 +40,7 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
             source_excerpts[reference.identity].extend(reference.sources)
         violations = [
             Violation(
+                rule_id=RuleId.SHARED_DATABASE,
                 severity=Severity.WARNING,
                 file="Multiple Services",
                 line_number=0,

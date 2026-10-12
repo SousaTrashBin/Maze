@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Any
 
 from orchestrator.core.models import Severity, Violation
+from orchestrator.core.rules import RuleId
 
 type OpenApiDocument = dict[str, Any]
 
@@ -28,6 +29,7 @@ class OpenApiCompatibility:
         self._violations.append(
             Violation(
                 severity=severity,
+                rule_id=RuleId.OPENAPI_COMPATIBILITY,
                 file=f"{service} OpenAPI Spec",
                 line_number=0,
                 line_content=location,

@@ -5,6 +5,7 @@ from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.maven import projects
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
@@ -46,6 +47,7 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
             if web and (not api):
                 violations.append(
                     Violation(
+                        rule_id=RuleId.OPENAPI_TOOLING,
                         severity=Severity.WARNING,
                         file=str(path),
                         line_number=0,

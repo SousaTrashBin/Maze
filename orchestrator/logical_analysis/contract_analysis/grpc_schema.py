@@ -8,6 +8,7 @@ from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.rules import RuleId
 from orchestrator.core.services import discover_services, owner
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
@@ -78,24 +79,28 @@ class GrpcSchemaValidator(ContractAnalysisValidator):
                 (
                     not declarations.has_syntax,
                     "Missing syntax/edition declaration",
+                    RuleId.PROTO_SYNTAX,
                     "Proto syntax/edition is implicit or unrecognized. Proto2, proto3 and editions are valid; this is a hygiene check.",
                 ),
                 (
                     not declarations.has_package,
                     "Missing package declaration",
-                    "GRPC Namespace Smell: .proto file lacks a package declaration, risking namespace collisions.",
+                    RuleId.PROTO_PACKAGE,
+                    "Protobuf file has no package declaration; review namespace collisions.",
                 ),
                 (
                     self._java_service(target, relative) and not declarations.has_java_package,
                     "Missing java_package option",
+                    RuleId.PROTO_JAVA_PACKAGE,
                     "Consider an explicit java_package namespace for Java generation.",
                 ),
             )
-            for missing, snippet, message in checks:
+            for missing, snippet, rule_id, message in checks:
                 if missing:
                     violations.append(
                         Violation(
                             severity=Severity.WARNING,
+                            rule_id=rule_id,
                             file=str(relative),
                             line_number=1,
                             line_content=snippet,

@@ -6,6 +6,7 @@ from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import rest_facts
+from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
@@ -47,6 +48,7 @@ class JsonSchemaValidator(ContractAnalysisValidator):
             elif not payload.validated:
                 violations.append(
                     Violation(
+                        rule_id=RuleId.JSON_VALIDATION,
                         severity=Severity.WARNING,
                         file=payload.file,
                         line_number=payload.line,
