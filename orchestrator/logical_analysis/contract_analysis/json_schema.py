@@ -7,6 +7,7 @@ from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import rest_facts
 from orchestrator.core.rules import RuleId
+from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
@@ -52,8 +53,14 @@ class JsonSchemaValidator(ContractAnalysisValidator):
                         severity=Severity.WARNING,
                         file=payload.file,
                         line_number=payload.line,
-                        line_content=f"{payload.type} {payload.parameter}",
+                        line_content="",
                         presentation=FindingPresentation(
+                            sources=source_excerpt(
+                                Path(target_dir).resolve(),
+                                payload.file,
+                                payload.line,
+                                payload.service,
+                            ),
                             # These facts lack method/parameter columns; two
                             # same-line declarations can otherwise collide.
                             identity=None,

@@ -39,6 +39,7 @@ class HardcodedEndpointsValidator(InfraAnalysisValidator):
                     violation,
                     presentation=FindingPresentation(
                         identity=None,
+                        sources=violation.presentation.sources if violation.presentation else (),
                         title=violation.issue or "Hardcoded endpoint finding",
                         category=violation.rule_id or self.check_id,
                         entities=(
