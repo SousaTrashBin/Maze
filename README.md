@@ -154,11 +154,39 @@ finding, location, rule and evidence, including informational findings.
 extractor capabilities. `--debug` is an alias for debug and takes precedence when
 combined with `--view`. Presentation never changes severity or gate decisions.
 
-Finding rule IDs use canonical `maze:<descriptive-kebab-case-key>` identifiers,
-independently of gate check IDs. The [rule catalog](orchestrator/core/rules.py)
-provides names and review guidance. Pillar schema 4 rejects older gate artifacts
-and legacy rule IDs; regenerate reports and update rule-specific benchmark labels.
-No aliases are supplied. Check IDs and gate inventories remain unchanged.
+Findings use canonical `maze:<descriptive-kebab-case-key>` rule IDs and Sonar-style
+“X should …” titles, with a specific message, retained source context, and `Help:`
+guidance. Analyzer failures appear first; findings sort by severity, then review
+priority (contract compatibility, architectural coupling, supporting declarations).
+Priority affects presentation only. Check IDs and gate inventories remain stable.
+
+Overview shows every investigation group, but at most three distinct observations,
+two representative source frames and six source lines per frame. Omitted evidence
+is counted explicitly; `--view detailed` and JSON retain every finding and location.
+Similar prose alone never supplies a grouping identity. Structured lists show four
+entries by default and all entries in detailed/debug.
+
+Both entrypoints support `--no-color` and `NO_COLOR`. Ordinary Unicode needs no
+special font; dumb terminals and incompatible stream encodings use ASCII ornaments.
+Saved text is independent of terminal capabilities and contains no ANSI styling.
+
+**Migration:** pillar schema 4 rejects older gate artifacts and legacy finding IDs.
+Regenerate reports and update rule-specific benchmark labels; no aliases are supplied.
+Prepared artifacts are checked against the updated analyzer fingerprint as usual.
+
+| Previous finding rule ID | Canonical replacement |
+| --- | --- |
+| `rest.request_compatibility` | `maze:rest-request-compatible` |
+| `contract.rest_compatibility` (display fallback) | `maze:rest-route-declared`, `maze:rest-method-declared`, `maze:rest-response-compatible`, or a parameter-specific rule |
+| `contract.provider_spec_drift` | `maze:provider-contract-matches-source` |
+| `buf.FIELD_*` / `buf.RPC_*` | `maze:buf-<lowercase-kebab-key>` |
+| `oasdiff.<key>` | `maze:oasdiff-<key>` |
+| Semgrep hardcoded endpoint rules | `maze:endpoints-configurable` |
+| `research.microfreshener.wobbly` | `maze:microfreshener-client-resilience` |
+| `research.microfreshener.shared_persistency` | `maze:microfreshener-database-owned-by-service` |
+
+The full built-in catalog is in
+[`orchestrator/core/rules.py`](orchestrator/core/rules.py).
 
 ```bash
 uv run python main.py --target /path/to/services --all --view overview
