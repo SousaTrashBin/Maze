@@ -222,11 +222,11 @@
     "sha256": "564223030a4b95f88c0840a288811474dc0735bd33cecbdc6784dbabf631c1cf"
   },
   "autooas": {
-    "version": "ee7ae0d7bde38e7aba5bd16c6c02252a62982282",
+    "version": "2c881a508037779d3e1f420662e89d9491a64637",
     "upstream": "https://github.com/MSA-API-Management/AutoOAS",
     "fork": "https://github.com/SousaTrashBin/AutoOAS",
-    "url": "https://codeload.github.com/SousaTrashBin/AutoOAS/tar.gz/ee7ae0d7bde38e7aba5bd16c6c02252a62982282",
-    "sha256": "44d3781e7f39c80097b504dd24754991c27b2e67c577f067dc07b7f0cd53382b",
+    "url": "https://codeload.github.com/SousaTrashBin/AutoOAS/tar.gz/2c881a508037779d3e1f420662e89d9491a64637",
+    "sha256": "f94dec9fb8fcfa81fe474a05951ff9160d6d5a53f9eb0efedc8842080c4d6645",
     "jars": [
       {
         "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar",

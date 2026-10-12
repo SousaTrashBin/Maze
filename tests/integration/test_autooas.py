@@ -113,6 +113,40 @@ def subject(root):
 
 
 class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_installed_provider_preserves_access_ignore_false_and_records(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            subject(root)
+            for framework in ("spring", "quarkus"):
+                source = root / framework / "src/main/java/example"
+                (source / "Payload.java").write_text(
+                    "package example; import com.fasterxml.jackson.annotation.*;\n"
+                    "public class Payload {\n"
+                    "@JsonProperty(access=JsonProperty.Access.READ_ONLY) public String id;\n"
+                    "@JsonProperty(access=JsonProperty.Access.WRITE_ONLY) public String secret;\n"
+                    "@JsonIgnore(false) public String visible;\n"
+                    "@JsonIgnore public String hidden;\n"
+                    "public java.util.List<Item> items; }\n"
+                )
+                (source / "Item.java").write_text(
+                    "package example; import com.fasterxml.jackson.annotation.JsonProperty;\n"
+                    'public record Item(@JsonProperty("wire_count") int count) {}\n'
+                )
+            before = fingerprint(root)
+            for framework in ("spring", "quarkus"):
+                with self.subTest(framework=framework):
+                    generated = await generate_autooas(
+                        root, (f"{framework}/src/main/java",), framework, "/", "default"
+                    )
+                    schemas = json.loads(generated.document)["components"]["schemas"]
+                    fields = schemas["Payload"]["properties"]
+                    self.assertIs(fields["id"].get("readOnly"), True)
+                    self.assertIs(fields["secret"].get("writeOnly"), True)
+                    self.assertIn("visible", fields)
+                    self.assertNotIn("hidden", fields)
+                    self.assertEqual(set(schemas["Item"]["properties"]), {"wire_count"})
+            self.assertEqual(fingerprint(root), before)
+
     async def test_real_schemas_reuse_and_cross_service_feedback(self):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
             base = Path(temporary).resolve()
