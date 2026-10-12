@@ -58,7 +58,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {
@@ -344,6 +344,9 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
                 "query_parameters": tuple(op["query_parameters"]),
                 "header_parameters": tuple(op["header_parameters"]),
                 "response_kind": JavaResponseKind(op["response_kind"]),
+                "contract_coverage_reason": CoverageReason(op["contract_coverage_reason"])
+                if op["contract_coverage_reason"] is not None
+                else None,
                 "request_media": tuple(op["request_media"])
                 if op["request_media"] is not None
                 else None,

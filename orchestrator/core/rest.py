@@ -10,7 +10,7 @@ from orchestrator.core.capabilities import ExtractionCapability, extraction_capa
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.deployment import DestinationKind
+from orchestrator.core.deployment import DestinationKind, current_context
 from orchestrator.core.java_facts import (
     HttpReceiverKind,
     JavaClient,
@@ -49,6 +49,10 @@ class RestOperation:
     request_present: bool | None = None
     request_media: tuple[str, ...] | None = None
     column: int = 0
+    contract_owner: str | None = None
+    contract_path: str | None = None
+    contract_detail: str | None = None
+    contract_coverage_reason: CoverageReason | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +324,75 @@ def _route_uri(value: str | None) -> tuple[str | None, tuple[str, ...], bool]:
     )
 
 
+def _bind_contract(call: RestOperation, resolver: ServiceResolver, value: str) -> RestOperation:
+    """Keep deployed destinations separate from reviewed contract ownership."""
+    from orchestrator.core.cache import CURRENT_EXTRACTION
+
+    cache = CURRENT_EXTRACTION.get()
+    context = current_context(cache.target) if cache else None
+    if (
+        context is None
+        or "maze.selected-context" not in resolver.configs[call.source]
+        or "maze.unsupported-config" in resolver.configs[call.source]
+        or "://" not in value
+        or any(token in value for token in ("${", "#{"))
+    ):
+        return call
+    parsed = urlsplit(value)
+    routes = context.matching_routes(
+        parsed._replace(path=call.path or parsed.path, query="", fragment="").geturl()
+    )
+    if not routes:
+        if any(urlsplit(r.prefix).hostname == parsed.hostname for r in context.routes):
+            return replace(
+                call,
+                contract_detail="No reviewed gateway route matches the request path.",
+                contract_coverage_reason=CoverageReason.DYNAMIC_DESTINATION,
+            )
+        return call
+    choices = {(r.destination, r.contract_service, r.contract_file, r.rewrites) for r in routes}
+    if len(choices) != 1:
+        return replace(
+            call,
+            contract_detail="Matching gateway routes disagree on destination, contract or rewrites.",
+            contract_coverage_reason=CoverageReason.AMBIGUOUS_SERVICE,
+        )
+    route = routes[0]
+    if call.path is None:
+        return replace(
+            call,
+            contract_detail="Gateway request path is unresolved.",
+            contract_coverage_reason=CoverageReason.UNKNOWN_SCHEMA,
+        )
+    path, reason = route.forward_path(call.path)
+    if reason:
+        return replace(
+            call, contract_detail=reason, contract_coverage_reason=CoverageReason.UNSUPPORTED
+        )
+    contract_owner: str | None
+    if route.contract_file is not None:
+        contract_owner = "external:" + route.contract_file
+    else:
+        root = route.contract_service or route.destination
+        owners = {s.name for s in cache.java_services if s.root == root} if cache else set()
+        contract_owner = next(iter(owners)) if len(owners) == 1 else None
+    if contract_owner is None:
+        return replace(
+            call,
+            contract_path=path,
+            contract_detail="External destination has no reviewed provider contract binding.",
+            contract_coverage_reason=CoverageReason.MISSING_CONTRACT,
+        )
+    return replace(
+        call,
+        contract_owner=contract_owner,
+        contract_path=path,
+        contract_detail="Provider contract and ordered path rewrites are explicitly selected in "
+        + context.manifest
+        + "; remote deployment identity is not independently verified.",
+    )
+
+
 def _ast_client(
     client: JavaClient, source: str, resolver: ServiceResolver, default_key: str = ""
 ) -> tuple[tuple[RestOperation, ...], tuple[HttpClientBinding, ...], tuple[CoverageIssue, ...]]:
@@ -458,18 +531,22 @@ def _ast_client(
             params,
         )
         operations.append(
-            RestOperation(
-                source,
-                destination,
-                client.file,
-                method.first,
-                http_method,
-                path,
-                tuple(dict.fromkeys((*query, *mapping_query, *class_query, *method_query))),
-                tuple(headers),
-                query_known=query_known,
-                response_type=method.return_type,
-                column=method.column,
+            _bind_contract(
+                RestOperation(
+                    source,
+                    destination,
+                    client.file,
+                    method.first,
+                    http_method,
+                    path,
+                    tuple(dict.fromkeys((*query, *mapping_query, *class_query, *method_query))),
+                    tuple(headers),
+                    query_known=query_known,
+                    response_type=method.return_type,
+                    column=method.column,
+                ),
+                resolver,
+                value,
             )
         )
     return tuple(operations), bindings, tuple(coverage)
@@ -672,24 +749,28 @@ def extract_rest(
                     )
                 )
             operations.append(
-                RestOperation(
-                    source,
-                    resolver.resolve(source, value) if value else None,
-                    relative.as_posix(),
-                    candidate.line,
-                    {
-                        "put": "PUT",
-                        "delete": "DELETE",
-                        "headForHeaders": "HEAD",
-                        "optionsForAllow": "OPTIONS",
-                    }.get(call_name, "GET" if call_name.startswith("get") else "POST"),
-                    path,
-                    tuple(name for name, _ in parse_qsl(parsed.query, keep_blank_values=True)),
-                    query_known=bool(literal) and not template,
-                    response_type=response[1] if response else None,
-                    response_kind=JavaResponseKind.CALL,
-                    column=candidate.column,
-                    call_name=call_name,
+                _bind_contract(
+                    RestOperation(
+                        source,
+                        resolver.resolve(source, value) if value else None,
+                        relative.as_posix(),
+                        candidate.line,
+                        {
+                            "put": "PUT",
+                            "delete": "DELETE",
+                            "headForHeaders": "HEAD",
+                            "optionsForAllow": "OPTIONS",
+                        }.get(call_name, "GET" if call_name.startswith("get") else "POST"),
+                        path,
+                        tuple(name for name, _ in parse_qsl(parsed.query, keep_blank_values=True)),
+                        query_known=bool(literal) and not template,
+                        response_type=response[1] if response else None,
+                        response_kind=JavaResponseKind.CALL,
+                        column=candidate.column,
+                        call_name=call_name,
+                    ),
+                    resolver,
+                    value,
                 )
             )
         if java is not None:
@@ -896,18 +977,22 @@ def extract_rest(
                 params,
             )
             operations.append(
-                RestOperation(
-                    source,
-                    destination,
-                    relative.as_posix(),
-                    text.count("\n", 0, method.start()) + 1,
-                    http_method,
-                    path,
-                    tuple(dict.fromkeys((*query, *mapping_query, *class_query, *method_query))),
-                    tuple(headers),
-                    query_known=query_known,
-                    response_type=method["return"].strip(),
-                    column=_java_column(original, method.start("name")),
+                _bind_contract(
+                    RestOperation(
+                        source,
+                        destination,
+                        relative.as_posix(),
+                        text.count("\n", 0, method.start()) + 1,
+                        http_method,
+                        path,
+                        tuple(dict.fromkeys((*query, *mapping_query, *class_query, *method_query))),
+                        tuple(headers),
+                        query_known=query_known,
+                        response_type=method["return"].strip(),
+                        column=_java_column(original, method.start("name")),
+                    ),
+                    resolver,
+                    value,
                 )
             )
     capabilities, applicability_coverage = extraction_capabilities(target, inventory)

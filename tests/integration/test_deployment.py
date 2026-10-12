@@ -19,6 +19,147 @@ from tests.support import require_semgrep, tool_environment
 
 
 class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_external_generated_contracts_check_both_frameworks_without_internal_edges(self):
+        require_semgrep()
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
+            base = Path(temporary).resolve()
+            root = base / "source"
+            subject(root)
+            (root / "deployment.yaml").write_text("reviewed: serverless\n")
+            (root / "consumer/src/main/resources/application.properties").write_text(
+                "quarkus.application.name=consumer\npeer/mp-rest/url=${PEER_URL}\n"
+            )
+            (root / "consumer/src/main/java/Peer.java").write_text(
+                "package example;\nimport jakarta.ws.rs.*;\n"
+                "import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;\n"
+                '@RegisterRestClient(configKey="peer") public interface Peer {\n'
+                '@GET @Path("/player/{id}") String good(@PathParam("id") String id);\n'
+                '@GET @Path("/playe/{id}") String bad(@PathParam("id") String id);\n}\n'
+            )
+            (root / "provider/src/main/java/Peer.java").write_text(
+                "package example;\nimport org.springframework.web.bind.annotation.*;\n"
+                "import org.springframework.cloud.openfeign.FeignClient;\n"
+                '@FeignClient(name="remote", url="${PEER_URL}") public interface Peer {\n'
+                '@GetMapping("/player/{id}") String good(@PathVariable("id") String id);\n'
+                '@GetMapping("/playe/{id}") String bad(@PathVariable("id") String id);\n}\n'
+            )
+            (root / "provider/src/main/java/Players.java").write_text(
+                "package example;\nimport org.springframework.web.bind.annotation.*;\n"
+                "@RestController public class Players {\n"
+                '@GetMapping("/player/{id}") public String get(@PathVariable("id") String id) '
+                '{ throw new IllegalStateException("Target must not execute"); }\n}\n'
+            )
+            (root / "provider/src/main/resources/application.properties").write_text(
+                "spring.application.name=provider\nserver.servlet.context-path=/function\n"
+            )
+            context = root / "maze-context.json"
+            context.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "name": "serverless",
+                        "sources": ["deployment.yaml"],
+                        "services": [
+                            {
+                                "root": service,
+                                "framework": framework,
+                                "profile": "prod",
+                                "config_files": [
+                                    f"{service}/src/main/resources/application.properties"
+                                ],
+                                "environment": {"PEER_URL": "http://gateway/api"},
+                            }
+                            for service, framework in (
+                                ("consumer", "quarkus"),
+                                ("provider", "spring"),
+                            )
+                        ],
+                        "routes": [
+                            {
+                                "prefix": "http://gateway/api",
+                                "destination": None,
+                                "contract": {"service": "provider"},
+                                "rewrites": [
+                                    {"kind": "strip_prefix", "value": "/api"},
+                                    {"kind": "add_prefix", "value": "/function"},
+                                ],
+                            }
+                        ],
+                    }
+                )
+            )
+            generation = root / "maze-autooas.json"
+            generation.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "services": {
+                            "provider": {
+                                "generator": "autooas",
+                                "framework": "spring",
+                                "sources": ["provider/src/main/java"],
+                                "preparation": "source only",
+                                "context_path": "/function",
+                                "profile": "prod",
+                            }
+                        },
+                    }
+                )
+            )
+            prepared = await prepare(
+                root,
+                deployment_manifest=context,
+                generation_manifest=generation,
+                contract_source=ContractSource.GENERATED,
+                use_code2dfd=True,
+            )
+            self.assertEqual(len(prepared.model.rest.operations), 4)
+            for call in prepared.model.rest.operations:
+                self.assertIsNone(call.destination)
+                self.assertEqual(call.contract_owner, "provider")
+                self.assertTrue(call.contract_path.startswith("/function/"))
+            self.assertTrue(
+                all(
+                    b.destination_kind is DestinationKind.EXTERNAL and b.destination is None
+                    for b in prepared.model.rest.clients
+                )
+            )
+            self.assertTrue(
+                all(
+                    f.destination is None
+                    for f in prepared.model.architecture.flows
+                    if f.kind == "HTTP"
+                )
+            )
+            report = await analyze(prepared, Pillar.LOGICAL)
+            result = next(
+                r for r in report.analysis.results if r.check_id == "contract.rest_compatibility"
+            )
+            self.assertEqual(len(result.violations), 2)
+            self.assertTrue(all("/function/playe/{id}" in v.issue for v in result.violations))
+            self.assertEqual(
+                {
+                    e.value
+                    for v in result.violations
+                    for e in v.presentation.entities
+                    if e.label == "Public request"
+                },
+                {"GET /api/playe/{id}"},
+            )
+            self.assertNotIn("http://gateway", json.dumps(prepared.to_dict()))
+            prepared.save(base / "prepared")
+            loaded = PreparedAnalysis.load(base / "prepared", root)
+            self.assertEqual(loaded.model.rest, prepared.model.rest)
+            reloaded_report = await analyze(loaded, Pillar.LOGICAL)
+            self.assertEqual(
+                next(
+                    r
+                    for r in reloaded_report.analysis.results
+                    if r.check_id == "contract.rest_compatibility"
+                ).violations,
+                result.violations,
+            )
+
     async def test_selected_context_engine_agreement_relocation_and_tampering(self):
         require_semgrep()
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):

@@ -12,6 +12,7 @@ from orchestrator.core.cache import CURRENT_EXTRACTION
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.deployment import current_context
 from orchestrator.core.resolution import ServiceResolver
 from orchestrator.core.services import Service, discover_services, owner, service_aliases
 
@@ -100,12 +101,26 @@ class OpenApiSpecRepository:
         paths: dict[str, tuple[str, ...]] = {}
         coverage: list[CoverageIssue] = []
         candidates = set(explicit)
+        context = current_context(directory)
+        external_files = (
+            {
+                directory / route.contract_file
+                for route in context.routes
+                if route.contract_file is not None
+            }
+            if context is not None and directory == context.target
+            else set()
+        )
         candidates.update(
             path
             for path in directory.rglob("*")
             if path.is_file() and (path.name.lower() in NAMES or _GENERATED.fullmatch(path.name))
         )
         for path in sorted(candidates):
+            if path in external_files:
+                if path in explicit:
+                    raise ValueError("External route contract is also assigned to a local service")
+                continue
             rel = path.relative_to(directory)
             if path not in explicit and any(part in _IGNORED for part in rel.parts):
                 continue
@@ -142,6 +157,11 @@ class OpenApiSpecRepository:
                 )
             specs[service] = data
             paths[service] = (*paths.get(service, ()), rel.as_posix())
+        for path in sorted(external_files):
+            relative = path.relative_to(directory).as_posix()
+            key = "external:" + relative
+            specs[key] = _document(path, directory)
+            paths[key] = (relative,)
         self.coverage = tuple(coverage)
         self.paths = paths
         if cache is not None:
