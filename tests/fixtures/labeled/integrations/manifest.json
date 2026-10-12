@@ -1,0 +1,198 @@
+{
+  "schema_version": 3,
+  "label_provenance": "Hand-authored controlled Spring/Quarkus source-declaration mutations. Expected routes and dependency cycles are specified from fixture declarations, independently of analyzer outputs. Not expert-reviewed real deployments or dynamic ground truth. Stale contracts are intentional experimental inputs.",
+  "cases": [
+    {
+      "id": "spring-aligned-clean",
+      "target": "spring-aligned-clean",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "spring-aligned-broken",
+      "target": "spring-aligned-broken",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "issue": "producer does not declare REST path /api/removed.",
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/example/Peer.java"
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "spring-stale-clean",
+      "target": "spring-stale-clean",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "spring-stale-broken",
+      "target": "spring-stale-broken",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "issue": "producer does not declare REST path /api/removed.",
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/example/Peer.java"
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "spring-acyclic",
+      "target": "spring-acyclic",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Both source-owned clients form a directed cycle; removing the producer client is the acyclic control.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "spring-cycle",
+      "target": "spring-cycle",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Both source-owned clients form a directed cycle; removing the producer client is the acyclic control.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "quarkus-aligned-clean",
+      "target": "quarkus-aligned-clean",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "quarkus-aligned-broken",
+      "target": "quarkus-aligned-broken",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "issue": "producer does not declare REST path /api/removed.",
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/example/Peer.java"
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "quarkus-stale-clean",
+      "target": "quarkus-stale-clean",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "quarkus-stale-broken",
+      "target": "quarkus-stale-broken",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "issue": "producer does not declare REST path /api/removed.",
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/example/Peer.java"
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "quarkus-acyclic",
+      "target": "quarkus-acyclic",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Both source-owned clients form a directed cycle; removing the producer client is the acyclic control.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "quarkus-cycle",
+      "target": "quarkus-cycle",
+      "detector": "cycle",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Both source-owned clients form a directed cycle; removing the producer client is the acyclic control.",
+      "generation_manifest": "generation.json",
+      "deployment_context": "context.json",
+      "expected_findings": [
+        {
+          "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock.",
+          "severity": "WARNING",
+          "file": "Topology Graph"
+        }
+      ],
+      "expected_coverage": []
+    }
+  ]
+}

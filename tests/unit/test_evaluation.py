@@ -1,13 +1,17 @@
 """Labels and coverage must not turn missing evidence into clean results."""
 
 import json
+import shutil
 import tempfile
 import unittest
 from itertools import permutations
 from pathlib import Path
+from unittest.mock import patch
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.scanner import ScanError
+from orchestrator.evaluation.comparison import compare
 from orchestrator.evaluation.manifest import (
     Detector,
     ExpectedCoverage,
@@ -16,6 +20,7 @@ from orchestrator.evaluation.manifest import (
     load_manifest,
 )
 from orchestrator.evaluation.results import count_case
+from tests.support import PROJECT_ROOT
 
 
 class EvaluationTests(unittest.TestCase):
@@ -141,3 +146,98 @@ class EvaluationTests(unittest.TestCase):
             save([row | {"expected_findings": [{}]}])
             with self.assertRaisesRegex(ValueError, "require issue or rule_id"):
                 load_manifest(manifest)
+
+    def test_preparation_inputs_cannot_escape_the_case_or_use_symlinks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            source = root / "source"
+            source.mkdir()
+            (source / "context.json").write_text("{}")
+            (source / "alias.json").symlink_to(source / "context.json")
+            manifest = root / "manifest.json"
+            row = dict(
+                id="case",
+                target="source",
+                detector="rest",
+                frameworks=["spring"],
+                rationale="Known input",
+                expected_findings=[],
+            )
+            for field in ("generation_manifest", "deployment_context"):
+                for value in (
+                    "../source/context.json",
+                    str(source / "context.json"),
+                    "alias.json",
+                    "missing.json",
+                ):
+                    with self.subTest(field=field, value=value):
+                        manifest.write_text(
+                            json.dumps(
+                                dict(
+                                    schema_version=3,
+                                    label_provenance="Source labels",
+                                    cases=[row | {field: value}],
+                                )
+                            )
+                        )
+                        with self.assertRaisesRegex(ValueError, "case-local JSON"):
+                            load_manifest(manifest)
+            manifest.write_text(
+                json.dumps(
+                    dict(
+                        schema_version=3,
+                        label_provenance="Source labels",
+                        cases=[row | {"deployment_context": "context.json"}],
+                    )
+                )
+            )
+            self.assertEqual(load_manifest(manifest).cases[0].deployment_context, "context.json")
+
+
+class IntegrationComparisonFailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_source_changes_between_variants_abort_the_comparison(self):
+        fixture = PROJECT_ROOT / "tests/fixtures/labeled/integrations"
+        labels = json.loads((fixture / "manifest.json").read_text())
+        cases = labels["cases"][:2]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            for case in cases:
+                shutil.copytree(fixture / case["target"], root / "corpus" / case["target"])
+            manifest = root / "corpus/manifest.json"
+            manifest.write_text(json.dumps(labels | {"cases": cases}))
+            calls = 0
+
+            async def unavailable(*args, **kwargs):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    (root / "corpus" / cases[0]["target"] / "mutation.txt").write_text("changed")
+                raise ScanError("Engine unavailable")
+
+            with patch("orchestrator.evaluation.comparison.prepare", side_effect=unavailable):
+                with self.assertRaisesRegex(ValueError, "source changed"):
+                    await compare(manifest, root / "result.json")
+
+    async def test_preparation_failure_is_unevaluated_and_never_a_false_negative(self):
+        fixture = PROJECT_ROOT / "tests/fixtures/labeled/integrations"
+        labels = json.loads((fixture / "manifest.json").read_text())
+        case = next(c for c in labels["cases"] if c["id"] == "spring-stale-broken")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            shutil.copytree(fixture / case["target"], root / "corpus" / case["target"])
+            manifest = root / "corpus/manifest.json"
+            manifest.write_text(json.dumps(labels | {"cases": [case]}))
+            with patch(
+                "orchestrator.evaluation.comparison.prepare",
+                side_effect=ScanError("Engine unavailable"),
+            ):
+                result = await compare(manifest, root / "result.json")
+            for variant in result["variants"]:
+                self.assertEqual(variant["counts"]["incomplete_cases"], 1)
+                self.assertEqual(variant["counts"]["false_negative"], 0)
+                self.assertEqual(variant["counts"]["true_negative_cases"], 0)
+                self.assertIsNone(variant["precision"])
+                self.assertIsNone(variant["analysis_seconds"])
+                row = variant["cases"][0]
+                self.assertIn("Engine unavailable", row["failure_reason"])
+                self.assertIsNone(row["preparation_fingerprint"])
