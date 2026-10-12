@@ -450,3 +450,30 @@ are excluded, so Helm does not inherit Compose mounts. The fork's focused detect
 importer and model tests pass; its full historical suite retains reproduced upstream
 team-analysis failures and missing optional Kubernetes-refiner dependencies.
 Security and energy remain unimplemented.
+
+
+
+Topology recovery evaluation can select native and Code2DFD without generating
+provider contracts:
+
+```sh
+uv run python -m orchestrator.evaluation \
+  --manifest tests/fixtures/labeled/topology/manifest.json \
+  --compare-integrations --variant native --variant code2dfd \
+  --output /tmp/maze-topology-comparison.json
+```
+
+`--variant` is repeatable and requires `--compare-integrations`. Without it, the
+existing four variants run and AutoOAS generation manifests are required. Evaluation
+manifest schema 4 adds owned dependency/unresolved-location labels; schemas 1–3
+remain supported. Comparison reports use schema 4 and retain unique edges, every
+source evidence location, external/unknown classification, supplied-binding
+attribution and cycle witnesses. Missing recoveries remain visible; engine failures
+are incomplete cases rather than misses. Supplied Code2DFD destination bindings
+are corroboration, not independently recovered destinations. These static
+source-fragment cases do not establish executed calls or representative accuracy.
+The normal CI gate and preparation schema remain unchanged.
+
+Schema-4 topology labels require comparison mode. Select `--variant native`
+for a native-only run; the older single-detector path rejects topology labels
+rather than ignoring them.
