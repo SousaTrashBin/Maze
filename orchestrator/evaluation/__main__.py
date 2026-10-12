@@ -82,7 +82,8 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
                 raise ValueError(f"Evaluation source changed during analysis: {case.id}")
             counts = count_case(isolated, result)
             totals += counts
-            rows.append(CaseResult(isolated, result, source_identity, seconds, counts).to_dict())
+            row = CaseResult(isolated, result, source_identity, seconds, counts).to_dict()
+            rows.append(row)
     if hashlib.sha256(manifest.read_bytes()).hexdigest() != dataset.manifest_fingerprint:
         raise ValueError("Evaluation manifest changed during analysis")
     if detector_fingerprint() != detector_identity:
@@ -109,12 +110,31 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument(
+        "--compare-integrations",
+        action="store_true",
+        help="Compare native, Code2DFD, AutoOAS and combined preparation; preserve bundles beside the output",
+    )
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(args.manifest.parent.resolve()):
         parser.error("Evaluation output must be outside the dataset")
-    result = asyncio.run(evaluate(args.manifest))
+    if args.compare_integrations:
+        from orchestrator.evaluation.comparison import compare
+
+        result = asyncio.run(compare(args.manifest, args.output))
+    else:
+        result = asyncio.run(evaluate(args.manifest))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
+    if args.compare_integrations:
+        return int(
+            any(
+                v["counts"]["false_positive"]
+                or v["counts"]["false_negative"]
+                or v["counts"]["incomplete_cases"]
+                for v in result["variants"]
+            )
+        )
     return int(
         result["counts"]["false_positive"] > 0
         or result["counts"]["false_negative"] > 0

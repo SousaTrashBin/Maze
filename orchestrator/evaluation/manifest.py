@@ -32,6 +32,19 @@ class ExpectedCoverage:
     file: str
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class ExpectedDependency:
+    source: str
+    destination: str
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class ExpectedUnresolved:
+    source: str
+    file: str
+    line: int
+
+
 @dataclass(frozen=True, slots=True)
 class LabeledCase:
     id: str
@@ -41,6 +54,10 @@ class LabeledCase:
     coverage: tuple[ExpectedCoverage, ...]
     rationale: str
     frameworks: tuple[str, ...]
+    generation_manifest: str | None = None
+    deployment_context: str | None = None
+    dependencies: tuple[ExpectedDependency, ...] | None = None
+    unresolved: tuple[ExpectedUnresolved, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +81,7 @@ def load_manifest(path: Path) -> Dataset:
         raise ValueError("A versioned evaluation manifest is required")
     version = value["schema_version"]
     rows = value.get("cases")
-    if version not in {1, 2} or not isinstance(rows, list) or not rows:
+    if version not in {1, 2, 3} or not isinstance(rows, list) or not rows:
         raise ValueError("A supported non-empty evaluation manifest is required")
     provenance = _text(value.get("label_provenance"), "label_provenance")
     cases = []
@@ -141,6 +158,25 @@ def load_manifest(path: Path) -> Dataset:
                 tuple(coverage),
                 rationale,
                 frameworks,
+                _input(target, row.get("generation_manifest")) if version >= 3 else None,
+                _input(target, row.get("deployment_context")) if version >= 3 else None,
             )
         )
     return Dataset(hashlib.sha256(raw).hexdigest(), provenance, tuple(cases))
+
+
+def _input(target: Path, value: Any) -> str | None:
+    if value is None:
+        return None
+    relative = Path(_text(value, "preparation input"))
+    path = target / relative
+    if (
+        relative.is_absolute()
+        or ".." in relative.parts
+        or not path.resolve().is_relative_to(target)
+        or not path.is_file()
+        or path.suffix != ".json"
+        or any(p.is_symlink() for p in (path, *path.parents))
+    ):
+        raise ValueError("Preparation input must be an existing case-local JSON file")
+    return relative.as_posix()
