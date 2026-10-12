@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "services": {
+    "services/catalog-spring": {
+      "generator": "autooas",
+      "framework": "spring",
+      "sources": ["services/catalog-spring/src/main/java"],
+      "preparation": "Explicit main Java source; no target compilation or execution",
+      "context_path": "/api",
+      "profile": "prod"
+    },
+    "services/catalog-quarkus": {
+      "generator": "autooas",
+      "framework": "quarkus",
+      "sources": ["services/catalog-quarkus/src/main/java"],
+      "preparation": "Explicit main Java source; no target compilation or execution",
+      "context_path": "/edge",
+      "profile": "prod"
+    }
+  }
+}

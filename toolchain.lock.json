@@ -220,5 +220,334 @@
     "fork": "https://github.com/SousaTrashBin/code2DFD",
     "url": "https://codeload.github.com/SousaTrashBin/code2DFD/tar.gz/2f241e0a398a93bcb32f94802271ba9cfb2dbbab",
     "sha256": "564223030a4b95f88c0840a288811474dc0735bd33cecbdc6784dbabf631c1cf"
+  },
+  "autooas": {
+    "version": "ee7ae0d7bde38e7aba5bd16c6c02252a62982282",
+    "upstream": "https://github.com/MSA-API-Management/AutoOAS",
+    "fork": "https://github.com/SousaTrashBin/AutoOAS",
+    "url": "https://codeload.github.com/SousaTrashBin/AutoOAS/tar.gz/ee7ae0d7bde38e7aba5bd16c6c02252a62982282",
+    "sha256": "44d3781e7f39c80097b504dd24754991c27b2e67c577f067dc07b7f0cd53382b",
+    "jars": [
+      {
+        "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar",
+        "sha256": "f9f6cb103f2ddc3c99a9d80ada2ae7bf0685111fd6bffccb72033d1da4e6ff23",
+        "name": "commons-codec-1.17.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar",
+        "sha256": "293d80f54b536b74095dcd7ea3cf0a29bbfc3402519281332495f4420d370d16",
+        "name": "commons-compress-1.27.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.18.0/commons-io-2.18.0.jar",
+        "sha256": "f3ca0f8d63c40e23a56d54101c60d5edee136b42d84bfb85bc7963093109cf8b",
+        "name": "commons-io-2.18.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.17.0/commons-lang3-3.17.0.jar",
+        "sha256": "6ee731df5c8e5a2976a1ca023b6bb320ea8d3539fbe64c8a1d5cb765127c33b4",
+        "name": "commons-lang3-3.17.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar",
+        "sha256": "01f5a92ac19bb2b3bf85e295a68f2c73c264369109158b566ce9b490af982948",
+        "name": "ecj-3.39.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.19.0/jackson-annotations-2.19.0.jar",
+        "sha256": "ead60e9cac0e42b57092b9e2d087ff43536e9477d4486ba393037a8cc156cda7",
+        "name": "jackson-annotations-2.19.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.18.2/jackson-core-2.18.2.jar",
+        "sha256": "d8054ae7c0d1c2d2f55d28e46026ebe5892881f3fab5f439233184381c3b4a1f",
+        "name": "jackson-core-2.18.2.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.18.2/jackson-databind-2.18.2.jar",
+        "sha256": "4b364e6850dc89172fcf1d4dd26b8ff5488eda44ff4657e22dd265203dd5ab3c",
+        "name": "jackson-databind-2.18.2.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/activation/jakarta.activation-api/2.1.0/jakarta.activation-api-2.1.0.jar",
+        "sha256": "56e8d994095fe49c28138c60291482f66f18d12ac2b720e938697dce6a3135c7",
+        "name": "jakarta.activation-api-2.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/annotation/jakarta.annotation-api/2.1.1/jakarta.annotation-api-2.1.1.jar",
+        "sha256": "5f65fdaf424eee2b55e1d882ba9bb376be93fb09b37b808be6e22e8851c909fe",
+        "name": "jakarta.annotation-api-2.1.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/authentication/jakarta.authentication-api/3.0.0/jakarta.authentication-api-3.0.0.jar",
+        "sha256": "8619fcbd4559f935e9331468aed461cbae0c614c1bc7d93912fddc6e6ca909b3",
+        "name": "jakarta.authentication-api-3.0.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/authorization/jakarta.authorization-api/2.1.0/jakarta.authorization-api-2.1.0.jar",
+        "sha256": "6bbd277672dc3c3133b70c489f530e798b4c6230ab8d5522170110744c1c8dd0",
+        "name": "jakarta.authorization-api-2.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/batch/jakarta.batch-api/2.1.1/jakarta.batch-api-2.1.1.jar",
+        "sha256": "f4a036fc8623146941818465cbdb09f3b847dd4d4020b9ca606a093e8c2134f0",
+        "name": "jakarta.batch-api-2.1.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/ejb/jakarta.ejb-api/4.0.1/jakarta.ejb-api-4.0.1.jar",
+        "sha256": "46ca52e9a1df47012ebcccb5319b5709f5b0c7214f954f3337e6edd2dfe6cb15",
+        "name": "jakarta.ejb-api-4.0.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/el/jakarta.el-api/5.0.1/jakarta.el-api-5.0.1.jar",
+        "sha256": "90432d18281717b363b819978c6a172433a2654b77eb87c863c22fc19c20eced",
+        "name": "jakarta.el-api-5.0.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/enterprise/jakarta.enterprise.cdi-api/4.0.1/jakarta.enterprise.cdi-api-4.0.1.jar",
+        "sha256": "beaf74c4f2618189309e3f4a09c43effab633dd96aa1f6dc58a6ba7ee0042717",
+        "name": "jakarta.enterprise.cdi-api-4.0.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/enterprise/jakarta.enterprise.lang-model/4.0.1/jakarta.enterprise.lang-model-4.0.1.jar",
+        "sha256": "53acafe65b6ef0195fa1b8a0ef2650e5aa024c32cb4059c4df372d6b32089cd3",
+        "name": "jakarta.enterprise.lang-model-4.0.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/faces/jakarta.faces-api/4.0.1/jakarta.faces-api-4.0.1.jar",
+        "sha256": "8b657d23c741d08cd9ea175b985b4de45cc5021e540a74a9c3377dca21f2e627",
+        "name": "jakarta.faces-api-4.0.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar",
+        "sha256": "f7dc98062fccf14126abb751b64fab12c312566e8cbdc8483598bffcea93af7c",
+        "name": "jakarta.inject-api-2.0.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/interceptor/jakarta.interceptor-api/2.1.0/jakarta.interceptor-api-2.1.0.jar",
+        "sha256": "ef787d3f713fc6ff4f02cd4b0dbed08f93d8af3400c90cbb43fb4b5c0583710b",
+        "name": "jakarta.interceptor-api-2.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/platform/jakarta.jakartaee-api/10.0.0/jakarta.jakartaee-api-10.0.0.jar",
+        "sha256": "05e16b3fd69bdc0baf64e6dc4256f49a285fd663c88f918e07850bc8a388d610",
+        "name": "jakarta.jakartaee-api-10.0.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/platform/jakarta.jakartaee-web-api/10.0.0/jakarta.jakartaee-web-api-10.0.0.jar",
+        "sha256": "8af746bf2a7460c99f4c1de6e3eec7f0d3b5deef491b0952ef2407ed9ba03dfe",
+        "name": "jakarta.jakartaee-web-api-10.0.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/jms/jakarta.jms-api/3.1.0/jakarta.jms-api-3.1.0.jar",
+        "sha256": "6605e08075ab389c359451c7854808cf4b1575e1ea6317e534e9d4df088096df",
+        "name": "jakarta.jms-api-3.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/json/jakarta.json-api/2.1.1/jakarta.json-api-2.1.1.jar",
+        "sha256": "c3c0ffe79655392f7ff403dcf9bf01e710299b5a0406f6e8489e9f24a08f8327",
+        "name": "jakarta.json-api-2.1.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/json/bind/jakarta.json.bind-api/3.0.0/jakarta.json.bind-api-3.0.0.jar",
+        "sha256": "da50834db61a045cee742b8828cbb2c4073b65debe74db47d2855391d2ca9553",
+        "name": "jakarta.json.bind-api-3.0.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/mail/jakarta.mail-api/2.1.0/jakarta.mail-api-2.1.0.jar",
+        "sha256": "5ad231b09f7e3fddd37f96044b342373fd70ef28d81753bc91a082d270834269",
+        "name": "jakarta.mail-api-2.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/persistence/jakarta.persistence-api/3.1.0/jakarta.persistence-api-3.1.0.jar",
+        "sha256": "475389446d35c6f46c565728b756dc508c284644ea2690644e0d8e7e339d42fd",
+        "name": "jakarta.persistence-api-3.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/resource/jakarta.resource-api/2.1.0/jakarta.resource-api-2.1.0.jar",
+        "sha256": "4d26ad86a5f72cd2f9c4a31cc4524f7bf3ec0ff74416f081f8642b7ce8041067",
+        "name": "jakarta.resource-api-2.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/security/enterprise/jakarta.security.enterprise-api/3.0.0/jakarta.security.enterprise-api-3.0.0.jar",
+        "sha256": "81c0d29cc28b57ee6c254c5609b8f7c15c2dcdc299174fac4e1bad123225e6d5",
+        "name": "jakarta.security.enterprise-api-3.0.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/servlet/jakarta.servlet-api/6.0.0/jakarta.servlet-api-6.0.0.jar",
+        "sha256": "c034eb1afb158987dbb53a5fea0cadf611c8dae8daadd59c44d9d5ab70129cef",
+        "name": "jakarta.servlet-api-6.0.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/servlet/jsp/jakarta.servlet.jsp-api/3.1.0/jakarta.servlet.jsp-api-3.1.0.jar",
+        "sha256": "e957621ce4ea693a441fc8cebddc82239167afaaafa64d0d759bd78eb01237a9",
+        "name": "jakarta.servlet.jsp-api-3.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/servlet/jsp/jstl/jakarta.servlet.jsp.jstl-api/3.0.0/jakarta.servlet.jsp.jstl-api-3.0.0.jar",
+        "sha256": "f244245440772c1502b09d6511c0e15e53d42f21a3a9dccdf96a955a758a92bd",
+        "name": "jakarta.servlet.jsp.jstl-api-3.0.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/transaction/jakarta.transaction-api/2.0.1/jakarta.transaction-api-2.0.1.jar",
+        "sha256": "50c0a7c760c13ae6c042acf182b28f0047413db95b4636fb8879bcffab5ba875",
+        "name": "jakarta.transaction-api-2.0.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/validation/jakarta.validation-api/3.0.2/jakarta.validation-api-3.0.2.jar",
+        "sha256": "291c25e6910cc6a7ebd96d4c6baebf6d7c37676c5482c2d96146e901b62c1fc9",
+        "name": "jakarta.validation-api-3.0.2.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/websocket/jakarta.websocket-api/2.1.0/jakarta.websocket-api-2.1.0.jar",
+        "sha256": "2f0603daaed334389906ef585003fd877221413a7e55a47771588a50bb4ef01a",
+        "name": "jakarta.websocket-api-2.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/websocket/jakarta.websocket-client-api/2.1.0/jakarta.websocket-client-api-2.1.0.jar",
+        "sha256": "853b5b5c7544c5289c5db038873da9be5970eef8ec9445bf66c00a09693cda89",
+        "name": "jakarta.websocket-client-api-2.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/ws/rs/jakarta.ws.rs-api/3.1.0/jakarta.ws.rs-api-3.1.0.jar",
+        "sha256": "6b3b3628b8b4aedda0d24c3354335e985497d8ef3c510b8f3028e920d5b8663d",
+        "name": "jakarta.ws.rs-api-3.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/javatuples/javatuples/1.2/javatuples-1.2.jar",
+        "sha256": "2eda5b19d9820e1cc2f69fcd01639a715a673c11f8507e3d1ed593cf765d5e0a",
+        "name": "javatuples-1.2.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/javax/inject/javax.inject/1/javax.inject-1.jar",
+        "sha256": "91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff",
+        "name": "javax.inject-1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/javax/ws/rs/javax.ws.rs-api/2.1.1/javax.ws.rs-api-2.1.1.jar",
+        "sha256": "2c309eb2c9455ffee9da8518c70a3b6d46be2a269b2e2a101c806a537efe79a4",
+        "name": "javax.ws.rs-api-2.1.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/martiansoftware/jsap/2.1/jsap-2.1.jar",
+        "sha256": "331746fa62cfbc3368260c5a2e660936ad11be612308c120a044e120361d474e",
+        "name": "jsap-2.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar",
+        "sha256": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
+        "name": "jspecify-1.0.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/ch/qos/logback/logback-classic/1.5.18/logback-classic-1.5.18.jar",
+        "sha256": "3e1533d0321f8815eef46750aee0111b41554f9a4644c3c4d2d404744b09f60f",
+        "name": "logback-classic-1.5.18.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/ch/qos/logback/logback-core/1.5.18/logback-core-1.5.18.jar",
+        "sha256": "85139e7b57b464f8e5e36326dd81317648bed199ccc4f98cd42585f8d7571027",
+        "name": "logback-core-1.5.18.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/projectlombok/lombok/1.18.42/lombok-1.18.42.jar",
+        "sha256": "3488a4e9994c26596baaceebee58cad36a50e3bdaec5be72b5834d3c3b560306",
+        "name": "lombok-1.18.42.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/maven/shared/maven-invoker/3.3.0/maven-invoker-3.3.0.jar",
+        "sha256": "f9785c3bcf4ceec8208b05199adf473115e4e49ea66e60b2b533beb743c67a2a",
+        "name": "maven-invoker-3.3.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/maven/maven-model/3.6.0/maven-model-3.6.0.jar",
+        "sha256": "a1bf0c7856afd1f1b9c81c22818328fb7a796b4047010e08f2e859d1896080a9",
+        "name": "maven-model-3.6.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/maven/shared/maven-shared-utils/3.4.2/maven-shared-utils-3.4.2.jar",
+        "sha256": "b613357e1bad4dfc1dead801691c9460f9585fe7c6b466bc25186212d7d18487",
+        "name": "maven-shared-utils-3.4.2.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-commons/1.14.5/micrometer-commons-1.14.5.jar",
+        "sha256": "e98485ffecb7d8cc9af47cfe627ea8bf3897915dd0f34b3e3a190d6896875b4b",
+        "name": "micrometer-commons-1.14.5.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-observation/1.14.5/micrometer-observation-1.14.5.jar",
+        "sha256": "7cfbf714abdf3779c820ff19712199ac9bae03d2f0e809ba8e74c3663c12128a",
+        "name": "micrometer-observation-1.14.5.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/jdt/org.eclipse.jdt.core/3.39.0/org.eclipse.jdt.core-3.39.0.jar",
+        "sha256": "41ebb5ec41fbfbb91152843a3f9325e8fa36de887d375b167e29d89a8feafd54",
+        "name": "org.eclipse.jdt.core-3.39.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/codehaus/plexus/plexus-utils/3.1.0/plexus-utils-3.1.0.jar",
+        "sha256": "0ffa0ad084ebff5712540a7b7ea0abda487c53d3a18f78c98d1a3675dab9bf61",
+        "name": "plexus-utils-3.1.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar",
+        "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
+        "name": "slf4j-api-2.0.17.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/fr/inria/gforge/spoon/spoon-core/11.2.0/spoon-core-11.2.0.jar",
+        "sha256": "c8ce4e4434ee74e3dc9c8fdc1520992ea5b973e49ad019817566befa610374ed",
+        "name": "spoon-core-11.2.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/springframework/spring-aop/6.2.6/spring-aop-6.2.6.jar",
+        "sha256": "0284d155c88789163670c8502aa4f26537cb2011291acf850cdbf17f49bec508",
+        "name": "spring-aop-6.2.6.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/springframework/spring-beans/6.2.6/spring-beans-6.2.6.jar",
+        "sha256": "723e8e68709ff7c8759ceadba6df4773be7a46dee438745a4a85d0019e8a03b2",
+        "name": "spring-beans-6.2.6.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/springframework/spring-context/6.2.6/spring-context-6.2.6.jar",
+        "sha256": "c0b16aea693b6b8e5350c3f3adbed21b88d9e84ec0d8bb3adea5575e9a515ffb",
+        "name": "spring-context-6.2.6.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/springframework/spring-core/6.2.6/spring-core-6.2.6.jar",
+        "sha256": "77628fba8bb8d059be0fb355a9716fefb808b5c7d9ed9c574a4a264140404352",
+        "name": "spring-core-6.2.6.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/springframework/spring-expression/6.2.6/spring-expression-6.2.6.jar",
+        "sha256": "fdf355816be21474edf7a853ec0a6ec7fc5c9cabcb5bc44e9b3afb17a74e5f33",
+        "name": "spring-expression-6.2.6.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/springframework/spring-jcl/6.2.6/spring-jcl-6.2.6.jar",
+        "sha256": "d17357ac0d3f08d89b78004d66bd2ddf8a08d448fff26981baf324e791a85392",
+        "name": "spring-jcl-6.2.6.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/springframework/spring-web/6.2.6/spring-web-6.2.6.jar",
+        "sha256": "8341ae44880fe417d1bc9856d016bb1826976b3092a8aab7d9f242af60a5b702",
+        "name": "spring-web-6.2.6.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/swagger/core/v3/swagger-annotations/2.0.10/swagger-annotations-2.0.10.jar",
+        "sha256": "76426cbf63a36e59e7120b0bc3643c29bc576d159b14f5f4e0aa90a44501147e",
+        "name": "swagger-annotations-2.0.10.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/swagger/core/v3/swagger-models/2.0.10/swagger-models-2.0.10.jar",
+        "sha256": "3f26271f0dafa996215009c269b58ea590a759323a3f9b986813ef380c0b9921",
+        "name": "swagger-models-2.0.10.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/javax/validation/validation-api/2.0.1.Final/validation-api-2.0.1.Final.jar",
+        "sha256": "9873b46df1833c9ee8f5bc1ff6853375115dadd8897bcb5a0dffb5848835ee6c",
+        "name": "validation-api-2.0.1.Final.jar"
+      }
+    ]
   }
 }

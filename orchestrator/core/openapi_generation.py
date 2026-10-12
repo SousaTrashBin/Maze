@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.core.application import ContractDocument
+from orchestrator.core.autooas import generate_autooas
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import Service, owner
@@ -90,6 +91,21 @@ def input_identity(root: Path, relative: str, *, suffix: str = ".class") -> Gene
 
 
 def generation_coverage(contract: GeneratedContract) -> CoverageIssue:
+    if contract.engine is GenerationEngine.AUTOOAS:
+        return CoverageIssue(
+            CoverageReason.UNSUPPORTED,
+            contract.manifest.path,
+            1,
+            f"{contract.service}: AutoOAS {contract.framework} source schema is bounded. "
+            f"Profile {contract.profile} and deployment context are explicitly selected. "
+            "Source-only/no-classpath analysis does not establish runtime registration, "
+            "external dependency types, custom serializers or complete response behavior. "
+            "Declared/generated agreement is not checked in this generation step. "
+            + " ".join(contract.coverage).replace(
+                "declared/generated agreement is not checked.",
+                "The generator does not compare declared contracts.",
+            ),
+        )
     return CoverageIssue(
         CoverageReason.UNSUPPORTED,
         contract.manifest.path,
@@ -98,7 +114,7 @@ def generation_coverage(contract: GeneratedContract) -> CoverageIssue:
         "Compiled inputs are fingerprinted; correspondence to source/build description is not verified. "
         "Runtime registration, profiles, filters, model readers, enum values and custom serializers "
         "are not executed or established. Context path is explicitly supplied. "
-        "Declared/generated agreement is not checked.",
+        "Declared/generated agreement and source/bytecode correspondence are not established.",
     )
 
 
@@ -124,10 +140,8 @@ def generation_requests(
         if service not in names or not isinstance(config, dict):
             raise ValueError("Generation must name a discovered service")
         engine = GenerationEngine(config.get("generator", "smallrye"))
-        if engine is not GenerationEngine.SMALLRYE:
-            raise ValueError("Only compiled SmallRye generation is installed")
         framework = config.get("framework")
-        sources = config.get("classes")
+        sources = config.get("sources" if engine is GenerationEngine.AUTOOAS else "classes")
         dependencies = config.get("dependencies", [])
         preparation = config.get("preparation")
         context = config.get("context_path")
@@ -151,7 +165,20 @@ def generation_requests(
             raise ValueError(
                 "Generation requires unique inputs, preparation and literal context/profile"
             )
-        if engine is GenerationEngine.SMALLRYE:
+        if engine is GenerationEngine.AUTOOAS:
+            if dependencies or "classes" in config:
+                raise ValueError(
+                    "Source-only AutoOAS does not accept compiled target inputs/dependencies"
+                )
+            for relative in sources:
+                input_identity(root, relative, suffix=".java")
+                path = root / relative
+                if not path.is_dir() and path.suffix != ".java":
+                    raise ValueError("AutoOAS sources must be Java files or directories")
+                files = tuple(path.rglob("*.java")) if path.is_dir() else (path,)
+                if any(owner(p.relative_to(root).as_posix(), services) != service for p in files):
+                    raise ValueError("AutoOAS source files must belong to their declared service")
+        else:
             if "sources" in config or profile != "default":
                 raise ValueError(
                     "SmallRye requires compiled inputs and does not select source profiles"
@@ -191,19 +218,26 @@ async def generate_contracts(
         suffix = ".java" if request.engine is GenerationEngine.AUTOOAS else ".class"
         identities = tuple(input_identity(root, p, suffix=suffix) for p in paths)
         coverage: tuple[str, ...] = ()
-        output = await run_tool(
-            "smallrye",
-            request.framework,
-            str(len(request.sources)),
-            *(str(root / p) for p in paths),
-        )
-        try:
-            schema = json.loads(output)
-        except ValueError as exc:
-            raise ScanError("SmallRye returned malformed OpenAPI") from exc
-        if not isinstance(schema, dict):
-            raise ScanError("SmallRye returned malformed OpenAPI")
-        schema["servers"] = [{"url": request.context_path.rstrip("/") or "/"}]
+        if request.engine is GenerationEngine.AUTOOAS:
+            generated = await generate_autooas(
+                root, request.sources, request.framework, request.context_path, request.profile
+            )
+            schema = json.loads(generated.document)
+            coverage = generated.coverage
+        else:
+            output = await run_tool(
+                "smallrye",
+                request.framework,
+                str(len(request.sources)),
+                *(str(root / p) for p in paths),
+            )
+            try:
+                schema = json.loads(output)
+            except ValueError as exc:
+                raise ScanError("SmallRye returned malformed OpenAPI") from exc
+            if not isinstance(schema, dict):
+                raise ScanError("SmallRye returned malformed OpenAPI")
+            schema["servers"] = [{"url": request.context_path.rstrip("/") or "/"}]
         if (
             not isinstance(schema, dict)
             or not str(schema.get("openapi", "")).startswith("3.")

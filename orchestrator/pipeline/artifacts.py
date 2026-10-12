@@ -58,7 +58,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {
