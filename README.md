@@ -309,6 +309,8 @@ The fork preserves the upstream Apache-2.0 license and academic attribution.
 
 Use `prepare`/`run --deployment-context` to select reviewed profiles, configuration, environment values, and routing. Native and research engines retain context identities and explicit uncertainty; runtime configuration is not proven. See the [deployment guide](examples/deployment/README.md).
 
+Reviewed routes may bind external providers to local contracts and apply ordered literal prefix rewrites. Contract ownership stays separate from topology classification, and unsupported/ambiguous bindings retain coverage gaps.
+
 ## Scope and limitations
 
 MAZE uses static source evidence and existing contracts. In particular:
