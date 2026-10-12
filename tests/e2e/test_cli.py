@@ -300,7 +300,7 @@ class CliTests(unittest.TestCase):
         shared = next(
             check
             for check in report["results"]
-            if check["check_id"] == "maze:database-owned-by-service"
+            if check["check_id"] == "infra.shared_persistency"
         )
         self.assertEqual(shared["status"], "WARNINGS")
 
