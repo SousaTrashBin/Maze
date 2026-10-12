@@ -27,7 +27,7 @@ class GateInventoryCliTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             report_path = output / "logical/report.json"
             original = json.loads(report_path.read_text())
-            self.assertEqual(original["schema_version"], 3)
+            self.assertEqual(original["schema_version"], 4)
             self.assertEqual(len(original["results"]), 12)
             expected = target.parent / "expected.json"
             expected.write_text(json.dumps({"local": "local"}))

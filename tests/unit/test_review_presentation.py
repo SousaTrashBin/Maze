@@ -46,7 +46,7 @@ def report(check: str, category: str, *entities: ReportEntity) -> AnalysisReport
                         line_number=8,
                         line_content="call();",
                         issue="Original observation: exact difference.",
-                        rule_id="example.rule",
+                        rule_id="maze:example-rule",
                         tool_message="Original analyzer message.",
                         presentation=FindingPresentation(
                             identity=("operation",),
@@ -354,7 +354,7 @@ class ReviewPresentationTests(unittest.TestCase):
         finding = replace(
             result.violations[0],
             issue=boilerplate,
-            rule_id="oasdiff.api-path-removed-without-deprecation",
+            rule_id="maze:oasdiff-api-path-removed-without-deprecation",
         )
         compact = replace(original, results=(replace(result, violations=(finding,)),))
         self.assertNotIn(boilerplate, text(compact))

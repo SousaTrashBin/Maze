@@ -41,7 +41,7 @@ class SourcePresentationTests(unittest.TestCase):
             line_number=0,
             line_content="shop.Shop",
             issue="gRPC schema mismatch: " + observation + guidance,
-            rule_id="buf.FIELD_WIRE_JSON_COMPATIBLE_TYPE",
+            rule_id="maze:buf-field-wire-json-compatible-type",
             tool_message=observation + guidance,
         )
         original = finding.to_dict()

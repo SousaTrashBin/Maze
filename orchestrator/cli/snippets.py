@@ -53,7 +53,7 @@ def finding_message(finding: Violation, *, detailed: bool = False) -> tuple[Repo
     parts = finding.presentation.message if finding.presentation else ()
     if parts and "".join(part.text for part in parts) == finding.issue:
         return parts
-    if finding.rule_id and finding.rule_id.startswith("buf."):
+    if finding.rule_id and finding.rule_id.startswith("maze:buf-"):
         text = finding.issue
         if not detailed:
             text = text.removesuffix(_BUF_GUIDANCE).removeprefix("gRPC schema mismatch: ")

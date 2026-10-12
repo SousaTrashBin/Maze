@@ -6,6 +6,7 @@ from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import rest_facts
+from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
@@ -40,6 +41,7 @@ class CrudyServiceValidator(ContractAnalysisValidator):
             if has_repository and not has_service:
                 violations.append(
                     Violation(
+                        rule_id=RuleId.CONTROLLER_LAYERING,
                         severity=Severity.WARNING,
                         file=controller.file,
                         line_number=controller.line,

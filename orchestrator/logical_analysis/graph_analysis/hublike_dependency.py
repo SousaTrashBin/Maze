@@ -2,6 +2,7 @@ from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
@@ -37,6 +38,7 @@ class HublikeDependencyValidator(GraphAnalysisValidator):
             if out_deg >= self.degree_threshold:
                 violations.append(
                     Violation(
+                        rule_id=RuleId.FAN_OUT,
                         severity=Severity.WARNING,
                         file="Topology Graph",
                         line_number=0,
@@ -63,6 +65,7 @@ class HublikeDependencyValidator(GraphAnalysisValidator):
             if in_deg >= self.degree_threshold:
                 violations.append(
                     Violation(
+                        rule_id=RuleId.FAN_IN,
                         severity=Severity.WARNING,
                         file="Topology Graph",
                         line_number=0,

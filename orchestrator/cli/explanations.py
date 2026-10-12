@@ -118,11 +118,11 @@ def review_observations(group: IssueGroup, *, detailed: bool) -> tuple[Violation
     title = explain(group).title
     redundant = {
         (
-            "oasdiff.api-path-removed-without-deprecation",
+            "maze:oasdiff-api-path-removed-without-deprecation",
             "OpenAPI compatibility: api path removed without deprecation",
         ),
         (
-            "oasdiff.api-operation-removed-without-deprecation",
+            "maze:oasdiff-api-operation-removed-without-deprecation",
             "OpenAPI compatibility: api operation removed without deprecation",
         ),
     }
@@ -141,7 +141,7 @@ def review_observations(group: IssueGroup, *, detailed: bool) -> tuple[Violation
             compact
             and f.presentation is not None
             and f.presentation.category in group.categories
-            and f.rule_id == "oasdiff." + f.presentation.category
+            and f.rule_id == "maze:oasdiff-" + f.presentation.category
             and group.categories
             and all(
                 c

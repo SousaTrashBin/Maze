@@ -1,0 +1,243 @@
+"""Canonical finding identities and human guidance, independent of gate check IDs."""
+
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class RuleId(StrEnum):
+    REST_ROUTE = "maze:rest-route-declared"
+    REST_METHOD = "maze:rest-method-declared"
+    REST_REQUEST = "maze:rest-request-compatible"
+    REST_RESPONSE = "maze:rest-response-compatible"
+    REST_QUERY = "maze:rest-query-parameters-compatible"
+    REST_HEADER = "maze:rest-header-parameters-compatible"
+    PROVIDER_DRIFT = "maze:provider-contract-matches-source"
+    GRPC_COMPATIBILITY = "maze:grpc-schema-compatible"
+    GRPC_SERVICE = "maze:grpc-service-retained"
+    HARDCODED_ENDPOINT = "maze:endpoints-configurable"
+    SHARED_DATABASE = "maze:database-owned-by-service"
+    SHARED_LIBRARY = "maze:shared-library-coupling"
+    CYCLE = "maze:service-dependencies-acyclic"
+    CHAIN = "maze:dependency-chain-length"
+    CHAIN_BUDGET = "maze:dependency-chain-search-complete"
+    FAN_IN = "maze:service-fan-in"
+    FAN_OUT = "maze:service-fan-out"
+    LOOP_CALL = "maze:remote-calls-outside-loops"
+    API_VERSIONING = "maze:api-version-routing"
+    OPENAPI_COMPATIBILITY = "maze:openapi-schema-compatible"
+    OPENAPI_TOOLING = "maze:openapi-tooling-declared"
+    PROTO_SYNTAX = "maze:protobuf-syntax-declared"
+    PROTO_PACKAGE = "maze:protobuf-package-declared"
+    PROTO_JAVA_PACKAGE = "maze:protobuf-java-package-declared"
+    JSON_VALIDATION = "maze:json-body-validation-declared"
+    CONTROLLER_LAYERING = "maze:controller-layering"
+    MICROFRESHENER_DATABASE = "maze:microfreshener-database-owned-by-service"
+    MICROFRESHENER_WOBBLY = "maze:microfreshener-client-resilience"
+
+
+@dataclass(frozen=True, slots=True)
+class RuleDefinition:
+    title: str
+    help: str
+    priority: int
+
+
+RULES: dict[str, RuleDefinition] = {
+    RuleId.REST_ROUTE: RuleDefinition(
+        "REST calls should target declared routes",
+        "Compare the consumer path with the producer API and any gateway rewrites.",
+        10,
+    ),
+    RuleId.REST_METHOD: RuleDefinition(
+        "REST calls should use declared HTTP methods",
+        "Compare the consumer HTTP method with the producer operation.",
+        10,
+    ),
+    RuleId.REST_REQUEST: RuleDefinition(
+        "REST requests should match producer expectations",
+        "Compare the consumer payload with the producer schema and any serialization adapters.",
+        10,
+    ),
+    RuleId.REST_RESPONSE: RuleDefinition(
+        "REST responses should match consumer expectations",
+        "Compare the producer response with the consumer type, including status, media type and adapters.",
+        10,
+    ),
+    RuleId.REST_QUERY: RuleDefinition(
+        "REST calls should supply required query parameters",
+        "Check the call and any interceptor for the required query parameter.",
+        10,
+    ),
+    RuleId.REST_HEADER: RuleDefinition(
+        "REST calls should supply required headers",
+        "Check the call and any interceptor for the required header.",
+        10,
+    ),
+    RuleId.PROVIDER_DRIFT: RuleDefinition(
+        "Provider contracts should match source declarations",
+        "Compare declared and generated provider schemas before changing the published contract.",
+        15,
+    ),
+    RuleId.GRPC_COMPATIBILITY: RuleDefinition(
+        "Replicated gRPC schemas should remain compatible",
+        "Compare both schemas and generated types; client/server roles are unresolved.",
+        10,
+    ),
+    RuleId.GRPC_SERVICE: RuleDefinition(
+        "Updated gRPC contracts should retain RPC services",
+        "Check baseline consumers and the intended deprecation or migration plan.",
+        10,
+    ),
+    RuleId.HARDCODED_ENDPOINT: RuleDefinition(
+        "Service endpoints should be configurable",
+        "Check whether the literal is environment-specific or an intentional stable address.",
+        30,
+    ),
+    RuleId.SHARED_DATABASE: RuleDefinition(
+        "Databases should be owned by individual services",
+        "Review shared schema ownership and coupling; references do not prove active runtime connections.",
+        20,
+    ),
+    RuleId.SHARED_LIBRARY: RuleDefinition(
+        "Shared libraries should not couple service responsibilities",
+        "Review the artifact and its consumers; modules may be libraries rather than services.",
+        30,
+    ),
+    RuleId.CYCLE: RuleDefinition(
+        "Service dependencies should be acyclic",
+        "Review the dependency path and responsibilities; a static cycle does not prove runtime deadlock.",
+        20,
+    ),
+    RuleId.CHAIN: RuleDefinition(
+        "Service dependency chains should remain bounded",
+        "Review the witness path; static dependencies do not establish execution order or latency.",
+        30,
+    ),
+    RuleId.CHAIN_BUDGET: RuleDefinition(
+        "Dependency chain searches should report complete coverage",
+        "Review the recorded coverage limit; additional dependency paths may exist.",
+        20,
+    ),
+    RuleId.FAN_IN: RuleDefinition(
+        "Service fan-in should remain bounded",
+        "Review incoming peers and responsibilities; high degree does not prove a runtime bottleneck.",
+        30,
+    ),
+    RuleId.FAN_OUT: RuleDefinition(
+        "Service fan-out should remain bounded",
+        "Review outgoing peers and responsibilities; high degree does not prove a runtime bottleneck.",
+        30,
+    ),
+    RuleId.LOOP_CALL: RuleDefinition(
+        "Remote calls should avoid repeated requests in loops",
+        "Review batching; iteration count and runtime call frequency are unknown.",
+        30,
+    ),
+    RuleId.API_VERSIONING: RuleDefinition(
+        "API routes should declare a versioning strategy",
+        "Check URI, header, media-type or gateway versioning against the intended policy.",
+        30,
+    ),
+    RuleId.OPENAPI_COMPATIBILITY: RuleDefinition(
+        "OpenAPI schemas should remain compatible",
+        "Compare the directional request/response schemas and affected consumers.",
+        10,
+    ),
+    RuleId.OPENAPI_TOOLING: RuleDefinition(
+        "Web modules should declare OpenAPI tooling",
+        "Inspect inherited dependencies and supplied contracts before adding tooling.",
+        40,
+    ),
+    RuleId.PROTO_SYNTAX: RuleDefinition(
+        "Protobuf files should declare syntax or edition",
+        "Review the intended protobuf syntax or edition; this is declaration hygiene.",
+        40,
+    ),
+    RuleId.PROTO_PACKAGE: RuleDefinition(
+        "Protobuf files should declare a package",
+        "Review the intended protobuf namespace; this is declaration hygiene.",
+        40,
+    ),
+    RuleId.PROTO_JAVA_PACKAGE: RuleDefinition(
+        "Java protobuf generation should declare a package",
+        "Review the java_package option and intended generated namespace.",
+        40,
+    ),
+    RuleId.JSON_VALIDATION: RuleDefinition(
+        "JSON bodies should declare cascaded validation",
+        "Check annotations, constraints and custom validation; annotations alone do not prove complete validation.",
+        40,
+    ),
+    RuleId.CONTROLLER_LAYERING: RuleDefinition(
+        "Controllers should respect the intended persistence layering",
+        "Review repository fields and intended layering; direct access may be deliberate.",
+        40,
+    ),
+    RuleId.MICROFRESHENER_DATABASE: RuleDefinition(
+        "Databases should be owned by individual services",
+        "Review the upstream shared-persistency evidence and shared schema ownership.",
+        20,
+    ),
+    RuleId.MICROFRESHENER_WOBBLY: RuleDefinition(
+        "Direct client operations should declare resilience protection",
+        "Review the operation and declared resilience settings; runtime resilience is not established.",
+        30,
+    ),
+}
+
+
+_EXTERNAL_TITLES = {
+    "maze:buf-field-wire-json-compatible-type": "Protobuf field types should remain wire and JSON compatible",
+    "maze:buf-field-same-name": "Protobuf field names should remain compatible",
+    "maze:buf-field-no-delete-unless-name-reserved": "Deleted protobuf field names should be reserved",
+    "maze:buf-field-no-delete-unless-number-reserved": "Deleted protobuf field numbers should be reserved",
+    "maze:buf-rpc-same-client-streaming": "RPC client streaming should remain compatible",
+    "maze:buf-rpc-same-server-streaming": "RPC server streaming should remain compatible",
+    "maze:oasdiff-api-path-removed-without-deprecation": "API paths should be deprecated before removal",
+    "maze:oasdiff-api-operation-removed-without-deprecation": "API operations should be deprecated before removal",
+    "maze:oasdiff-request-property-became-required": "API changes should preserve optional request fields",
+    "maze:oasdiff-request-property-enum-value-removed": "API requests should retain accepted enum values",
+    "maze:oasdiff-response-property-enum-value-added": "API responses should preserve consumer enum expectations",
+}
+
+
+def external_rule_id(tool: str, key: str) -> str:
+    """Normalize scanner-owned keys at their adapter boundary, never legacy artifacts."""
+    if tool not in {"buf", "oasdiff", "semgrep"} or not re.fullmatch(
+        r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*", key
+    ):
+        raise ValueError("Invalid external rule identity")
+    return f"maze:{tool}-{key.lower().replace('_', '-')}"
+
+
+def rule_definition(rule_id: str) -> RuleDefinition:
+    if rule_id in RULES:
+        return RULES[rule_id]
+    if rule_id.startswith("maze:buf-"):
+        key = rule_id.removeprefix("maze:buf-")
+        return RuleDefinition(
+            _EXTERNAL_TITLES.get(
+                rule_id, f"Protobuf schemas should satisfy the '{key}' compatibility rule"
+            ),
+            "Compare the affected protobuf declarations and the intended wire/JSON migration policy.",
+            10,
+        )
+    if rule_id.startswith("maze:oasdiff-"):
+        key = rule_id.removeprefix("maze:oasdiff-")
+        return RuleDefinition(
+            _EXTERNAL_TITLES.get(
+                rule_id, f"API changes should satisfy the '{key}' compatibility rule"
+            ),
+            "Compare baseline and current contracts, affected consumers and the deprecation plan.",
+            10,
+        )
+    return RuleDefinition(
+        "", "Inspect the reported evidence and rule in the application context.", 1000
+    )
+
+
+def is_rule_id(value: object) -> bool:
+    return (
+        isinstance(value, str) and re.fullmatch(r"maze:[a-z0-9]+(?:-[a-z0-9]+)*", value) is not None
+    )

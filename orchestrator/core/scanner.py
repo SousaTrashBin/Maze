@@ -11,6 +11,7 @@ from typing import Any
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.cache import CURRENT_EXTRACTION
 from orchestrator.core.models import Severity, Violation
+from orchestrator.core.rules import RuleId, external_rule_id
 from orchestrator.core.source import read_source_line
 
 SCAN_TIMEOUT_SECONDS = 180
@@ -69,7 +70,12 @@ class SemgrepFinding:
             line_number=self.line,
             line_content=read_source_line(self.path, self.line),
             issue=self.message,
-            rule_id=f"semgrep.{self.check_id}",
+            rule_id=(
+                RuleId.HARDCODED_ENDPOINT
+                if self.check_id.rsplit(".", 1)[-1]
+                in {"hardcoded-ip-or-localhost-java", "hardcoded-ip-python", "hardcoded-properties"}
+                else external_rule_id("semgrep", self.check_id.rsplit(".", 1)[-1])
+            ),
             tool_message=self.message,
         )
 

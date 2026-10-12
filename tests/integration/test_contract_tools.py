@@ -115,7 +115,7 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             )
             for finding in findings:
                 self.assertTrue(finding.issue.startswith("gRPC schema mismatch:"))
-                self.assertTrue(finding.rule_id.startswith("buf."))
+                self.assertTrue(finding.rule_id.startswith("maze:buf-"))
                 self.assertTrue(finding.tool_message)
                 self.assertEqual(finding.to_dict()["issue"], finding.issue)
                 self.assertIn("RPC service: shop.Shop", finding.details)

@@ -11,6 +11,7 @@ from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.diagnostics import buf_message
 from orchestrator.core.models import Severity, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.rules import RuleId, external_rule_id
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import IGNORED, Service, discover_services, owner
 from orchestrator.core.toolchain import run_tool
@@ -180,7 +181,7 @@ async def _compare(
                         if severity is Severity.WARNING
                         else "Baseline comparison; the declared compatibility policy is violated.",
                     ),
-                    rule_id=f"buf.{row['type']}",
+                    rule_id=external_rule_id("buf", row["type"]),
                     tool_message=row["message"],
                     presentation=FindingPresentation(
                         identity=(
@@ -250,6 +251,7 @@ async def compare_buf(
                         file=revision.files[0] if revision else previous.files[0],
                         line_number=0,
                         line_content=identity,
+                        rule_id=RuleId.GRPC_SERVICE,
                         issue=f"Buf RPC service removed from {previous.service}: {identity}.",
                         presentation=FindingPresentation(
                             identity=("baseline", previous.service, identity, *previous.files),

@@ -12,6 +12,7 @@ from orchestrator.core.models import (
     ValidationResult,
     Violation,
 )
+from orchestrator.core.rules import is_rule_id
 from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.models import (
     PILLAR_REPORT_SCHEMA_VERSION,
@@ -75,6 +76,7 @@ def _verify_logical_evidence(report: Mapping[str, Any]) -> None:
                 or not finding["file"].strip()
                 or not finding["issue"].strip()
                 or type(finding.get("line_number")) is not int
+                or not is_rule_id(finding.get("rule_id"))
             ):
                 raise ValueError("Malformed imported logical finding")
             violations.append(
@@ -84,6 +86,7 @@ def _verify_logical_evidence(report: Mapping[str, Any]) -> None:
                     line_number=finding["line_number"],
                     line_content=finding["line_content"],
                     issue=finding["issue"],
+                    rule_id=finding["rule_id"],
                 )
             )
         for key in ("skipped_reason", "failure_reason"):

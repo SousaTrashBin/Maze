@@ -19,6 +19,7 @@ from orchestrator.core.presentation import (
     SourceExcerpt,
 )
 from orchestrator.core.rest import RestOperation, rest_facts
+from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
 
 _SCALARS = {
@@ -158,7 +159,14 @@ class RestCompatibilityValidator(BaseValidator):
                             f"Producer: {call.destination}",
                             f"Request: {call.method} {call.path}",
                         ),
-                        rule_id=rule_id,
+                        rule_id=rule_id
+                        or {
+                            "missing route": RuleId.REST_ROUTE,
+                            "missing operation": RuleId.REST_METHOD,
+                            "response shape": RuleId.REST_RESPONSE,
+                            "required query parameter": RuleId.REST_QUERY,
+                            "required header parameter": RuleId.REST_HEADER,
+                        }[category],
                         presentation=FindingPresentation(
                             identity=(
                                 call.source,
@@ -295,7 +303,7 @@ class RestCompatibilityValidator(BaseValidator):
             for request_issue in request_issues:
                 error(
                     request_issue.message,
-                    rule_id="rest.request_compatibility",
+                    rule_id=RuleId.REST_REQUEST,
                     category="request shape",
                     message=request_issue.fragments,
                     sources=source_excerpt(

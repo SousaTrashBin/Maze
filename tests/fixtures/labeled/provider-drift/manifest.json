@@ -32,7 +32,7 @@
       "deployment_context": "context.json",
       "expected_findings": [
         {
-          "rule_id": "contract.provider_spec_drift",
+          "rule_id": "maze:provider-contract-matches-source",
           "severity": "WARNING",
           "file": "producer/src/main/java/example/Provider.java"
         }
@@ -56,7 +56,7 @@
       "deployment_context": "context.json",
       "expected_findings": [
         {
-          "rule_id": "contract.provider_spec_drift",
+          "rule_id": "maze:provider-contract-matches-source",
           "severity": "WARNING",
           "file": "producer/src/main/java/example/Provider.java"
         }
@@ -84,7 +84,7 @@
       "deployment_context": "context.json",
       "expected_findings": [
         {
-          "rule_id": "contract.provider_spec_drift",
+          "rule_id": "maze:provider-contract-matches-source",
           "severity": "WARNING",
           "file": "producer/src/main/java/example/Provider.java"
         }
@@ -174,7 +174,7 @@
       "deployment_context": "context.json",
       "expected_findings": [
         {
-          "rule_id": "contract.provider_spec_drift",
+          "rule_id": "maze:provider-contract-matches-source",
           "severity": "WARNING",
           "file": "producer/src/main/java/example/Provider.java"
         }
@@ -198,7 +198,7 @@
       "deployment_context": "context.json",
       "expected_findings": [
         {
-          "rule_id": "contract.provider_spec_drift",
+          "rule_id": "maze:provider-contract-matches-source",
           "severity": "WARNING",
           "file": "producer/src/main/java/example/Provider.java"
         }
@@ -226,7 +226,7 @@
       "deployment_context": "context.json",
       "expected_findings": [
         {
-          "rule_id": "contract.provider_spec_drift",
+          "rule_id": "maze:provider-contract-matches-source",
           "severity": "WARNING",
           "file": "producer/src/main/java/example/Provider.java"
         }

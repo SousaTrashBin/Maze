@@ -30,7 +30,7 @@ class ReportingTests(unittest.TestCase):
                             line_number=8,
                             line_content='String evidence = "```";',
                             issue="Producer does not declare this route.",
-                            rule_id="rest.missing_route",
+                            rule_id="maze:rest-route-declared",
                         ),
                     ),
                     coverage=(
@@ -50,7 +50,7 @@ class ReportingTests(unittest.TestCase):
             write_pillar(report, directory, source_root=Path("/source"))
             text = (directory / "report.txt").read_text()
             markdown = (directory / "summary.md").read_text()
-            self.assertIn("Rule: rest.missing_route", text)
+            self.assertIn("Rule: maze:rest-route-declared", text)
             self.assertIn("╭─ orders/Client.java:8", text)
             self.assertIn("#### ERROR: Producer does not declare this route.", markdown)
             self.assertIn("8 |", markdown.split("<details>")[0])
@@ -155,7 +155,7 @@ class ReportingTests(unittest.TestCase):
                         "Schema comparison: history against reference analysis",
                         "Replica comparison; client/server roles are unresolved.",
                     ),
-                    rule_id=f"buf.{rule}",
+                    rule_id=f"maze:buf-{rule.lower().replace(chr(95), chr(45))}",
                     tool_message=message,
                 )
                 for rule, message in messages
@@ -178,13 +178,13 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("names field #1 'matchId'", finding_lines[1])
         self.assertIn("  extra: RPC service: app.TrainingService", output)
         self.assertNotIn("\n      ", output)
-        self.assertIn("Rule: buf.FIELD_SAME_NAME", output)
+        self.assertIn("Rule: maze:buf-field-same-name", output)
         self.assertIn("extra: Replica comparison; client/server roles are unresolved.", output)
         self.assertNotIn("Tool message:", output)
         self.assertNotIn("analysis -> history", output)
         debug = StringIO()
         TextReporter(debug=True, width=160).render(report, stream=debug)
-        self.assertIn("Rule: buf.FIELD_SAME_NAME", debug.getvalue())
+        self.assertIn("Rule: maze:buf-field-same-name", debug.getvalue())
         self.assertIn("Tool message: " + messages[1][1], debug.getvalue())
         self.assertEqual(result.to_dict(), evidence)
         self.assertEqual(report.error_count, 2)

@@ -27,7 +27,7 @@ def finding(
         line_number=0,
         line_content="shop.Shop",
         issue=f"Individual change {category}",
-        rule_id="buf.example",
+        rule_id="maze:buf-example",
         tool_message="original tool output",
         presentation=FindingPresentation(
             identity=identity,
@@ -75,7 +75,7 @@ class ReportViewTests(unittest.TestCase):
         self.assertIn("8 issue groups · 9 findings", rendered(report, ReportView.OVERVIEW))
         self.assertIn("Individual change", rendered(report, ReportView.OVERVIEW))
         details = rendered(report, ReportView.DETAILED)
-        self.assertEqual(details.count("rule: buf.example"), 9)
+        self.assertEqual(details.count("rule: maze:buf-example"), 9)
         self.assertNotIn("original tool output", details)
         self.assertEqual(
             rendered(report, ReportView.DEBUG).count("Tool message: original tool output"), 9
@@ -154,7 +154,7 @@ class ReportViewTests(unittest.TestCase):
                     self.assertIn("No baseline", output)
                     self.assertIn("Coverage limit:", output)
                     self.assertIn("No client bindings", output)
-                self.assertIn("rule: buf.example", (directory / "detailed.txt").read_text())
+                self.assertIn("rule: maze:buf-example", (directory / "detailed.txt").read_text())
                 self.assertIn("original tool output", (directory / "debug.txt").read_text())
             for unimplemented in (Pillar.SECURITY, Pillar.ENERGY):
                 report = PillarReport(

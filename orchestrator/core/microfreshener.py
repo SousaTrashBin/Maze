@@ -12,6 +12,7 @@ from orchestrator.core.databases import DatabaseExtraction
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.resilience import ClientResilience
+from orchestrator.core.rules import RuleId
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import Service
 from orchestrator.core.toolchain import TOOLS, run_tool, source_tool_identity, tool_versions
@@ -267,7 +268,7 @@ async def analyze_microfreshener(
                             file=operation_fact.file,
                             line_number=operation_fact.line,
                             line_content="Direct client declaration",
-                            rule_id="research.microfreshener.wobbly",
+                            rule_id=RuleId.MICROFRESHENER_WOBBLY,
                             issue=f"{operation_fact.source} declares an unprotected direct-client operation to {operation_fact.destination}: {operation_fact.operation}.",
                             presentation=FindingPresentation(
                                 identity=(operation_fact.evidence_id,),
@@ -351,7 +352,7 @@ async def analyze_microfreshener(
                     file="Multiple Services",
                     line_number=0,
                     line_content=f"Shared by: {', '.join(names)}",
-                    rule_id=CHECK_ID,
+                    rule_id=RuleId.MICROFRESHENER_DATABASE,
                     issue=f"Shared database: '{database}' is referenced by {len(names)} services.",
                     presentation=FindingPresentation(
                         identity=(database, *names),
