@@ -111,6 +111,18 @@ _CLIENT_TYPES = {
 }
 
 
+def _qualified_client(code: str, annotation: re.Match[str]) -> bool:
+    """Legacy literal extraction accepts explicit qualification only; AST resolves imports."""
+    name = annotation["kind"]
+    spelled = annotation[0].partition("(")[0].strip().removeprefix("@")
+    if "." in spelled:
+        return spelled == _CLIENT_TYPES[name]
+    if re.search(r"\b(?:class|interface|enum|record)\s+" + name + r"\b", code):
+        return False
+    imports = set(re.findall(r"\bimport\s+([\w.]+\." + name + r")\s*;", code))
+    return imports == {_CLIENT_TYPES[name]}
+
+
 def _expand(config: dict[str, str], value: str) -> str:
     return expand(config, value)
 
@@ -806,6 +818,16 @@ def extract_rest(
             continue
         client = _CLIENT.search(code)
         if client is None:
+            continue
+        if not _qualified_client(code, client):
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    relative.as_posix(),
+                    text.count("\n", 0, client.start()) + 1,
+                    "Client annotation requires explicit supported qualification or JavaParser import evidence; no REST binding or topology edge is established.",
+                )
+            )
             continue
         interface = _INTERFACE.search(code, client.end())
         if interface is None:

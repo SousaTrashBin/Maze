@@ -20,6 +20,49 @@ CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/topology"
 
 
 class TopologyComparisonTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lookalikes_do_not_create_calls_in_either_engine(self):
+        labels = json.loads((CORPUS / "manifest.json").read_text())
+        cases = [c for c in labels["cases"] if c["id"].endswith("lookalike")]
+        self.assertEqual(len(cases), 4)
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
+            root = Path(temporary).resolve()
+            corpus = root / "corpus"
+            for case in cases:
+                shutil.copytree(CORPUS / case["target"], corpus / case["target"])
+            manifest = corpus / "manifest.json"
+            manifest.write_text(json.dumps(labels | {"cases": cases}))
+            before = fingerprint(corpus)
+            result = await compare(
+                manifest, root / "result.json", (Variant.NATIVE, Variant.CODE2DFD)
+            )
+            parsed = {c.id: c for c in load_manifest(manifest).cases}
+            for variant in result["variants"]:
+                for row in variant["cases"]:
+                    self.assertIsNone(row["failure_reason"])
+                    self.assertEqual(
+                        row["topology"]["edges"], [{"source": "b", "destination": "a"}]
+                    )
+                    self.assertEqual(row["topology"]["counts"]["extra_edges"], 0)
+                    self.assertEqual(row["topology"]["counts"]["missed_edges"], 0)
+                    self.assertEqual(row["topology"]["cycles"], [])
+                    loaded = PreparedAnalysis.load(
+                        root / row["artifact"] / "prepared", parsed[row["id"]].target
+                    )
+                    if variant["name"] == "code2dfd" and row["id"] == "spring-receiver-lookalike":
+                        self.assertTrue(
+                            any(
+                                r["kind"] == "HTTP" and not r["imported_as_call"]
+                                for r in row["topology"]["relationships"]
+                            )
+                        )
+                        self.assertTrue(
+                            any(
+                                "lacks a matching supported source HTTP binding" in c.detail
+                                for c in loaded.model.coverage
+                            )
+                        )
+            self.assertEqual(fingerprint(corpus), before)
+
     async def test_real_variants_parallel_external_and_unsupported_recovery(self):
         labels = json.loads((CORPUS / "manifest.json").read_text())
         cases = [
