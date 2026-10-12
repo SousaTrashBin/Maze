@@ -53,6 +53,11 @@ def write_pillar(
         f"Source revision: {code(report.source_revision)}\n\n"
         f"Affected-service scope: {prose(', '.join(report.affected_services) or 'not supplied')}\n\n"
     )
+    if report.deployment_context_name:
+        context += (
+            f"Selected deployment: {prose(report.deployment_context_name)}\n\n"
+            f"Deployment fingerprint: {code(report.deployment_context_fingerprint or '')}\n\n"
+        )
     if report.analysis_settings:
         context += (
             f"Chain length: {report.analysis_settings.chain_length}; "

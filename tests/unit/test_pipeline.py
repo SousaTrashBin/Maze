@@ -171,6 +171,19 @@ class PipelinePolicyTests(unittest.TestCase):
                 [reports[0] | {"preparation_fingerprint": 42}, *reports[1:]],
             ),
             ("incomplete", [reports[0] | {"status": "INCOMPLETE"}, *reports[1:]]),
+            ("malformed context", [reports[0] | {"deployment_context_name": "prod"}, *reports[1:]]),
+            (
+                "different context",
+                [
+                    reports[0]
+                    | {
+                        "deployment_context_name": "prod",
+                        "deployment_context_fingerprint": "a" * 64,
+                        "preparation_fingerprint": "context",
+                    },
+                    *reports[1:],
+                ],
+            ),
             ("failed", [reports[0] | {"errors": 1}, *reports[1:]]),
         ):
             with self.subTest(name=name):

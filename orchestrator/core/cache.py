@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from orchestrator.core.buf_contracts import BufFacts
     from orchestrator.core.code2dfd import ArchitectureExtraction
     from orchestrator.core.coverage import CoverageIssue
+    from orchestrator.core.deployment import DeploymentContext
     from orchestrator.core.java_facts import JavaFacts
     from orchestrator.core.java_inputs import JavaAnalysisInputs
     from orchestrator.core.maven import MavenProject
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 @dataclass(slots=True)
 class ExtractionCache:
     target: Path
+    deployment_context: DeploymentContext | None = None
     scans: dict[str, SemgrepScan] = field(default_factory=dict)
     maven: dict[Path, tuple[tuple[Path, MavenProject], ...]] = field(default_factory=dict)
     specs: dict[Path, dict[str, dict[str, Any]]] = field(default_factory=dict)

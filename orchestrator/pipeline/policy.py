@@ -181,6 +181,20 @@ class DecisionPolicy:
                     not isinstance(preparation, str) or not preparation
                 ):
                     raise ValueError("Invalid preparation fingerprint")
+                context_name = report.get("deployment_context_name")
+                context_fingerprint = report.get("deployment_context_fingerprint")
+                if (context_name is None) != (context_fingerprint is None) or (
+                    context_name is not None
+                    and (
+                        not isinstance(context_name, str)
+                        or not context_name
+                        or not isinstance(context_fingerprint, str)
+                        or len(context_fingerprint) != 64
+                        or any(c not in "0123456789abcdef" for c in context_fingerprint)
+                        or preparation is None
+                    )
+                ):
+                    raise ValueError("Invalid deployment context identity")
                 if not isinstance(affected, list) or not all(isinstance(s, str) for s in affected):
                     raise ValueError("Invalid affected-service scope")
                 if status is PillarStatus.NOT_IMPLEMENTED and (
@@ -246,6 +260,8 @@ class DecisionPolicy:
                             pillar_report["rule_fingerprint"],
                             pillar_report.get("baseline_fingerprint"),
                             pillar_report.get("preparation_fingerprint"),
+                            pillar_report.get("deployment_context_name"),
+                            pillar_report.get("deployment_context_fingerprint"),
                             tuple(pillar_report["affected_services"]),
                         )
                     )

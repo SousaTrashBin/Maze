@@ -58,7 +58,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {
@@ -97,6 +97,9 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
     target = self.cache.target
     return {
         "schema_version": SCHEMA_VERSION,
+        "deployment_context": self.cache.deployment_context.metadata()
+        if self.cache.deployment_context is not None
+        else None,
         "architecture": self.model.architecture.to_dict()
         if self.model.architecture is not None
         else None,
@@ -288,6 +291,14 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     if (data["baseline_fingerprint"] is not None) != (baseline is not None):
         raise ValueError("Supply the same baseline used during preparation")
     cache = ExtractionCache(target)
+    if data["deployment_context"] is not None:
+        from orchestrator.core.deployment import load_context
+
+        cache.deployment_context = load_context(
+            target, target / data["deployment_context"]["manifest"]
+        )
+        if cache.deployment_context.metadata() != data["deployment_context"]:
+            raise ValueError("Prepared deployment context changed; rerun preparation")
     cache.architecture = (
         architecture_from_dict(data["architecture"]) if data["architecture"] is not None else None
     )
@@ -364,7 +375,12 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         )
         for dto in data["java_dtos"]
     )
-    clients = tuple(HttpClientBinding(**row) for row in data["http_clients"])
+    from orchestrator.core.deployment import DestinationKind
+
+    clients = tuple(
+        HttpClientBinding(**{**row, "destination_kind": DestinationKind(row["destination_kind"])})
+        for row in data["http_clients"]
+    )
     controllers = tuple(
         JavaController(**{**row, "fields": tuple(row["fields"])})
         for row in data["java_controllers"]

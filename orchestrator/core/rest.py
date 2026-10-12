@@ -10,6 +10,7 @@ from orchestrator.core.capabilities import ExtractionCapability, extraction_capa
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.deployment import DestinationKind
 from orchestrator.core.java_facts import (
     HttpReceiverKind,
     JavaClient,
@@ -24,7 +25,7 @@ from orchestrator.core.java_facts import (
     JavaResponseKind,
     extract_java,
 )
-from orchestrator.core.resolution import PROPERTY_PLACEHOLDER, ServiceResolver
+from orchestrator.core.resolution import ServiceResolver, expand
 from orchestrator.core.services import IGNORED, Service, discover_services, owner, service_aliases
 
 
@@ -58,6 +59,8 @@ class HttpClientBinding:
     line: int
     check_id: str = "annotated-http-client"
     column: int = 0
+    destination_kind: DestinationKind = DestinationKind.UNKNOWN
+    resolution_detail: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +90,7 @@ _ANNOTATION = r"@(?:[\w$]+\.)*"
 _CLIENT = re.compile(
     _ANNOTATION + r"(?P<kind>FeignClient|RegisterRestClient)\b\s*(?:\((?P<args>[^)]*)\))?"
 )
-_INTERFACE = re.compile(r"\binterface\s+\w+\b(?P<header>[^{};]*)\{")
+_INTERFACE = re.compile(r"\binterface\s+(?P<name>\w+)\b(?P<header>[^{};]*)\{")
 _METHOD = re.compile(
     r"(?P<annotations>(?:@[\w$.]+(?:\([^;]*?\))?\s*)+)"
     r"(?P<return>[\w.<>\[\], ?]+)\s+(?P<name>\w+)\s*\((?P<params>[^;]*?)\)\s*"
@@ -98,12 +101,14 @@ _HTTP = re.compile(_ANNOTATION + r"(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b")
 _PATH = re.compile(_ANNOTATION + r"Path\b\s*\((?P<args>[^)]*)\)")
 _CLASS_MAPPING = re.compile(_ANNOTATION + r"RequestMapping\b\s*(?:\((?P<args>[^)]*)\))?")
 _LITERAL = re.compile(r'"([^"\\]*)"')
+_CLIENT_TYPES = {
+    "FeignClient": "org.springframework.cloud.openfeign.FeignClient",
+    "RegisterRestClient": "org.eclipse.microprofile.rest.client.inject.RegisterRestClient",
+}
 
 
 def _expand(config: dict[str, str], value: str) -> str:
-    return PROPERTY_PLACEHOLDER.sub(
-        lambda m: config.get(m[1], m[2] if m[2] is not None else m[0]), value
-    )
+    return expand(config, value)
 
 
 def _uncomment(text: str) -> str:
@@ -257,7 +262,11 @@ def _inherits(header: str) -> bool:
     return re.search(r"\bextends\b", "".join(visible)) is not None
 
 
-def _client_url(arguments: str, kind: str, config: dict[str, str]) -> tuple[str, bool]:
+def _client_url(
+    arguments: str, kind: str, config: dict[str, str], default_key: str = ""
+) -> tuple[str, bool]:
+    if "maze.unsupported-config" in config:
+        return "", True
     target_expression = next(
         (
             expression
@@ -267,7 +276,7 @@ def _client_url(arguments: str, kind: str, config: dict[str, str]) -> tuple[str,
         arguments.strip(),
     )
     target_literal = _LITERAL.fullmatch(target_expression)
-    target = target_literal[1] if target_literal else ""
+    target = target_literal[1] if target_literal else default_key
     expression = _named_attribute(arguments, "baseUri" if kind == "RegisterRestClient" else "url")
     literal = _LITERAL.fullmatch(expression) if expression is not None else None
     unresolved = expression is not None and literal is None
@@ -279,6 +288,7 @@ def _client_url(arguments: str, kind: str, config: dict[str, str]) -> tuple[str,
             for key in (
                 f"quarkus.rest-client.{target}.{suffix}",
                 f'quarkus.rest-client."{target}".{suffix}',
+                f"{target}/mp-rest/{suffix}",
             )
             if key in config
         }
@@ -287,6 +297,8 @@ def _client_url(arguments: str, kind: str, config: dict[str, str]) -> tuple[str,
         if overrides:
             value = overrides.pop()
             unresolved = False
+        elif expression is None and "maze.selected-context" in config:
+            return "", True
     for _ in range(10):
         expanded = _expand(config, value)
         if expanded == value:
@@ -309,16 +321,27 @@ def _route_uri(value: str | None) -> tuple[str | None, tuple[str, ...], bool]:
 
 
 def _ast_client(
-    client: JavaClient, source: str, resolver: ServiceResolver
+    client: JavaClient, source: str, resolver: ServiceResolver, default_key: str = ""
 ) -> tuple[tuple[RestOperation, ...], tuple[HttpClientBinding, ...], tuple[CoverageIssue, ...]]:
     """Interpret bounded HTTP annotations on AST-owned declarations."""
     annotations = {a.name: a.arguments for a in client.annotations}
     kind = "FeignClient" if "FeignClient" in annotations else "RegisterRestClient"
     arguments = annotations[kind]
     config = resolver.configs[source]
-    value, unresolved_url = _client_url(arguments, kind, config)
+    value, unresolved_url = _client_url(arguments, kind, config, default_key)
     destination = resolver.resolve(source, value) if value else None
-    bindings = (HttpClientBinding(source, destination, client.file, client.line),)
+    status = resolver.destination_kind(source, value, destination)
+    detail = _resolution_detail(config, value, status)
+    bindings = (
+        HttpClientBinding(
+            source,
+            destination,
+            client.file,
+            client.line,
+            destination_kind=status,
+            resolution_detail=detail,
+        ),
+    )
     coverage = []
     if unresolved_url:
         coverage.append(
@@ -450,6 +473,22 @@ def _ast_client(
             )
         )
     return tuple(operations), bindings, tuple(coverage)
+
+
+def _resolution_detail(config: dict[str, str], value: str, status: DestinationKind) -> str:
+    if status is DestinationKind.INTERNAL:
+        return "Selected configuration resolves a source-owned client to an internal service; invocation reachability is unknown."
+    if status is DestinationKind.EXTERNAL:
+        return "Selected deployment route explicitly identifies an external destination; contract ownership is evaluated separately."
+    if "maze.unsupported-config" in config:
+        return "Selected configuration contains unsupported imports, profile activation or configuration sources."
+    if "MAZE_CONFLICT" in value:
+        return "Selected configuration contains conflicting values at the same precedence."
+    if "${" in value or "#{" in value:
+        return "Client configuration has an unknown variable/property, a placeholder cycle or an unsupported expression."
+    if not value:
+        return "Client has no supported URL binding in the selected configuration."
+    return "Literal client destination has no unique local owner or explicit external route."
 
 
 @dataclass(frozen=True, slots=True)
@@ -601,16 +640,7 @@ def extract_rest(
                 continue
             literal = _LITERAL.fullmatch(call_arguments[0])
             value = literal[1] if literal else ""
-            for _ in range(10):
-                expanded = PROPERTY_PLACEHOLDER.sub(
-                    lambda m, source=source: resolver.configs[source].get(
-                        m[1], m[2] if m[2] is not None else m[0]
-                    ),
-                    value,
-                )
-                if expanded == value:
-                    break
-                value = expanded
+            value = expand(resolver.configs[source], value)
             parsed = urlsplit(value)
             template = bool(re.search(r"[{}]", value))
             path = parsed.path or "/" if literal and not template else None
@@ -666,7 +696,15 @@ def extract_rest(
             for declaration in java.clients:
                 if declaration.file != relative.as_posix():
                     continue
-                declared, bindings, gaps = _ast_client(declaration, source, resolver)
+                start = sum(
+                    len(line) for line in code.splitlines(keepends=True)[: declaration.line - 1]
+                )
+                interface = _INTERFACE.search(code, start)
+                package = re.search(r"\bpackage\s+([\w.]+)\s*;", code)
+                key = (
+                    ((package[1] + ".") if package else "") + interface["name"] if interface else ""
+                )
+                declared, bindings, gaps = _ast_client(declaration, source, resolver, key)
                 operations.extend(declared)
                 clients.extend(bindings)
                 coverage.extend(gaps)
@@ -707,11 +745,18 @@ def extract_rest(
             )
         arguments = _annotation_arguments(client, text)
         config = resolver.configs[source]
-        value, unresolved_url = _client_url(arguments, client["kind"], config)
+        package = re.search(r"\bpackage\s+([\w.]+)\s*;", code)
+        key = ((package[1] + ".") if package else "") + interface["name"]
+        value, unresolved_url = _client_url(arguments, client["kind"], config, key)
         destination = resolver.resolve(source, value) if value else None
         clients.append(
             HttpClientBinding(
-                source, destination, relative.as_posix(), text.count("\n", 0, client.start()) + 1
+                source,
+                destination,
+                relative.as_posix(),
+                text.count("\n", 0, client.start()) + 1,
+                destination_kind=resolver.destination_kind(source, value, destination),
+                resolution_detail="Bounded annotation and selected configuration resolution; invocation reachability is unknown.",
             )
         )
         if unresolved_url:
