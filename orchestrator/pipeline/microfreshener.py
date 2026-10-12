@@ -1,6 +1,7 @@
 """Opt-in research reports reuse a verified preparation without changing CI gates."""
 
 import json
+from dataclasses import asdict
 from io import StringIO
 from pathlib import Path
 from time import perf_counter
@@ -23,12 +24,12 @@ from orchestrator.pipeline.preparation import PreparedAnalysis
 async def run_pilot(
     prepared: PreparedAnalysis,
     output: Path,
-    detectors: tuple[str, ...] = ("shared-persistency",),
+    detectors: tuple[str, ...] = ("shared-persistency", "wobbly"),
 ) -> int:
     if (
         not detectors
         or len(set(detectors)) != len(detectors)
-        or any(d != "shared-persistency" for d in detectors)
+        or any(d not in {"shared-persistency", "wobbly"} for d in detectors)
     ):
         raise ValueError("Select supported research detectors explicitly")
     prepared.verify()
@@ -56,7 +57,7 @@ async def run_pilot(
                 prepared.services,
                 prepared.model.calls,
                 prepared.preparation_fingerprint,
-                (),
+                prepared.model.resilience,
                 detectors,
             )
         selected = engine.results
@@ -129,7 +130,9 @@ async def run_pilot(
         "engine_installation_fingerprint": engine.installation_fingerprint if engine else None,
         "evidence_fingerprint": engine.evidence_fingerprint if engine else None,
         "selected_detectors": list(detectors),
-        "operation_evidence": [],
+        "operation_evidence": [
+            dict(evidence_id=f.evidence_id, **asdict(f)) for f in prepared.model.resilience
+        ],
         "comparisons": {"shared-persistency": comparison, "wobbly": None},
         "results": [r.to_dict() for r in results],
         "native": native.to_dict() if native else None,

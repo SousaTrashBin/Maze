@@ -26,9 +26,9 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
             directory = target / "orders/src/main/java"
             cases = {
                 "Qualified": '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Qualified { @GetMapping("/items") Integer get(); }',
-                "FeignOverride": '@FeignClient(name="payments", url="http://inventory/api") interface Override { @GetMapping("/items") Integer get(); }',
+                "FeignOverride": '@org.springframework.cloud.openfeign.FeignClient(name="payments", url="http://inventory/api") interface Override { @GetMapping("/items") Integer get(); }',
                 "Quarkus": '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments", baseUri="http://inventory/api") interface Quarkus { @GET @Path("/items") Integer get(); }',
-                "Dynamic": '@FeignClient(name="payments", url=ENDPOINT) interface Dynamic { @GetMapping("/items") Integer get(); }',
+                "Dynamic": '@org.springframework.cloud.openfeign.FeignClient(name="payments", url=ENDPOINT) interface Dynamic { @GetMapping("/items") Integer get(); }',
             }
             for name, source in cases.items():
                 (directory / f"{name}.java").write_text(source)

@@ -272,7 +272,7 @@ paths:
             first = await GraphAnalysisValidator.get_graph(target)
             self.assertNotIn(("inventory", "orders"), first.edges)
             (target / "inventory/src/main/java/NewClient.java").write_text(
-                '@FeignClient(name="orders") interface NewClient {}'
+                '@org.springframework.cloud.openfeign.FeignClient(name="orders") interface NewClient {}'
             )
             second = await GraphAnalysisValidator.get_graph(target)
             self.assertIsNot(first, second)
@@ -456,7 +456,7 @@ paths:
             (directory / "main.py").write_text('import httpx\nhttpx.get("http://payments/items")\n')
             (target / "orders/src/main/java/Unsupported.java").write_text("""
                 import java.net.http.HttpClient;
-                @FeignClient(name="payments") interface Unmatched { Integer fetch(); }
+                @org.springframework.cloud.openfeign.FeignClient(name="payments") interface Unmatched { Integer fetch(); }
             """)
             prepared = await prepare(target, changes=("payments/openapi.yaml",))
             self.assertEqual(set(prepared.affected), {s.name for s in prepared.services})
@@ -510,7 +510,7 @@ paths:
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/MultipleClients.java"
             path.write_text(
-                'class Unrelated {} @FeignClient(name="payments") interface First { @GetMapping("/count") Integer count(); @GetMapping("/label") String label(); } @RegisterRestClient(configKey="payments") interface Second { @GET @Path("/count") Integer count(); }'
+                'class Unrelated {} @org.springframework.cloud.openfeign.FeignClient(name="payments") interface First { @GetMapping("/count") Integer count(); @GetMapping("/label") String label(); } @org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments") interface Second { @GET @Path("/count") Integer count(); }'
             )
             facts = await rest_facts(target)
             operations = [op for op in facts.operations if op.file.endswith(path.name)]

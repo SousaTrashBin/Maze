@@ -22,7 +22,7 @@ from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import discover_services
 from orchestrator.core.toolchain import tool_versions
 from orchestrator.evaluation.__main__ import detector_fingerprint, detector_for
-from orchestrator.evaluation.manifest import load_manifest
+from orchestrator.evaluation.manifest import Detector, load_manifest
 from orchestrator.evaluation.results import CaseResult, Counts, count_case, relative_location
 from orchestrator.pipeline.preparation import fingerprint, prepare
 
@@ -44,6 +44,10 @@ async def compare(
     ):
         raise ValueError("Select unique supported comparison variants")
     dataset = load_manifest(manifest)
+    if any(case.detector is Detector.MICROFRESHENER_WOBBLY for case in dataset.cases):
+        raise ValueError(
+            "Wobbly has no native comparator; use labeled evaluation without integration ablation"
+        )
     needs_generation = any(v in {Variant.AUTOOAS, Variant.COMBINED} for v in selected_variants)
     if needs_generation:
         if any(case.generation_manifest is None for case in dataset.cases):

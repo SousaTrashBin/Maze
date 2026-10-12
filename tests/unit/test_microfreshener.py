@@ -80,3 +80,58 @@ class MicroFreshenerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(asyncio.CancelledError):
                 await analyze_microfreshener(DatabaseExtraction((), ()), (), (), "a" * 64)
+
+    async def test_wobbly_findings_cannot_invent_operation_evidence(self):
+        from orchestrator.core.resilience import ClientResilience
+
+        fact = ClientResilience(
+            "a", "b", "a/Peer.java", 10, 20, 4, "sample.Peer", "get", "spring", True, False, (), ()
+        )
+        for mutation in ("protected", "foreign-id", "coverage"):
+
+            async def output(*args, mutation=mutation, **kwargs):
+                payload = json.loads(Path(args[2]).read_text())
+                link = payload["model"]["links"][0]
+                cause = {k: link[k] for k in ("source", "target", "type", "evidence_id")}
+                if mutation == "foreign-id":
+                    cause["evidence_id"] = "foreign"
+                return json.dumps(
+                    dict(
+                        schema_version=2,
+                        evidence_fingerprint=payload["evidence_fingerprint"],
+                        detectors=["wobbly"],
+                        coverage=[{"fabricated": True}] if mutation == "coverage" else [],
+                        results=dict(
+                            groups=[],
+                            nodes=[
+                                dict(
+                                    name=link["source"],
+                                    type="software",
+                                    smells=[
+                                        dict(
+                                            name="Wobbly-service-interaction",
+                                            nodes=[],
+                                            links=[cause],
+                                            refactorings=[],
+                                        )
+                                    ],
+                                )
+                            ],
+                        ),
+                    )
+                ).encode()
+
+            with (
+                tempfile.TemporaryDirectory() as temporary,
+                patch("orchestrator.core.microfreshener.TOOLS", Path(temporary)),
+                patch("orchestrator.core.microfreshener.run_tool", side_effect=output),
+            ):
+                with self.subTest(mutation=mutation), self.assertRaises(ScanError):
+                    await analyze_microfreshener(
+                        DatabaseExtraction((), ()),
+                        (Service("a", "a"), Service("b", "b")),
+                        (),
+                        "a" * 64,
+                        (fact,),
+                        ("wobbly",),
+                    )

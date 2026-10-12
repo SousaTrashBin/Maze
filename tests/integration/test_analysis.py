@@ -32,7 +32,7 @@ class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with microservices() as target:
             client = target / "orders/src/main/java/BoundedClient.java"
             client.write_text(
-                '@FeignClient(name="payments") interface Client { @GetMapping("/items/{id}") Integer item(@PathVariable("id") String id); }'
+                '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { @GetMapping("/items/{id}") Integer item(@PathVariable("id") String id); }'
             )
             extraction = extract_rest(target)
             self.assertTrue(any(op.path == "/items/{id}" for op in extraction.operations))
