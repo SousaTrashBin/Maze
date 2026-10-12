@@ -9,6 +9,7 @@ from typing import Any
 
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.models import Severity
+from orchestrator.core.rules import is_rule_id
 from orchestrator.core.services import discover_services, owner
 
 
@@ -129,6 +130,10 @@ def load_manifest(path: Path) -> Dataset:
                     raise ValueError("Expected findings must be objects")
                 issue = _text(item["issue"], "expected issue") if "issue" in item else None
                 rule = _text(item["rule_id"], "expected rule_id") if "rule_id" in item else None
+                if rule is not None and not is_rule_id(rule):
+                    raise ValueError(
+                        "Expected finding rule_id must use maze:<rule-key>; update legacy labels"
+                    )
                 if issue is None and rule is None:
                     raise ValueError("Expected findings require issue or rule_id")
                 findings.append(

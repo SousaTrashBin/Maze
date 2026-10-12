@@ -87,8 +87,8 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
                 (directory / "payload.proto").write_text(payload)
                 (directory / "shop.proto").write_text(rpc)
                 # Target Buf configuration must not trigger remote dependency resolution.
-                (target / name / "buf.yaml").write_text(
-                    "version: v2\ndeps: [buf.build/invalid/must-not-contact]\n"
+                (target / name / "maze:buf-yaml").write_text(
+                    "version: v2\ndeps: [maze:buf-build/invalid/must-not-contact]\n"
                 )
             facts = await extract_buf(target)
             clean, coverage, count = await compare_buf(facts)

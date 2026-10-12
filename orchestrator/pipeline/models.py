@@ -7,7 +7,7 @@ from typing import Any
 from orchestrator.core.models import AnalysisReport
 from orchestrator.core.settings import LogicalAnalysisSettings
 
-PILLAR_REPORT_SCHEMA_VERSION = 3
+PILLAR_REPORT_SCHEMA_VERSION = 4
 
 
 class Pillar(StrEnum):

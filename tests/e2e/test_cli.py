@@ -214,7 +214,7 @@ class CliTests(unittest.TestCase):
             )
             result = self.run_cli(target, supporting=False)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("Rule: contract.rest_compatibility", result.stdout)
+        self.assertIn("Rule: maze:rest-route-declared", result.stdout)
         self.assertNotIn("Coverage limit:", result.stdout)
         self.assertIn("Request: GET /removed", result.stdout)
         self.assertNotIn("JSON Body Validation Annotations", result.stdout)
@@ -298,7 +298,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["errors"], 0)
         self.assertEqual(report["warnings"], 1)
         shared = next(
-            check for check in report["results"] if check["check_id"] == "infra.shared_persistency"
+            check
+            for check in report["results"]
+            if check["check_id"] == "maze:database-owned-by-service"
         )
         self.assertEqual(shared["status"], "WARNINGS")
 
@@ -339,11 +341,11 @@ class CliTests(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, output)
         expected_failures = (
-            "contract.api_versioning",
-            "contract.json_validation",
-            "graph.cyclic_dependency",
-            "infra.shared_persistency",
-            "oasdiff.api-path-removed-without-deprecation",
+            "maze:api-version-routing",
+            "maze:json-body-validation-declared",
+            "maze:service-dependencies-acyclic",
+            "maze:database-owned-by-service",
+            "maze:oasdiff-api-path-removed-without-deprecation",
         )
         for validator in expected_failures:
             self.assertIn(validator, output)

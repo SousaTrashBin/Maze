@@ -42,6 +42,7 @@ class PipelinePolicyTests(unittest.TestCase):
             line_number=1,
             line_content="",
             issue="Removed route",
+            rule_id="maze:rest-route-declared",
         ).to_dict()
         policy = DecisionPolicy()
         expected = {"local": "local"}
@@ -88,6 +89,13 @@ class PipelinePolicyTests(unittest.TestCase):
         )
         warning[0]["warnings"] = 1
         self.assertTrue(policy.evaluate(warning, expected).allowed)
+        for legacy in (None, "rest.missing_route", "maze:Invalid_Key"):
+            bad = deepcopy(warning)
+            bad[0]["results"][0]["violations"][0]["rule_id"] = legacy
+            self.assertFalse(policy.evaluate(bad, expected).allowed)
+        old_schema = deepcopy(clean)
+        old_schema[0]["schema_version"] = 3
+        self.assertFalse(policy.evaluate(old_schema, expected).allowed)
         error = deepcopy(warning)
         error[0].update(status="FAILED", errors=1, warnings=0)
         error[0]["results"][0].update(status="FAILED", violations=[finding])

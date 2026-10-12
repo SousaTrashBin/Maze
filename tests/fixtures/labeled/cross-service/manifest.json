@@ -217,7 +217,7 @@
           "severity": "ERROR",
           "file": "consumer/src/main/java/Client.java",
           "issue": "producer request schema (integer) is incompatible with consumer body java.lang.Double.",
-          "rule_id": "rest.request_compatibility"
+          "rule_id": "maze:rest-request-compatible"
         }
       ],
       "expected_coverage": [
@@ -256,7 +256,7 @@
           "severity": "ERROR",
           "file": "consumer/src/main/java/Client.java",
           "issue": "producer request field name (boolean) is incompatible with consumer Item.name (java.lang.String).",
-          "rule_id": "rest.request_compatibility"
+          "rule_id": "maze:rest-request-compatible"
         }
       ],
       "expected_coverage": [
@@ -279,7 +279,7 @@
           "severity": "ERROR",
           "file": "consumer/src/main/java/Client.java",
           "issue": "producer requires a request body for POST /api/items, but the consumer declares none.",
-          "rule_id": "rest.request_compatibility"
+          "rule_id": "maze:rest-request-compatible"
         }
       ],
       "expected_coverage": []

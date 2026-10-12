@@ -13,7 +13,7 @@
       "deployment_context": "deployment.json",
       "expected_findings": [
         {
-          "rule_id": "research.microfreshener.wobbly",
+          "rule_id": "maze:microfreshener-client-resilience",
           "severity": "WARNING",
           "file": "consumer/src/main/java/sample/Peer.java"
         }
@@ -91,7 +91,7 @@
       "deployment_context": "deployment.json",
       "expected_findings": [
         {
-          "rule_id": "research.microfreshener.wobbly",
+          "rule_id": "maze:microfreshener-client-resilience",
           "severity": "WARNING",
           "file": "consumer/src/main/java/sample/Peer.java"
         }
@@ -139,7 +139,7 @@
       "deployment_context": "deployment.json",
       "expected_findings": [
         {
-          "rule_id": "research.microfreshener.wobbly",
+          "rule_id": "maze:microfreshener-client-resilience",
           "severity": "WARNING",
           "file": "consumer/src/main/java/sample/Peer.java"
         }
@@ -229,7 +229,7 @@
       "deployment_context": "deployment.json",
       "expected_findings": [
         {
-          "rule_id": "research.microfreshener.wobbly",
+          "rule_id": "maze:microfreshener-client-resilience",
           "severity": "WARNING",
           "file": "consumer/src/main/java/sample/Peer.java"
         }

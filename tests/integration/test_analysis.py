@@ -62,9 +62,9 @@ class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 {v.rule_id for v in breaking.violations},
                 {
-                    "oasdiff.request-property-enum-value-removed",
-                    "oasdiff.request-property-became-required",
-                    "oasdiff.response-property-enum-value-added",
+                    "maze:oasdiff-request-property-enum-value-removed",
+                    "maze:oasdiff-request-property-became-required",
+                    "maze:oasdiff-response-property-enum-value-added",
                 },
             )
 

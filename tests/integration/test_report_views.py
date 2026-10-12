@@ -48,7 +48,7 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 markdown = MarkdownReporter().render(analysis, view)
                 for rendered in (output.getvalue(), markdown):
                     self.assertIn("updated API contract removes POST /api/v1/orders.", rendered)
-                    self.assertIn("oasdiff.api-path-removed-without-deprecation", rendered)
+                    self.assertIn("maze:oasdiff-api-path-removed-without-deprecation", rendered)
                     if view is ReportView.OVERVIEW:
                         self.assertNotIn("OpenAPI compatibility:", rendered)
                         self.assertNotIn("extra:", rendered)
