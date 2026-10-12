@@ -1,7 +1,10 @@
 # MAZE Java helpers
 
-These Java 17 helpers run as isolated analyzer processes. They parse source or
-index supplied bytecode without loading target application classes. Dependency
+These helpers compile with `--release 17` and run on the selected JDK 21+ as isolated
+analyzer processes. The native extractor parses stable Java 21 source using the same
+grammar and symbol resolver for direct parsing and service-owned source resolution.
+It retains bounded extraction semantics; preview syntax is unsupported. The OpenAPI
+helper indexes supplied bytecode without loading target application classes. Dependency
 versions and checksums remain in the repository's `toolchain.lock.json`;
 `make setup-tools` compiles both helpers with annotation processing disabled.
 No Maven or Gradle project is needed to build the helpers.
