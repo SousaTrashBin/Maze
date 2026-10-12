@@ -11,6 +11,7 @@ from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import RestOperation, rest_facts
 from orchestrator.core.rules import RuleId
+from orchestrator.core.source import source_excerpt
 
 
 class ChattyCallsValidator(BaseValidator):
@@ -56,6 +57,9 @@ class ChattyCallsValidator(BaseValidator):
                     line_number=loop.line,
                     line_content="",
                     presentation=FindingPresentation(
+                        sources=source_excerpt(
+                            Path(target_dir).resolve(), loop.file, loop.line, call.source
+                        ),
                         identity=(
                             call.source,
                             call.destination or "",

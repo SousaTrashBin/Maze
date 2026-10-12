@@ -254,13 +254,13 @@ class ReviewPresentationTests(unittest.TestCase):
                 for view in (ReportView.DETAILED, ReportView.DEBUG):
                     full = StringIO()
                     TextReporter(view=view, width=160).render(analysis, stream=full)
-                    self.assertIn("extra: Consumer: Orders", full.getvalue())
-                    self.assertIn("extra: Producer: Payments", full.getvalue())
-                    self.assertIn("extra: Request: GET /items", full.getvalue())
+                    self.assertIn("Consumer: Orders", full.getvalue())
+                    self.assertIn("Producer: Payments", full.getvalue())
+                    self.assertIn("Request: GET /items", full.getvalue())
                     self.assertIn("Compared declarations:", full.getvalue())
                     full_markdown = MarkdownReporter().render(analysis, view)
-                    self.assertIn("extra: Consumer:", full_markdown)
-                    self.assertIn("extra: Request:", full_markdown)
+                    self.assertIn("Consumer:", full_markdown)
+                    self.assertIn("Request:", full_markdown)
         # Ambiguous roles must stay visible when a title cannot carry that context.
         conflict = report(
             "contract.rest_compatibility",
@@ -268,8 +268,8 @@ class ReviewPresentationTests(unittest.TestCase):
             *entities,
             ReportEntity("Consumer", "Billing"),
         )
-        self.assertIn("extra: Consumer: Orders", text(conflict))
-        self.assertIn("extra: Consumer: Billing", text(conflict))
+        self.assertIn("Consumer: Orders", text(conflict))
+        self.assertIn("Consumer: Billing", text(conflict))
 
     def test_grpc_preserves_both_sides_direction_and_unresolved_roles(self) -> None:
         entities = (
@@ -294,7 +294,7 @@ class ReviewPresentationTests(unittest.TestCase):
         for view in (ReportView.DETAILED, ReportView.DEBUG):
             full = StringIO()
             TextReporter(view=view, width=160).render(analysis, stream=full)
-            self.assertIn("extra: RPC service: shop.Shop", full.getvalue())
+            self.assertIn("RPC service: shop.Shop", full.getvalue())
             self.assertIn("Client/server roles unresolved", full.getvalue())
             self.assertIn(
                 "Client/server roles unresolved", MarkdownReporter().render(analysis, view)
@@ -305,8 +305,8 @@ class ReviewPresentationTests(unittest.TestCase):
             *entities,
             ReportEntity("Reference service", "billing"),
         )
-        self.assertIn("extra: Reference service: billing", text(conflict))
-        self.assertIn("extra: Reference service: orders", text(conflict))
+        self.assertIn("Reference service: billing", text(conflict))
+        self.assertIn("Reference service: orders", text(conflict))
         baseline = report(
             "contract.grpc_compatibility",
             "RPC_NO_DELETE",
@@ -363,8 +363,8 @@ class ReviewPresentationTests(unittest.TestCase):
             output = StringIO()
             TextReporter(view=view, width=160).render(compact, stream=output)
             self.assertIn(boilerplate, output.getvalue())
-            self.assertIn("extra: Service: Orders", output.getvalue())
-            self.assertIn("extra: Baseline contracts: baseline/orders.yaml", output.getvalue())
+            self.assertIn("Service: Orders", output.getvalue())
+            self.assertIn("Baseline contracts: baseline/orders.yaml", output.getvalue())
             self.assertIn(boilerplate, MarkdownReporter().render(compact, view))
         assert finding.presentation is not None
         for context in (
@@ -380,7 +380,7 @@ class ReviewPresentationTests(unittest.TestCase):
                 )
                 analysis = replace(original, results=(replace(result, violations=(fallback,)),))
                 self.assertIn(boilerplate, text(analysis))
-                self.assertIn("extra: Baseline contracts:", text(analysis))
+                self.assertIn("Baseline contracts:", text(analysis))
                 self.assertIn(boilerplate, MarkdownReporter().render(analysis))
         for changed in (
             replace(finding, issue=boilerplate + "; consumers must migrate"),

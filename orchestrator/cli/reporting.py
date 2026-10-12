@@ -12,19 +12,20 @@ from rich.rule import Rule
 from rich.syntax import Syntax
 from rich.text import Text
 
+from orchestrator.cli.evidence import review_evidence
 from orchestrator.cli.explanations import (
     COVERAGE_LABELS,
     explain,
     finding_scope,
     report_summary,
     review_entities,
-    review_observations,
 )
 from orchestrator.cli.groups import ReportView, issue_groups
 from orchestrator.cli.snippets import SourceFrame, finding_message, finding_sources, source_frames
 from orchestrator.core.diagnostics import normalize_message
 from orchestrator.core.models import AnalysisReport, Severity, Violation
-from orchestrator.core.presentation import ReportFragment
+from orchestrator.core.presentation import ReportFragment, SourceExcerpt
+from orchestrator.core.rules import rule_definition
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,7 +43,11 @@ class TextReporter:
         return self.debug or self.view is ReportView.DEBUG
 
     def _console(self, stream: TextIO) -> Console:
-        color = self.use_color and "NO_COLOR" not in os.environ
+        color = (
+            self.use_color
+            and "NO_COLOR" not in os.environ
+            and (os.environ.get("TERM") != "dumb" or not stream.isatty())
+        )
         return Console(
             file=stream,
             width=max(40, self.width or shutil.get_terminal_size((88, 24)).columns),
@@ -56,8 +61,24 @@ class TextReporter:
             emoji=False,
         )
 
+    def _ascii(self, stream: TextIO) -> bool:
+        if os.environ.get("TERM") == "dumb" and stream.isatty():
+            return True
+        try:
+            "╭─│→".encode(getattr(stream, "encoding", None) or "utf-8")
+        except (UnicodeError, LookupError):
+            return True
+        return False
+
     def _rule(self, title: str, stream: TextIO, *, style: str = "bold") -> None:
-        self._console(stream).print(Rule(Text(title, style=style), align="left", style="dim"))
+        self._console(stream).print(
+            Rule(
+                Text(title, style=style),
+                align="left",
+                style="dim",
+                characters="-" if self._ascii(stream) else "─",
+            )
+        )
 
     def _location(self, file: str, line: int) -> str:
         path = Path(file)
@@ -70,12 +91,21 @@ class TextReporter:
 
     def _line(self, text: str | Text, stream: TextIO, *, indent: str = "", style: str = "") -> None:
         console = self._console(stream)
-        value = Text(text, style=style) if isinstance(text, str) else text
+        value = Text(text, style=style) if isinstance(text, str) else text.copy()
+        if self._ascii(stream):
+            substitutions = str.maketrans("╭╰─│→—·", "++-|>-*")
+            value.plain = (
+                value.plain.translate(substitutions)
+                .encode(getattr(stream, "encoding", None) or "utf-8", errors="replace")
+                .decode(getattr(stream, "encoding", None) or "utf-8")
+            )
+            indent = indent.translate(substitutions)
         # Rich measures display cells and wraps styled text without treating source
         # strings as markup. Continuations retain the evidence spine, not bullets.
         continuation = (
-            " " * (indent.index("│")) + "│ "
-            if "│" in indent
+            " " * (indent.index("|" if self._ascii(stream) else "│"))
+            + ("| " if self._ascii(stream) else "│ ")
+            if ("|" if self._ascii(stream) else "│") in indent
             else " " * (len(indent) if indent else 2)
         )
         for paragraph in value.split("\n", allow_blank=True):
@@ -94,7 +124,7 @@ class TextReporter:
     def _snippet(self, frame: SourceFrame, stream: TextIO) -> None:
         source = frame.sources[0]
         self._line(
-            f"╭─ {self._location(source.file, source.line)}"
+            f"╭─ {self._location(source.file, next((s.highlight_line for s in frame.sources if s.highlight_line is not None), source.line))}"
             + (f" · {source.label}" if source.label else ""),
             stream,
             indent="  ",
@@ -122,8 +152,21 @@ class TextReporter:
                 ).highlight(content)
                 if highlighted.plain.endswith("\n"):
                     highlighted.right_crop(1)
-                self._line(highlighted, stream, indent=f"  {excerpt.line + offset:>{digits}} │ ")
+                if excerpt.highlight_line == excerpt.line + offset:
+                    highlighted.stylize("bold")
+                self._line(
+                    highlighted,
+                    stream,
+                    indent=f"{' > ' if excerpt.highlight_line == excerpt.line + offset else '  '}{excerpt.line + offset:>{digits}} │ ",
+                )
             previous_end = excerpt.line + len(lines) - 1
+        if frame.omitted_lines:
+            self._line(
+                f"... {frame.omitted_lines} more source lines; --view detailed",
+                stream,
+                indent=" " * (digits + 3) + "│ ",
+                style="dim",
+            )
         self._line("╰─", stream, indent="  ", style="cyan")
 
     def _detail(self, detail: str, stream: TextIO, *, indent: str = "  ") -> None:
@@ -155,6 +198,7 @@ class TextReporter:
         kind: str | None = None,
         source_context: bool = False,
         code_label: str = "rule",
+        sources: tuple[SourceExcerpt, ...] = (),
     ) -> None:
         """Render findings and command failures with the same message-first layout."""
         color = {
@@ -168,6 +212,8 @@ class TextReporter:
         )
         if location:
             self._line(f"--> {location}", stream, indent="  ")
+        for frame in source_frames(sources):
+            self._snippet(frame, stream)
         if context.strip() and not any(
             context.strip() == detail or context.strip() == detail.partition(": ")[2]
             for detail in details
@@ -198,14 +244,15 @@ class TextReporter:
             violation.rule_id or check_id or "analysis.finding",
             violation.issue,
             stream,
-            location=None if scope else self._location(violation.file, violation.line_number),
+            location=None
+            if scope or sources
+            else self._location(violation.file, violation.line_number),
             details=details,
             context=violation.line_content if not sources else "",
             scope=scope,
             source_context=violation.line_number > 0,
+            sources=sources,
         )
-        for frame in source_frames(sources):
-            self._snippet(frame, stream)
 
     def render_unimplemented(
         self, outcome: str, reason: str, *, stream: TextIO | None = None
@@ -254,7 +301,12 @@ class TextReporter:
             print(file=stream)
             self._line("Analysis limits", stream, style="bold yellow")
         for result in sorted(
-            report.results, key=lambda r: (r.check_id or r.validator_name, r.validator_name)
+            report.results,
+            key=lambda r: (
+                r.failure_reason is None,
+                r.check_id or r.validator_name,
+                r.validator_name,
+            ),
         ):
             if result.failure_reason is not None:
                 self._line(
@@ -293,7 +345,12 @@ class TextReporter:
             print(file=stream)
             self._rule("Check diagnostics", stream)
             for result in sorted(
-                report.results, key=lambda r: (r.check_id or r.validator_name, r.validator_name)
+                report.results,
+                key=lambda r: (
+                    r.failure_reason is None,
+                    r.check_id or r.validator_name,
+                    r.validator_name,
+                ),
             ):
                 print(f"{result.status.value.lower()}  {result.validator_name}", file=stream)
                 if result.check_id:
@@ -334,6 +391,7 @@ class TextReporter:
                 stream,
             )
         section = None
+        shown_rules: set[str] = set()
         for group in groups:
             if section is not group.severity:
                 section = group.severity
@@ -359,6 +417,7 @@ class TextReporter:
             self._line(
                 Text.assemble(
                     (group.severity.value.lower() + ": ", "bold " + color),
+                    ("[" + ", ".join(rules) + "] ", "dim"),
                     *(
                         (part.text, "bold bright_red" if part.emphasis else "bold")
                         for part in title
@@ -366,15 +425,17 @@ class TextReporter:
                 ),
                 stream,
             )
-            sources = tuple(
-                dict.fromkeys(
-                    source for finding in group.findings for source in finding_sources(finding)
-                )
-            )
-            for frame in source_frames(sources):
+            evidence = review_evidence(group, detailed=detailed)
+            sources = tuple(source for frame in evidence.frames for source in frame.sources)
+            for frame in evidence.frames:
                 self._snippet(frame, stream)
+            if evidence.omitted_frames:
+                self._detail(
+                    f"Note: {evidence.omitted_frames} more source frames; --view detailed.", stream
+                )
             if not sources:
-                for file, line in dict.fromkeys((f.file, f.line_number) for f in group.findings):
+                locations = tuple(dict.fromkeys((f.file, f.line_number) for f in group.findings))
+                for file, line in locations if detailed else locations[:2]:
                     sample = next(
                         f for f in group.findings if f.file == file and f.line_number == line
                     )
@@ -382,8 +443,20 @@ class TextReporter:
                         self._line(
                             f"--> {self._location(file, line)}", stream, indent="  ", style="cyan"
                         )
-            # Keep the precise mismatches together, without another titled block.
-            for finding in review_observations(group, detailed=detailed):
+                if not detailed and len(locations) > 2:
+                    self._detail(
+                        f"Note: {len(locations) - 2} more locations; --view detailed.", stream
+                    )
+                self._detail(
+                    "Note: Source excerpt unavailable; inspect the reported declarations.", stream
+                )
+            if len(group.findings) > 1:
+                self._detail(
+                    f"Occurrences: {len(group.findings)} findings in this investigation group",
+                    stream,
+                )
+            # Keep precise mismatches below the retained source evidence.
+            for finding in evidence.observations:
                 self._line(
                     Text.assemble(
                         *(
@@ -394,31 +467,40 @@ class TextReporter:
                     stream,
                     indent="  ",
                 )
-            for entity in review_entities(group, detailed=detailed):
-                prefix = (
-                    ""
-                    if not detailed
-                    and (
-                        entity.label
-                        in {"Contract", "Before", "After", "Cycle", "Source unavailable"}
-                        or group.check_id == "contract.grpc_compatibility"
-                        and entity.label in {"Reference contracts", "Compared contracts"}
-                    )
-                    else "extra: "
+            if evidence.omitted_observations:
+                self._detail(
+                    f"Note: {evidence.omitted_observations} more distinct observations; --view detailed.",
+                    stream,
                 )
+            for entity in review_entities(group, detailed=detailed):
                 if len(entity.items) > 4:
-                    self._detail(f"{prefix}{entity.label}: {len(entity.items)} entries", stream)
-                    for item in entity.items:
+                    self._detail(f"{entity.label}: {len(entity.items)} entries", stream)
+                    for item in entity.items if detailed else entity.items[:4]:
                         self._line(item, stream, indent="    - ")
+                    if not detailed:
+                        self._detail(
+                            f"Note: {len(entity.items) - 4} more entries; --view detailed.", stream
+                        )
                 else:
-                    self._detail(f"{prefix}{entity.label}: {entity.value}", stream)
+                    self._detail(f"{entity.label}: {entity.value}", stream)
             if not group.entities:
                 for finding in group.findings:
                     for detail in finding.details:
-                        self._detail(f"extra: {detail}", stream)
+                        self._detail(detail, stream)
                     if not sources and finding.line_content:
                         self._line(finding.line_content, stream, indent="  ")
-            self._detail("Rule: " + ", ".join(rules), stream)
+            for rule in rules:
+                definition = rule_definition(rule)
+                if rule in shown_rules:
+                    continue
+                shown_rules.add(rule)
+                self._detail(
+                    "Rule: " + rule + (" — " + definition.title if definition.title else ""), stream
+                )
+            help_text = explanation.review or rule_definition(rules[0]).help
+            self._detail("Help: " + help_text, stream)
+            if detailed and explanation.uncertainty:
+                self._detail("Note: " + explanation.uncertainty, stream)
             if detailed and (group.entities or len(group.findings) > 1):
                 print(file=stream)
                 self._line("Individual findings", stream, indent="  ", style="bold")

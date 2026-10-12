@@ -76,21 +76,25 @@ The compact summary reports the existing outcome, distinct group/finding counts 
 a short partial-analysis notice when applicable. Full analysis limits appear only in detailed/debug. Severity sections put errors first, followed by warnings and
 information. Each issue starts with severity and a specific title, followed by
 numbered source declarations when real coordinates are available. Precise disagreements
-remain visible; supporting context uses compact `extra` entries. There are no group IDs,
+remain visible; supporting context uses readable labels and concise `Help:` guidance. There are no group IDs,
 Evidence/Captured-context headings or consequence/review/uncertainty blocks. Original
 observations remain verbatim in the model; presentation never parses them to invent
-field identities, source bindings or a root cause. No finding is hidden by a top-N limit.
+field identities, source bindings or a root cause. Every investigation group is shown. Overview displays three distinct observations and
+two representative source frames (six lines each), with explicit omission counts.
+Detailed/debug and JSON retain every finding and location.
 
 Terminal output uses [Rich](https://rich.readthedocs.io/en/stable/console.html), inspired by
 [annotate-snippets](https://github.com/rust-lang/annotate-snippets-rs),
-[Biome diagnostics](https://biomejs.dev/reference/diagnostics/) and
+[SonarQube rule guidelines](https://docs.sonarsource.com/sonarqube-server/2026.1/extension-guide/adding-coding-rules) and
 [Oxlint's default format](https://oxc.rs/docs/guide/usage/linter/output-formats.html).
 Colored severity, file/line headers, numbered gutters and syntax highlighting create
 a compact compiler-style layout. Source lines are retained during analysis, including
 REST declarations and shared database connections. SQLite frames show the selected
 Compose environment and mount declarations using YAML parser positions. Flow-style
 excerpts exclude unrelated environment values; credential-bearing JDBC URLs are
-redacted and marked. No token underlines or neighbouring source ranges are inferred.
+redacted and marked. Known code diagnostics retain up to two neighboring lines and mark the diagnostic line;
+configuration and redacted database excerpts do not expand into unrelated secrets.
+No token underlines are inferred.
 Prose and paths wrap to the detected terminal width (88 columns when unavailable),
 with a 40-column floor and no truncation. Color remains optional and respects
 `NO_COLOR`; saved text never contains ANSI. Both CLIs share the renderer.
@@ -124,9 +128,9 @@ The source fixtures and presentation snapshots are portable repository inputs;
 generated reports remain ignored.
 
 REST request type disagreements retain typed diagnostic fragments, emphasizing the mismatched field names and both types in terminal and Markdown. The exact DTO field declaration is shown when extraction retained its location. Original observations remain unchanged; missing evidence receives no guessed highlighting or source position.
-Buf descriptor comparisons do not retain source coordinates or identify individual
-RPC operations; OpenAPI evolution rows retain an operation but no source line.
-These reports show contracts and exact differences without fabricated source frames.
+Buf descriptor comparisons retain compiler-provided source coordinates and capture
+exact excerpts, without parsing messages to infer RPC operation identities.
+OpenAPI evolution rows retain an operation but no source line; missing source remains explicit.
 Existing JSON evidence is preserved; retained source excerpts are additive typed
 presentation metadata. Finding severities, grouping identities, fingerprints,
 exit codes and gate decisions remain unchanged.
@@ -158,3 +162,9 @@ context remain in detailed/debug and JSON. Titles already contain unambiguous
 service/RPC facts, so those extras are omitted. The primary contract location and
 reference contracts remain visible; additional compared contracts remain visible
 when the primary location cannot represent the whole inventory.
+
+Finding IDs follow `maze:<descriptive-kebab-case-key>`, independently of gate check IDs.
+Pillar report schema 4 deliberately rejects legacy artifacts and rule-specific labels;
+regenerate reports and update labels. Severity sorts first, then catalog review priority.
+Both CLIs support `--no-color`; ordinary fonts suffice and dumb terminals use ASCII
+ornaments. Source snapshots survive later checkout edits; missing evidence is explicit.

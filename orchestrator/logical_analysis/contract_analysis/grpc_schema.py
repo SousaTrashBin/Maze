@@ -102,8 +102,8 @@ class GrpcSchemaValidator(ContractAnalysisValidator):
                             severity=Severity.WARNING,
                             rule_id=rule_id,
                             file=str(relative),
-                            line_number=1,
-                            line_content=snippet,
+                            line_number=0,
+                            line_content="",
                             presentation=FindingPresentation(
                                 identity=(relative.as_posix(),),
                                 title="Protobuf declaration hygiene",

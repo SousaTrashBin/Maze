@@ -39,10 +39,22 @@ class SourceExcerpt:
     line: int
     content: str
     label: str = ""
+    highlight_line: int | None = None
 
     def __post_init__(self) -> None:
+        if (
+            not all(isinstance(value, str) for value in (self.file, self.content, self.label))
+            or type(self.line) is not int
+            or self.highlight_line is not None
+            and type(self.highlight_line) is not int
+        ):
+            raise TypeError("Source excerpts require string values and integer coordinates")
         if not self.file or self.line < 1 or not self.content:
             raise ValueError("Source excerpts require a path, positive line and content")
+        if self.highlight_line is not None and not (
+            self.line <= self.highlight_line < self.line + len(self.content.splitlines())
+        ):
+            raise ValueError("Highlighted line must belong to the retained excerpt")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -99,7 +111,13 @@ class FindingPresentation:
         }
         if self.sources:
             result["sources"] = [
-                {"file": s.file, "line": s.line, "content": s.content, "label": s.label}
+                {
+                    "file": s.file,
+                    "line": s.line,
+                    "content": s.content,
+                    "label": s.label,
+                    "highlight_line": s.highlight_line,
+                }
                 for s in self.sources
             ]
         if self.message:

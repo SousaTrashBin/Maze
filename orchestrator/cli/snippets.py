@@ -77,12 +77,15 @@ class SourceFrame:
     file: str
     label: str
     sources: tuple[SourceExcerpt, ...]
+    omitted_lines: int = 0
 
 
 def source_frames(sources: tuple[SourceExcerpt, ...]) -> tuple[SourceFrame, ...]:
     """Combine declarations in one file/owner frame without changing issue grouping."""
     frames: dict[tuple[str, str], list[SourceExcerpt]] = {}
-    for source in sorted(set(sources), key=lambda s: (s.file, s.line, s.label, s.content)):
+    for source in sorted(
+        set(sources), key=lambda s: (s.file, s.line, s.label, s.content, s.highlight_line or 0)
+    ):
         frames.setdefault((source.file, source.label), []).append(source)
     return tuple(
         SourceFrame(file, label, tuple(excerpts)) for (file, label), excerpts in frames.items()

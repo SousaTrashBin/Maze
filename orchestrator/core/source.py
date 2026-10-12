@@ -28,19 +28,34 @@ def read_source_line(path: TargetPath, line_number: int) -> str:
 
 
 def source_excerpt(
-    target: Path, file: str, line: int, label: str = ""
+    target: Path, file: str, line: int, label: str = "", *, end_line: int | None = None
 ) -> tuple[SourceExcerpt, ...]:
-    """Retain one known source line inside the analyzed tree, or no excerpt."""
+    """Retain an exact known span, or a source line with bounded neighboring context."""
     root = target.resolve()
     path = (root / file).resolve()
     if line < 1 or not path.is_relative_to(root):
         return ()
+    if end_line is not None and end_line < line:
+        return ()
+    context = (
+        2
+        if end_line is None and path.suffix in {".java", ".py", ".proto", ".kt", ".js", ".ts"}
+        else 0
+    )
+    start = max(1, line - context)
+    stop = end_line if end_line is not None else line + context
+    lines = []
     try:
         with path.open(encoding="utf-8") as stream:
             for number, content in enumerate(stream, 1):
-                if number == line:
-                    content = content.rstrip("\r\n")
-                    return (SourceExcerpt(file, line, content, label),) if content else ()
+                if number >= start:
+                    lines.append(content.rstrip("\r\n"))
+                if number >= stop:
+                    break
+        if end_line is not None and len(lines) != end_line - start + 1:
+            return ()
+        if len(lines) > line - start and lines[line - start].strip():
+            return (SourceExcerpt(file, start, "\n".join(lines), label, line),)
     except (OSError, UnicodeError):
         pass
     return ()

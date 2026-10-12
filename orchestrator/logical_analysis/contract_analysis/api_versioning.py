@@ -10,6 +10,7 @@ from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import rest_facts
 from orchestrator.core.rules import RuleId
 from orchestrator.core.services import discover_services
+from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 VERSION_PATH_PROPERTIES = (
@@ -93,6 +94,9 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                         line_number=endpoint.line,
                         line_content="",
                         presentation=FindingPresentation(
+                            sources=source_excerpt(
+                                target, endpoint.file, endpoint.line, endpoint.service
+                            ),
                             # These facts lack method/parameter columns; two
                             # same-line declarations can otherwise collide.
                             identity=None,
@@ -104,7 +108,7 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                                 ReportEntity("Declaration", f"{endpoint.file}:{endpoint.line}"),
                             ),
                         ),
-                        issue="No API Versioning: no supported URI, header or media-type version routing condition for "
+                        issue="No supported URI, header or media-type version routing condition is declared for "
                         + ", ".join(unversioned)
                         + ".",
                     )

@@ -231,7 +231,7 @@ def review_entities(group: IssueGroup, *, detailed: bool = True) -> tuple[Report
             if (
                 entity.label == "Compared contracts"
                 and len(entity.items) == 1
-                and all(f.file == entity.items[0] and f.line_number == 0 for f in group.findings)
+                and all(f.file == entity.items[0] for f in group.findings)
             ):
                 # The primary diagnostic location already shows this sole contract.
                 continue

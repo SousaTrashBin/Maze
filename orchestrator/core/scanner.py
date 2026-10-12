@@ -4,15 +4,16 @@ import asyncio
 import json
 import shutil
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.cache import CURRENT_EXTRACTION
 from orchestrator.core.models import Severity, Violation
+from orchestrator.core.presentation import FindingPresentation
 from orchestrator.core.rules import RuleId, external_rule_id
-from orchestrator.core.source import read_source_line
+from orchestrator.core.source import read_source_line, source_excerpt
 
 SCAN_TIMEOUT_SECONDS = 180
 SCAN_EXCLUSIONS = (
@@ -77,6 +78,15 @@ class SemgrepFinding:
                 else external_rule_id("semgrep", self.check_id.rsplit(".", 1)[-1])
             ),
             tool_message=self.message,
+            presentation=FindingPresentation(
+                identity=None,
+                title=self.message,
+                category=self.check_id,
+                sources=tuple(
+                    replace(source, file=str(file))
+                    for source in source_excerpt(self.path.parent, self.path.name, self.line)
+                ),
+            ),
         )
 
 

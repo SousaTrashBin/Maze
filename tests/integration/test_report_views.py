@@ -58,8 +58,8 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIn(
                             "OpenAPI compatibility: api path removed without deprecation", rendered
                         )
-                        self.assertIn("extra: Service:", rendered)
-                        self.assertIn("extra: Baseline contracts:", rendered)
+                        self.assertIn("Service:", rendered)
+                        self.assertIn("Baseline contracts:", rendered)
                     self.assertIn("orders/openapi.yaml", rendered)
                     self.assertIn("orders/src/main/resources/openapi.yaml", rendered)
             self.assertEqual(result.to_dict(), original)
@@ -112,13 +112,15 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         self.assertIn("developers.google.com", styled.plain)
                         self.assertIn("developers.google.com", markdown)
-                        self.assertIn("extra: RPC service: shop.Shop", styled.plain)
+                        self.assertIn("RPC service: shop.Shop", styled.plain)
                         self.assertIn("Roles:", styled.plain)
             self.assertEqual(result.to_dict(), original)
             for finding in result.violations:
                 self.assertIn("developers.google.com", finding.issue)
                 self.assertIn("developers.google.com", finding.tool_message)
-                self.assertEqual(finding.line_number, 0)
+                self.assertEqual(finding.line_number, 4)
+                self.assertTrue(finding.presentation.sources)
+                self.assertIn("message Reply", finding.presentation.sources[0].content)
             output = StringIO()
             with patch.dict(os.environ, {"NO_COLOR": "1"}):
                 TextReporter(use_color=True).render(analysis, stream=output)
@@ -175,7 +177,7 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIn("Contract: producer/openapi.json", styled.plain)
                     else:
                         self.assertIn(finding.issue, styled.plain)
-                        self.assertIn("extra: Consumer: consumer", styled.plain)
+                        self.assertIn("Consumer: consumer", styled.plain)
                         self.assertIn("Compared declarations:", styled.plain)
             self.assertEqual(finding.to_dict(), original)
             self.assertEqual(analysis.exit_code, 1)
@@ -334,10 +336,12 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(serialized, [r.to_dict() for r in reports])
                 output = (target.parent / view.value / "logical/report.txt").read_text()
                 self.assertIn(
-                    "payments's response for GET /items differs from what orders expects.", output
+                    "payments's response for GET /items differs from what orders expects.",
+                    " ".join(output.split()),
                 )
                 self.assertIn(
-                    "orders and payments declare different gRPC schemas for shop.Shop.", output
+                    "orders and payments declare different gRPC schemas for shop.Shop.",
+                    " ".join(output.split()),
                 )
                 for evidence in (
                     "count",
