@@ -1,0 +1,16 @@
+logical: PASSED
+
+MAZE analysis
+Analysis passed · 0 errors · 1 warning
+1 issue group · 1 finding (0 informational)
+Analysis completeness: no recorded gaps; bounded static checks only.
+Finding severities: ERROR 0 · WARNING 1 · INFO 0; scan failures: 0
+
+
+Infrastructure Analysis: Shared Persistency Analysis
+[G001] warning: Shared database reference · 1 finding
+   = database: postgres://data:5432/orders
+   = services: consumer, producer
+   = categories: shared database (1)
+
+Full findings: --view detailed; analyzer diagnostics: --view debug (or --debug). JSON preserves all findings.

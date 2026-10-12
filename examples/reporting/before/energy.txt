@@ -1,0 +1,3 @@
+energy: NOT_IMPLEMENTED
+Energy analyzer is not implemented; no estimate is available.
+Analysis completeness: unimplemented; metrics: null.

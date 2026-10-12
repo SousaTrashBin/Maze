@@ -6,6 +6,7 @@ from dataclasses import replace
 from orchestrator.core.java_facts import JavaDto, JavaField
 from orchestrator.core.rest import RestOperation
 from orchestrator.logical_analysis.contract_analysis.request_compatibility import (
+    compare_request,
     request_compatibility,
 )
 
@@ -41,6 +42,10 @@ class RequestCompatibilityTests(unittest.TestCase):
         self.assertTrue(gaps)
         issues, _ = request_compatibility(number, (), self.body({"type": "integer"}), {})
         self.assertEqual(len(issues), 1)
+        self.assertEqual(
+            issues[0],
+            "producer request schema (integer) is incompatible with consumer body java.lang.Double.",
+        )
         for call, schema in [
             (number, {"type": "integer", "oneOf": []}),
             (replace(integer, request_type="java.lang.String"), {"type": "integer"}),
@@ -82,4 +87,24 @@ class RequestCompatibilityTests(unittest.TestCase):
         alternatives = replace(self.call, request_media=("application/json", "text/plain"))
         issues, gaps = request_compatibility(alternatives, (), operation, {})
         self.assertFalse(issues)
+        self.assertTrue(any("alternatives" in gap for gap in gaps))
+
+    def test_structured_emphasis_retains_exact_observation_and_media_uncertainty(self):
+        call = replace(self.call, request_type="Item")
+        dto = JavaDto(
+            "consumer", "Item.java", 4, "Item", (JavaField("name", "java.lang.String", 5),)
+        )
+        operation = self.body({"type": "object", "properties": {"name": {"type": "boolean"}}})
+        observations, gaps = compare_request(call, (dto,), operation, {})
+        original, original_gaps = request_compatibility(call, (dto,), operation, {})
+        self.assertEqual(tuple(o.message for o in observations), original)
+        self.assertEqual(gaps, original_gaps)
+        self.assertEqual(
+            [p.text for p in observations[0].fragments if p.emphasis],
+            ["name", "boolean", "Item.name", "java.lang.String"],
+        )
+        self.assertEqual((observations[0].file, observations[0].line), ("Item.java", 5))
+        alternatives = replace(call, request_media=("application/json", "text/plain"))
+        observations, gaps = compare_request(alternatives, (dto,), operation, {})
+        self.assertFalse(observations)
         self.assertTrue(any("alternatives" in gap for gap in gaps))

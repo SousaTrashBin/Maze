@@ -1,12 +1,13 @@
 """Domain results shared by validators, orchestration and presentation."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
 from orchestrator.core.capabilities import ExtractionCapability
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.diagnostics import normalize_message
+from orchestrator.core.presentation import FindingPresentation
 
 
 class Severity(StrEnum):
@@ -43,6 +44,7 @@ class Violation:
     details: tuple[str, ...] = ()
     rule_id: str | None = None
     tool_message: str | None = None
+    presentation: FindingPresentation | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.severity, Severity):
@@ -65,6 +67,7 @@ class Violation:
             "details": list(self.details),
             "rule_id": self.rule_id,
             "tool_message": self.tool_message,
+            "presentation": self.presentation.to_dict() if self.presentation else None,
         }
 
 
@@ -96,10 +99,10 @@ class ValidationResult:
 
         object.__setattr__(self, "validator_name", normalize_message(self.validator_name))
         object.__setattr__(self, "notes", tuple(normalize_message(note) for note in self.notes))
-        for field in ("skipped_reason", "failure_reason"):
-            value = getattr(self, field)
+        for field_name in ("skipped_reason", "failure_reason"):
+            value = getattr(self, field_name)
             if value is not None:
-                object.__setattr__(self, field, normalize_message(value))
+                object.__setattr__(self, field_name, normalize_message(value))
 
     @property
     def violations_count(self) -> int:

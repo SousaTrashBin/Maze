@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.core.models import Severity, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.toolchain import run_tool
 
@@ -26,7 +27,11 @@ def require_internal_refs(value: Any) -> None:
 
 
 async def compare_openapi(
-    baseline: dict[str, dict[str, Any]], current: dict[str, dict[str, Any]]
+    baseline: dict[str, dict[str, Any]],
+    current: dict[str, dict[str, Any]],
+    *,
+    baseline_paths: dict[str, tuple[str, ...]] | None = None,
+    current_paths: dict[str, tuple[str, ...]] | None = None,
 ) -> tuple[Violation, ...]:
     findings = []
     with tempfile.TemporaryDirectory(prefix="maze-oasdiff-") as directory:
@@ -79,6 +84,33 @@ async def compare_openapi(
                         issue=f"OpenAPI compatibility: {row['text']}",
                         rule_id=f"oasdiff.{row['id']}",
                         tool_message=row["text"],
+                        presentation=FindingPresentation(
+                            identity=(
+                                service,
+                                "baseline → current",
+                                row.get("operation", ""),
+                                row.get("path", ""),
+                            ),
+                            title="OpenAPI evolution disagreement",
+                            category=row["id"],
+                            entities=(
+                                ReportEntity("Service", service),
+                                ReportEntity("Operation", location or "document"),
+                                ReportEntity("Comparison", "baseline → current"),
+                                ReportEntity(
+                                    "Baseline contracts",
+                                    ", ".join((baseline_paths or {}).get(service, ()))
+                                    or "path unavailable",
+                                ),
+                                ReportEntity(
+                                    "Current contracts",
+                                    ", ".join((current_paths or {}).get(service, ()))
+                                    or ("path unavailable" if service in current else "none"),
+                                ),
+                            ),
+                        )
+                        if all(isinstance(row.get(key, ""), str) for key in ("operation", "path"))
+                        else None,
                     )
                 )
     return tuple(findings)

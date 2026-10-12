@@ -839,6 +839,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "networkx" },
     { name = "pyyaml" },
+    { name = "rich" },
     { name = "semgrep" },
     { name = "xmltodict" },
 ]
@@ -862,6 +863,7 @@ dev = [
 requires-dist = [
     { name = "networkx" },
     { name = "pyyaml" },
+    { name = "rich", specifier = ">=15,<16" },
     { name = "schemathesis", marker = "extra == 'evaluation'", specifier = ">=4.19,<5" },
     { name = "semgrep" },
     { name = "xmltodict" },

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestrator.cli.groups import ReportView
 from orchestrator.logical_analysis.registry import AnalysisGroup as AnalysisGroup
 
 
@@ -13,6 +14,7 @@ class AnalysisOptions:
     hub_degree: int = 5
     no_color: bool = False
     debug: bool = False
+    view: ReportView = ReportView.OVERVIEW
     include_supporting_checks: bool = False
 
     def __post_init__(self) -> None:

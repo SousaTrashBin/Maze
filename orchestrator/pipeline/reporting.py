@@ -1,70 +1,89 @@
 """Reports are CLI artifacts, not GitHub-specific orchestration logic."""
 
 import json
-import re
+import sys
 from io import StringIO
 from pathlib import Path
+from typing import TextIO
 
+from orchestrator.cli.groups import ReportView
+from orchestrator.cli.markdown import MarkdownReporter, SourceLinks, code, prose
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.pipeline.models import GateDecision, PillarReport
 
 
-def write_pillar(report: PillarReport, directory: Path, *, source_root: Path | None = None) -> None:
+def render_pillar(
+    report: PillarReport,
+    *,
+    stream: TextIO | None = None,
+    source_root: Path | None = None,
+    view: ReportView = ReportView.OVERVIEW,
+    use_color: bool = False,
+) -> None:
+    """Share the Rich layout between saved plain text and interactive pipeline output."""
+    stream = sys.stdout if stream is None else stream
+    reporter = TextReporter(
+        source_root=source_root,
+        view=view,
+        use_color=use_color,
+        heading=f"MAZE {report.pillar} analysis",
+        outcome=f"Reported outcome: {report.status}",
+    )
+    if report.analysis:
+        reporter.render(report.analysis, stream=stream)
+    else:
+        reporter.render_unimplemented(
+            f"{report.pillar}: {report.status}",
+            report.reason or "No analyzer is available.",
+            stream=stream,
+        )
+
+
+def write_pillar(
+    report: PillarReport,
+    directory: Path,
+    *,
+    source_root: Path | None = None,
+    view: ReportView = ReportView.OVERVIEW,
+) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "report.json").write_text(json.dumps(report.to_dict(), indent=2) + "\n")
-    with (directory / "report.txt").open("w") as stream:
-        if report.analysis_settings:
-            print(
-                f"Analysis settings: scope={report.analysis_settings.scope.value}, "
-                f"chain length={report.analysis_settings.chain_length}, "
-                f"hub degree={report.analysis_settings.hub_degree}\n",
-                file=stream,
-            )
-        if report.analysis:
-            TextReporter(source_root=source_root).render(report.analysis, stream=stream)
-        else:
-            print(f"{report.pillar}: {report.status} — {report.reason}", file=stream)
-    summary = (
-        f"## {report.sample}: {report.pillar}\n\nStatus: **{report.status}**\n\n"
-        f"Source revision: `{report.source_revision}`\n\n"
-        f"Affected services: {', '.join(report.affected_services) or 'none'}\n\n"
+    summary = f"## {prose(report.sample)}: {report.pillar}\n\nStatus: **{report.status}**\n\n"
+    context = (
+        f"Source revision: {code(report.source_revision)}\n\n"
+        f"Affected-service scope: {prose(', '.join(report.affected_services) or 'not supplied')}\n\n"
     )
     if report.analysis_settings:
-        summary += (
+        context += (
             f"Chain length: {report.analysis_settings.chain_length}; "
             f"hub degree: {report.analysis_settings.hub_degree}.\n\n"
             f"Settings fingerprint: `{report.analysis_settings.fingerprint}`\n\n"
         )
+    rendered: dict[ReportView, str] = {}
+    for selected in ReportView:
+        output = StringIO()
+        render_pillar(report, source_root=source_root, view=selected, stream=output)
+        rendered[selected] = output.getvalue()
+    (directory / "report.txt").write_text(rendered[view])
+    (directory / "detailed.txt").write_text(rendered[ReportView.DETAILED])
+    (directory / "debug.txt").write_text(rendered[ReportView.DEBUG])
+    markdown = MarkdownReporter(
+        source_root, SourceLinks.discover(source_root, report.source_revision)
+    )
     if report.analysis:
-        if report.analysis.scope is not None:
-            summary += f"Logical scope: `{report.analysis.scope.value}`\n\n"
-        summary += "| Validator | Status | Findings |\n| --- | --- | --- |\n"
-        summary += (
-            "\n".join(
-                f"| {r.validator_name} | {r.status.value} | {r.violations_count} |"
-                for r in report.analysis.results
-            )
-            + "\n"
-        )
-        if report.analysis.error_count or report.analysis.warning_count:
-            output = StringIO()
-            TextReporter(source_root=source_root).render(report.analysis, stream=output)
-            text = output.getvalue().strip()
-            fence = "`" * max(3, max((len(m[0]) + 1 for m in re.finditer(r"`+", text)), default=3))
-            summary += f"\n## Findings\n\n{fence}text\n{text}\n{fence}\n"
-        summary += "\n<details>\n<summary>Coverage and analysis limits</summary>\n\n"
-        summary += "\n" + "\n".join(report.analysis.notes) + "\n"
-        summary += (
-            "\nStatic coverage complete: **" + str(report.to_dict()["coverage_complete"]) + "**\n"
-        )
-        for result in report.analysis.results:
-            for issue in result.coverage:
-                summary += f"\n- {issue.reason.value}: {issue.file}:{issue.line} — {issue.detail}"
-
-        summary += "\n\n</details>\n"
+        summary += markdown.render(report.analysis, include_outcome=False)
     else:
-        summary += report.reason or ""
-    (directory / "summary.md").write_text(summary + "\n")
+        summary += f"{prose(report.reason or 'No analysis available.')}\n\nAnalysis completeness: unimplemented; metrics: null.\n"
+    summary += "\n<details>\n<summary>Report context</summary>\n\n" + context + "\n</details>\n"
+    if report.analysis:
+        summary += "\n<details>\n<summary>All findings — detailed view</summary>\n\n"
+        summary += markdown.render(report.analysis, ReportView.DETAILED) + "\n</details>\n"
+        summary += (
+            "\n<details>\n<summary>Debug — check statuses, coverage and tool messages</summary>\n\n"
+        )
+        summary += markdown.render(report.analysis, ReportView.DEBUG) + "\n</details>\n"
+    summary += "\nFull evidence: [report.json](report.json). Saved views: [detailed.txt](detailed.txt), [debug.txt](debug.txt).\n"
+    (directory / "summary.md").write_text(summary)
 
 
 def write_decision(decision: GateDecision, directory: Path, reports: list[dict]) -> None:
@@ -83,4 +102,11 @@ def write_decision(decision: GateDecision, directory: Path, reports: list[dict])
         + "\n".join(f"- {reason}" for reason in decision.reasons)
         + "\n"
     )
+    # Link the shared pillar summaries rather than replacing issue groups with gate counts.
+    for report in sorted(
+        reports, key=lambda r: (str(r.get("sample", "")), str(r.get("pillar", "")))
+    ):
+        pillar = report.get("pillar")
+        if pillar in {"logical", "security", "energy"}:
+            summary += f"\n{report.get('sample')}: {pillar} **{report.get('status')}** — see the {pillar} `summary.md` for every issue group and expandable evidence.\n"
     (directory / "summary.md").write_text(summary)

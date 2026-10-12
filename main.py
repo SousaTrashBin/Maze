@@ -28,6 +28,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
     TextReporter(
         use_color=not options.no_color and sys.stdout.isatty(),
         debug=options.debug,
+        view=options.view,
         source_root=options.target,
     ).render(report)
     return report.exit_code

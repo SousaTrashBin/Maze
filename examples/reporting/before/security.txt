@@ -1,0 +1,3 @@
+security: NOT_IMPLEMENTED
+Security analyzer is not implemented; no score is available.
+Analysis completeness: unimplemented; metrics: null.

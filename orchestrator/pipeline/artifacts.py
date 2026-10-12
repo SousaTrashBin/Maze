@@ -77,6 +77,8 @@ MODULES = {
     "contracts": (
         "specs",
         "baseline_specs",
+        "spec_paths",
+        "baseline_spec_paths",
         "contract_coverage",
         "baseline_contract_coverage",
         "generated_contracts",
@@ -172,6 +174,8 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
             for project in self.model.modules
         ],
         "specs": {c.service: c.decode() for c in self.model.contracts},
+        "spec_paths": {c.service: list(c.paths) for c in self.model.contracts},
+        "baseline_spec_paths": {c.service: list(c.paths) for c in self.model.baseline_contracts},
         "baseline_specs": {c.service: c.decode() for c in self.model.baseline_contracts},
         "generated_contracts": [
             {**asdict(c), "document": c.decode()} for c in self.model.generated_contracts
@@ -480,10 +484,27 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     )
     if baseline_coverage and baseline is None:
         raise ValueError("Prepared baseline contract coverage lacks a baseline")
+    for field, specs_field in (("spec_paths", "specs"), ("baseline_spec_paths", "baseline_specs")):
+        paths = data[field]
+        if not isinstance(paths, dict) or set(paths) != set(data[specs_field]):
+            raise ValueError("Prepared contract path inventory does not match contracts")
+        for entries in paths.values():
+            if not isinstance(entries, list) or not all(
+                isinstance(path, str)
+                and path
+                and not Path(path).is_absolute()
+                and ".." not in Path(path).parts
+                for path in entries
+            ):
+                raise ValueError("Prepared contract paths must be repository-relative")
+    cache.spec_paths[target] = {s: tuple(paths) for s, paths in data["spec_paths"].items()}
     cache.specs[target] = data["specs"]
     if baseline is not None:
         cache.spec_coverage[baseline] = baseline_coverage
         cache.specs[baseline] = data["baseline_specs"]
+        cache.spec_paths[baseline] = {
+            s: tuple(paths) for s, paths in data["baseline_spec_paths"].items()
+        }
     graph: nx.DiGraph = nx.DiGraph()
     graph.add_nodes_from(data["graph"]["nodes"])
     graph.add_edges_from(data["graph"]["edges"])

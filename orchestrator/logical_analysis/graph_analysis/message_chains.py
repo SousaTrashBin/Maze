@@ -2,6 +2,7 @@ from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
@@ -73,13 +74,22 @@ class MessageChainsValidator(GraphAnalysisValidator):
                     issue="Chain search budget reached; additional chains may exist.",
                 )
             )
-        for chain_str in maximal_chains:
+        for path, chain_str in zip(sorted(unique_chains), maximal_chains, strict=True):
             violations.append(
                 Violation(
                     severity=Severity.WARNING,
                     file="Topology Graph",
                     line_number=0,
                     line_content=chain_str,
+                    presentation=FindingPresentation(
+                        identity=path,
+                        title="Message-chain dependency candidate",
+                        category="dependency path",
+                        entities=(
+                            ReportEntity("Dependency path", " → ".join(path)),
+                            ReportEntity("Threshold", str(self.chain_length)),
+                        ),
+                    ),
                     issue=f"Message-chain candidate: dependency path includes {self.chain_length} services (configured threshold). Execution order, latency and failure propagation are unknown.",
                 )
             )

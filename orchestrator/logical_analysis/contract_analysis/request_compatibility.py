@@ -1,8 +1,10 @@
 """Directional, bounded comparison of client bodies to producer request schemas."""
 
+from dataclasses import dataclass
 from typing import Any
 
 from orchestrator.core.java_facts import JavaDto
+from orchestrator.core.presentation import ReportFragment
 from orchestrator.core.rest import RestOperation
 from orchestrator.logical_analysis.contract_analysis.dto_compatibility import SCALARS
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import _resolve
@@ -23,6 +25,23 @@ _CONSTRAINTS = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class RequestIssue:
+    message: str
+    fragments: tuple[ReportFragment, ...] = ()
+    file: str = ""
+    line: int = 0
+
+
+def _type_issue(
+    fragments: tuple[ReportFragment, ...],
+    *,
+    file: str = "",
+    line: int = 0,
+) -> RequestIssue:
+    return RequestIssue("".join(part.text for part in fragments), fragments, file, line)
+
+
 def _shape(java_type: str, schema: dict[str, Any]) -> tuple[bool | None, tuple[str, ...]]:
     kind = SCALARS.get(java_type)
     if kind is None or not isinstance(schema.get("type"), str) or _COMPOSITION.intersection(schema):
@@ -37,7 +56,7 @@ def _shape(java_type: str, schema: dict[str, Any]) -> tuple[bool | None, tuple[s
 
 def _compare(
     call: RestOperation, dtos: tuple[JavaDto, ...], schema: dict[str, Any], spec: dict[str, Any]
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
+) -> tuple[tuple[RequestIssue, ...], tuple[str, ...]]:
     name = call.request_type or ""
     if name in {"String", "java.lang.String"}:
         return (), (
@@ -49,7 +68,15 @@ def _compare(
             ()
             if compatible is not False
             else (
-                f"{call.destination} request schema ({schema['type']}) is incompatible with consumer body {name}.",
+                _type_issue(
+                    (
+                        ReportFragment(f"{call.destination} request schema ("),
+                        ReportFragment(schema["type"], emphasis=True),
+                        ReportFragment(") is incompatible with consumer body "),
+                        ReportFragment(name, emphasis=True),
+                        ReportFragment("."),
+                    )
+                ),
             )
         )
         return scalar_issues, (
@@ -72,7 +99,7 @@ def _compare(
         or not all(isinstance(n, str) for n in required)
     ):
         return (), ("Producer request object properties or required fields are malformed.",)
-    issues: list[str] = []
+    issues: list[RequestIssue] = []
     gaps: list[str] = []
     fields = {f.name for f in dto.fields}
     for field_name in required:
@@ -83,7 +110,9 @@ def _compare(
             )
         elif field_name not in fields:
             issues.append(
-                f"{call.destination} requires request field {field_name}, absent from consumer DTO {dto.name}."
+                RequestIssue(
+                    f"{call.destination} requires request field {field_name}, absent from consumer DTO {dto.name}."
+                )
             )
     for field in dto.fields:
         value = _resolve(properties.get(field.name), spec)
@@ -102,7 +131,21 @@ def _compare(
         gaps.extend(f"Request field {field.name}: {g}" for g in limits)
         if compatible is False:
             issues.append(
-                f"{call.destination} request field {field.name} ({value['type']}) is incompatible with consumer {dto.name}.{field.name} ({field.type})."
+                _type_issue(
+                    (
+                        ReportFragment(f"{call.destination} request field "),
+                        ReportFragment(field.name, emphasis=True),
+                        ReportFragment(" ("),
+                        ReportFragment(value["type"], emphasis=True),
+                        ReportFragment(") is incompatible with consumer "),
+                        ReportFragment(f"{dto.name}.{field.name}", emphasis=True),
+                        ReportFragment(" ("),
+                        ReportFragment(field.type, emphasis=True),
+                        ReportFragment(")."),
+                    ),
+                    file=dto.file,
+                    line=field.line,
+                )
             )
     gaps.append(
         "Request DTO field presence, nullability, value constraints and custom serializer behavior are not established."
@@ -110,9 +153,9 @@ def _compare(
     return tuple(issues), tuple(dict.fromkeys(gaps))
 
 
-def request_compatibility(
+def compare_request(
     call: RestOperation, dtos: tuple[JavaDto, ...], operation: dict[str, Any], spec: dict[str, Any]
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
+) -> tuple[tuple[RequestIssue, ...], tuple[str, ...]]:
     """Compare client-to-server shapes without inferring runtime values or converters."""
     if "requestBody" not in operation:
         if call.method in {"POST", "PUT", "PATCH"} and call.request_present is None:
@@ -126,7 +169,9 @@ def request_compatibility(
     if call.request_present is False:
         if body.get("required") is True:
             return (
-                f"{call.destination} requires a request body for {call.method} {call.path}, but the consumer declares none.",
+                RequestIssue(
+                    f"{call.destination} requires a request body for {call.method} {call.path}, but the consumer declares none."
+                ),
             ), ()
         return (), ()
     if call.request_present is None or call.request_type is None:
@@ -141,7 +186,7 @@ def request_compatibility(
     selected = {m.split(";", 1)[0].strip().lower() for m in call.request_media}
     if any(m == "*/*" or "*" in m for m in selected):
         return (), ("Consumer request media selection includes an unresolved wildcard.",)
-    issues: list[str] = []
+    issues: list[RequestIssue] = []
     gaps: list[str] = []
     for media in sorted(selected):
         if media != "application/json" and not media.endswith("+json"):
@@ -157,6 +202,16 @@ def request_compatibility(
         gaps.extend(limits)
     # Multiple possible media selections do not establish an incompatible choice.
     if len(selected) > 1 and issues:
-        gaps.append("Request media alternatives are unresolved: " + " ".join(issues))
+        gaps.append(
+            "Request media alternatives are unresolved: " + " ".join(i.message for i in issues)
+        )
         issues = []
     return tuple(dict.fromkeys(issues)), tuple(dict.fromkeys(gaps))
+
+
+def request_compatibility(
+    call: RestOperation, dtos: tuple[JavaDto, ...], operation: dict[str, Any], spec: dict[str, Any]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Keep the original message/coverage interface for comparison consumers."""
+    issues, gaps = compare_request(call, dtos, operation, spec)
+    return tuple(issue.message for issue in issues), gaps

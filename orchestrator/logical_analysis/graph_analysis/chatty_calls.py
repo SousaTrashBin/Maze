@@ -8,6 +8,7 @@ from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import JavaResponseKind
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import RestOperation, rest_facts
 
 
@@ -52,6 +53,27 @@ class ChattyCallsValidator(BaseValidator):
                     file=loop.file,
                     line_number=loop.line,
                     line_content="",
+                    presentation=FindingPresentation(
+                        identity=(
+                            call.source,
+                            call.destination or "",
+                            call.file,
+                            str(call.line),
+                            str(call.column),
+                            call.method,
+                            call.path or "",
+                        ),
+                        title="HTTP call inside an imperative loop",
+                        category="loop call candidate",
+                        entities=(
+                            ReportEntity("Consumer", call.source),
+                            ReportEntity("Destination", call.destination or "unresolved"),
+                            ReportEntity(
+                                "Request", f"{call.method} {call.path or 'path unresolved'}"
+                            ),
+                            ReportEntity("Call site", f"{call.file}:{call.line}:{call.column}"),
+                        ),
+                    ),
                     issue=f"Chatty-call candidate: HTTP {call.method} to {call.destination} is inside an imperative loop; review batching. Iteration count, execution frequency and energy cost are unknown.",
                 )
             )

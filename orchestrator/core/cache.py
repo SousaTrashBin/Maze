@@ -33,6 +33,7 @@ class ExtractionCache:
     scans: dict[str, SemgrepScan] = field(default_factory=dict)
     maven: dict[Path, tuple[tuple[Path, MavenProject], ...]] = field(default_factory=dict)
     specs: dict[Path, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    spec_paths: dict[Path, dict[str, tuple[str, ...]]] = field(default_factory=dict)
     rest: RestExtraction | None = None
     protobuf: ProtoBundle | None = None
     buf: BufFacts | None = None

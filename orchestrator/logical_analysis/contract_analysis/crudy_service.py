@@ -4,6 +4,7 @@ from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import rest_facts
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
@@ -43,6 +44,21 @@ class CrudyServiceValidator(ContractAnalysisValidator):
                         file=controller.file,
                         line_number=controller.line,
                         line_content="",
+                        presentation=FindingPresentation(
+                            identity=(
+                                controller.service,
+                                controller.file,
+                                str(controller.line),
+                                controller.name,
+                            ),
+                            title="Controller layering candidate",
+                            category="repository field without service/use-case field",
+                            entities=(
+                                ReportEntity("Service", controller.service),
+                                ReportEntity("Controller", controller.name),
+                                ReportEntity("Declaration", f"{controller.file}:{controller.line}"),
+                            ),
+                        ),
                         issue=f"Controller layering candidate: '{controller.name}' declares a repository field without a declared service/use-case field.",
                     )
                 )

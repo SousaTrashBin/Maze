@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from orchestrator.cli.arguments import DiagnosticArgumentParser
+from orchestrator.cli.groups import ReportView
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.models import LogicalScope, Severity
 from orchestrator.core.openapi_generation import ContractSource
@@ -17,7 +18,7 @@ from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import GateDecision, Pillar, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
 from orchestrator.pipeline.preparation import PreparedAnalysis, prepare
-from orchestrator.pipeline.reporting import write_decision, write_pillar
+from orchestrator.pipeline.reporting import render_pillar, write_decision, write_pillar
 
 
 def parser() -> argparse.ArgumentParser:
@@ -29,6 +30,11 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--baseline", type=Path)
         command.add_argument("--output", required=True, type=Path)
         if stage in {"prepare", "run"}:
+            command.add_argument(
+                "--java-dependencies",
+                type=Path,
+                help="Source-local per-service dependency JAR/provenance manifest",
+            )
             command.add_argument(
                 "--generate-openapi",
                 type=Path,
@@ -42,11 +48,6 @@ def parser() -> argparse.ArgumentParser:
                 help="Prefer declared contracts (default) or generated provider schemas",
             )
             command.add_argument(
-                "--java-dependencies",
-                type=Path,
-                help="Source-local per-service dependency JAR/provenance manifest",
-            )
-            command.add_argument(
                 "--changed-files",
                 type=Path,
                 help="Newline-delimited paths relative to target; omitted means full scan",
@@ -57,6 +58,12 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--prepared", required=True, type=Path)
             command.add_argument("--pillar", required=True, type=Pillar, choices=list(Pillar))
         if stage in {"analyze", "run"}:
+            command.add_argument(
+                "--view", type=ReportView, choices=list(ReportView), default=ReportView.OVERVIEW
+            )
+            command.add_argument(
+                "--debug", action="store_true", help="Alias for --view debug; overrides --view"
+            )
             command.add_argument("--chain-length", type=int, default=4)
             command.add_argument("--hub-degree", type=int, default=5)
             command.add_argument(
@@ -141,8 +148,18 @@ async def execute(args: argparse.Namespace) -> int:
             args.hub_degree,
             include_supporting_checks=args.include_supporting_checks,
         )
-        write_pillar(report, args.output, source_root=prepared.cache.target)
-        print((args.output / "report.txt").read_text())
+        write_pillar(
+            report,
+            args.output,
+            source_root=prepared.cache.target,
+            view=ReportView.DEBUG if args.debug else args.view,
+        )
+        render_pillar(
+            report,
+            source_root=prepared.cache.target,
+            view=ReportView.DEBUG if args.debug else args.view,
+            use_color=sys.stdout.isatty(),
+        )
         return int(report.status in {PillarStatus.FAILED, PillarStatus.INCOMPLETE})
     changes = None
     if args.changed_files:
@@ -153,9 +170,9 @@ async def execute(args: argparse.Namespace) -> int:
         args.target,
         args.baseline,
         changes,
-        java_dependency_manifest=args.java_dependencies,
         generation_manifest=args.generate_openapi,
         contract_source=args.contract_source,
+        java_dependency_manifest=args.java_dependencies,
     )
     prepared = replace(prepared, sample=args.sample, source_revision=args.revision)
     if args.stage == "prepare":
@@ -183,6 +200,14 @@ async def execute(args: argparse.Namespace) -> int:
             pillar_report,
             args.output / pillar_report.pillar.value,
             source_root=prepared.cache.target,
+            view=ReportView.DEBUG if args.debug else args.view,
+        )
+    for pillar_report in pillar_reports:
+        render_pillar(
+            pillar_report,
+            source_root=prepared.cache.target,
+            view=ReportView.DEBUG if args.debug else args.view,
+            use_color=sys.stdout.isatty(),
         )
     serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]
     decision = DecisionPolicy(expected_settings=settings or LogicalAnalysisSettings()).evaluate(

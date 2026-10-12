@@ -1,9 +1,11 @@
 from collections import defaultdict
+from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.maven import projects
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 
 
@@ -35,6 +37,31 @@ class SharedLibrariesValidator(InfraAnalysisValidator):
                 file="pom.xml (Multiple Modules)",
                 line_number=0,
                 line_content=":".join(key),
+                presentation=FindingPresentation(
+                    identity=(
+                        *key,
+                        *(
+                            Path(s).relative_to(Path(target_dir).resolve()).as_posix()
+                            for s in sorted(services)
+                        ),
+                    ),
+                    title="Repository-local library shared by modules",
+                    category="shared artifact",
+                    entities=(
+                        ReportEntity("Artifact", ":".join(key)),
+                        ReportEntity(
+                            "Modules (may be libraries)",
+                            ", ".join(
+                                Path(s).relative_to(Path(target_dir).resolve()).as_posix()
+                                for s in sorted(services)
+                            ),
+                            tuple(
+                                Path(s).relative_to(Path(target_dir).resolve()).as_posix()
+                                for s in sorted(services)
+                            ),
+                        ),
+                    ),
+                ),
                 issue=f"Internal artifact shared by {len(services)} modules: {', '.join(sorted(services))}. Review coupling; modules may be libraries rather than services.",
             )
             for key, services in sorted(users.items())

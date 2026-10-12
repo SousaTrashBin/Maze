@@ -61,6 +61,21 @@ jobs:
             --target tests/fixtures/microservices --baseline tests/fixtures/openapi/baseline \
             --output reports --revision "$GITHUB_SHA" \
             --chain-length 6 --hub-degree 8
+      - name: Publish static report summaries
+        if: always()
+        run: |
+          for pillar in logical security energy; do
+            if [ -f "reports/$pillar/summary.md" ]; then
+              cat "reports/$pillar/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "## $pillar: report missing — analysis incomplete" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if [ -f reports/decision/summary.md ]; then
+            cat reports/decision/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## Gate decision unavailable — pipeline incomplete" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:

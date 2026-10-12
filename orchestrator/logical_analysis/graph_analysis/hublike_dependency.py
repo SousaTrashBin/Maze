@@ -1,6 +1,7 @@
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
@@ -40,6 +41,22 @@ class HublikeDependencyValidator(GraphAnalysisValidator):
                         file="Topology Graph",
                         line_number=0,
                         line_content=f"Service: {service} | Out-Degree: {out_deg}",
+                        presentation=FindingPresentation(
+                            identity=(service, "outgoing"),
+                            title="Hub-like dependency candidate",
+                            category="outgoing degree",
+                            entities=(
+                                ReportEntity("Service", service),
+                                ReportEntity(
+                                    "Outgoing peers",
+                                    ", ".join(sorted(graph.successors(service))),
+                                    tuple(sorted(graph.successors(service))),
+                                ),
+                                ReportEntity(
+                                    "Degree / threshold", f"{out_deg} / {self.degree_threshold}"
+                                ),
+                            ),
+                        ),
                         issue=f"Hub-like dependency candidate: '{service}' calls {out_deg} other services; responsibilities and runtime bottlenecks are not established.",
                     )
                 )
@@ -50,6 +67,22 @@ class HublikeDependencyValidator(GraphAnalysisValidator):
                         file="Topology Graph",
                         line_number=0,
                         line_content=f"Service: {service} | In-Degree: {in_deg}",
+                        presentation=FindingPresentation(
+                            identity=(service, "incoming"),
+                            title="Hub-like dependency candidate",
+                            category="incoming degree",
+                            entities=(
+                                ReportEntity("Service", service),
+                                ReportEntity(
+                                    "Incoming peers",
+                                    ", ".join(sorted(graph.predecessors(service))),
+                                    tuple(sorted(graph.predecessors(service))),
+                                ),
+                                ReportEntity(
+                                    "Degree / threshold", f"{in_deg} / {self.degree_threshold}"
+                                ),
+                            ),
+                        ),
                         issue=f"Hub-like dependency candidate: '{service}' is called by {in_deg} other services; responsibilities and runtime bottlenecks are not established.",
                     )
                 )

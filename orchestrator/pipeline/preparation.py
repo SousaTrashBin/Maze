@@ -71,6 +71,7 @@ def rules_fingerprint() -> str:
             "config.py",
             "compose.py",
             "storage.py",
+            "databases.py",
             "maven.py",
             "java_inputs.py",
             "contracts.py",
@@ -171,6 +172,7 @@ class PreparedAnalysis:
         )
         cache.graph = graph
         cache.specs[cache.target] = {c.service: c.decode() for c in self.model.contracts}
+        cache.spec_paths[cache.target] = {c.service: c.paths for c in self.model.contracts}
         for contract in self.model.generated_contracts:
             if (
                 self.contract_source is ContractSource.GENERATED
@@ -178,8 +180,12 @@ class PreparedAnalysis:
             ):
                 cache.specs[cache.target][contract.service] = contract.decode()
                 # Generated schemas are in-memory documents, with no source contract path.
+                cache.spec_paths[cache.target][contract.service] = ()
         if self.baseline is not None:
             cache.spec_coverage[self.baseline] = self.model.baseline_contract_coverage
+            cache.spec_paths[self.baseline] = {
+                c.service: c.paths for c in self.model.baseline_contracts
+            }
             cache.specs[self.baseline] = {
                 c.service: c.decode() for c in self.model.baseline_contracts
             }
@@ -256,11 +262,11 @@ def application_model(
         services=services,
         calls=tuple(cache.graph.graph["calls"]),
         contracts=tuple(
-            ContractDocument.from_schema(s, d)
+            ContractDocument.from_schema(s, d, cache.spec_paths.get(cache.target, {}).get(s, ()))
             for s, d in sorted(cache.specs.get(cache.target, {}).items())
         ),
         baseline_contracts=tuple(
-            ContractDocument.from_schema(s, d)
+            ContractDocument.from_schema(s, d, cache.spec_paths.get(baseline, {}).get(s, ()))
             for s, d in sorted(cache.specs.get(baseline, {}).items())
         )
         if baseline

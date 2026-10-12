@@ -25,10 +25,13 @@ from orchestrator.core.topology import ServiceCall
 class ContractDocument:
     service: str
     document: str
+    paths: tuple[str, ...] = ()
 
     @classmethod
-    def from_schema(cls, service: str, schema: dict[str, Any]) -> "ContractDocument":
-        return cls(service, json.dumps(schema, sort_keys=True, separators=(",", ":")))
+    def from_schema(
+        cls, service: str, schema: dict[str, Any], paths: tuple[str, ...] = ()
+    ) -> "ContractDocument":
+        return cls(service, json.dumps(schema, sort_keys=True, separators=(",", ":")), paths)
 
     def decode(self) -> dict[str, Any]:
         value: dict[str, Any] = json.loads(self.document)

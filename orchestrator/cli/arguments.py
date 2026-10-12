@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
+from orchestrator.cli.groups import ReportView
 from orchestrator.cli.options import AnalysisGroup, AnalysisOptions
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.models import Severity
@@ -35,7 +36,14 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
     )
     parser.add_argument("--no-color", action="store_true", help="Disable colored output")
     parser.add_argument(
-        "--debug", action="store_true", help="Show coverage details and all validator statuses"
+        "--debug", action="store_true", help="Alias for --view debug; overrides --view"
+    )
+    parser.add_argument(
+        "--view",
+        type=ReportView,
+        choices=list(ReportView),
+        default=ReportView.OVERVIEW,
+        help="Report presentation (default: overview); JSON and policy are unchanged",
     )
     parser.add_argument(
         "--baseline", "-b", type=Path, help="Baseline directory of existing OpenAPI specs"
@@ -73,6 +81,7 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
             hub_degree=args.hub_degree,
             no_color=args.no_color,
             debug=args.debug,
+            view=ReportView.DEBUG if args.debug else args.view,
             include_supporting_checks=args.include_supporting_checks,
         )
     except ValueError as exc:

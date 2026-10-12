@@ -4,6 +4,7 @@ from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import rest_facts
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
@@ -50,6 +51,18 @@ class JsonSchemaValidator(ContractAnalysisValidator):
                         file=payload.file,
                         line_number=payload.line,
                         line_content=f"{payload.type} {payload.parameter}",
+                        presentation=FindingPresentation(
+                            # These facts lack method/parameter columns; two
+                            # same-line declarations can otherwise collide.
+                            identity=None,
+                            title="JSON body without declared cascaded validation",
+                            category="validation annotation",
+                            entities=(
+                                ReportEntity("Service", payload.service),
+                                ReportEntity("Parameter", f"{payload.type} {payload.parameter}"),
+                                ReportEntity("Declaration", f"{payload.file}:{payload.line}"),
+                            ),
+                        ),
                         issue=f"Complex JSON body parameter '{payload.parameter}' has no declared @Valid/@Validated annotation.",
                     )
                 )
