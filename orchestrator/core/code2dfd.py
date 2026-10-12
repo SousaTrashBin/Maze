@@ -18,7 +18,7 @@ from orchestrator.core.toolchain import run_tool, tool_versions
 SNAPSHOT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
 
 if TYPE_CHECKING:
-    pass
+    from orchestrator.core.rest import HttpClientBinding
 
 
 class FlowKind(StrEnum):
@@ -64,6 +64,44 @@ class ArchitectureExtraction:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def verify_binding_agreement(
+    facts: ArchitectureExtraction,
+    bindings: tuple["HttpClientBinding", ...],
+    services: tuple[Service, ...],
+    selected_roots: frozenset[str],
+) -> None:
+    """A context digest alone must not authorize unrelated or altered call evidence."""
+    selected = {s.name for s in services if s.root in selected_roots}
+    expected = {
+        (b.source, b.file, b.line): b
+        for b in bindings
+        if b.source in selected and b.check_id == "annotated-http-client"
+    }
+    observed = {}
+    for flow in facts.flows:
+        if flow.source not in selected or flow.kind is not FlowKind.HTTP:
+            continue
+        key = (flow.source, flow.file, flow.line)
+        if key not in expected or key in observed:
+            raise ValueError("Code2DFD selected HTTP evidence lacks a unique shared binding")
+        binding = expected[key]
+        if (flow.destination, flow.destination_kind, flow.resolution_detail) != (
+            binding.destination,
+            binding.destination_kind,
+            binding.resolution_detail,
+        ) and not (
+            flow.destination is None
+            and flow.destination_kind is DestinationKind.UNKNOWN
+            and flow.resolution_detail
+            == "Explicit destination has no unique recovered engine node."
+        ):
+            raise ValueError("Code2DFD and shared client-binding evidence disagree")
+        observed[key] = flow
+    for key, binding in expected.items():
+        if sum(n.service == binding.source for n in facts.nodes) == 1 and key not in observed:
+            raise ValueError("Code2DFD omitted a selected source-owned client binding")
 
 
 def source_identity(directory: Path) -> str:
@@ -245,6 +283,10 @@ def parse_engine_output(
 
 
 async def extract_code2dfd(target: Path, services: tuple[Service, ...]) -> ArchitectureExtraction:
+    from orchestrator.core.cache import CURRENT_EXTRACTION
+
+    cache = CURRENT_EXTRACTION.get()
+    context = cache.deployment_context if cache is not None and cache.target == target else None
     identity = source_identity(target)
     with tempfile.TemporaryDirectory(prefix="maze-code2dfd-") as temporary:
         snapshot = Path(temporary) / "source"
@@ -252,6 +294,32 @@ async def extract_code2dfd(target: Path, services: tuple[Service, ...]) -> Archi
         if source_identity(snapshot) != identity:
             raise ScanError("Code2DFD snapshot differs from the selected source")
         arguments = ["--target", str(snapshot)]
+        if context is not None:
+            if cache is None or cache.rest is None:
+                raise ValueError("Explicit Code2DFD bindings require shared REST extraction")
+            context.verify()
+            roots = {s.name: s.root for s in services}
+            selected = {s.root for s in context.services}
+            evidence = {
+                "schema_version": 1,
+                "context_fingerprint": context.fingerprint,
+                "service_roots": sorted(selected),
+                "bindings": [
+                    {
+                        "source_root": roots[b.source],
+                        "destination_root": roots[b.destination] if b.destination else None,
+                        "file": b.file,
+                        "line": b.line,
+                        "destination_kind": b.destination_kind,
+                        "resolution_detail": b.resolution_detail,
+                    }
+                    for b in cache.rest.clients
+                    if b.check_id == "annotated-http-client" and roots[b.source] in selected
+                ],
+            }
+            binding_path = Path(temporary) / "client-bindings.json"
+            binding_path.write_text(json.dumps(evidence))
+            arguments.extend(("--client-bindings", str(binding_path)))
         payload = await run_tool("code2dfd", *arguments, cwd=Path(temporary))
         if source_identity(snapshot) != identity or source_identity(target) != identity:
             raise ScanError("Source changed during Code2DFD extraction")
@@ -261,8 +329,10 @@ async def extract_code2dfd(target: Path, services: tuple[Service, ...]) -> Archi
                 target,
                 services,
                 identity,
-                None,
+                context.fingerprint if context else None,
             )
+            if context is not None:
+                context.verify()
             return facts
         except (ValueError, TypeError, KeyError, UnicodeError) as exc:
             raise ScanError("Code2DFD returned invalid or incomplete structural evidence") from exc

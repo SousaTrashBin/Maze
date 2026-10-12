@@ -65,6 +65,12 @@ def report_identity(prepared: PreparedAnalysis, pillar: Pillar) -> PillarReport:
         baseline_fingerprint=prepared.baseline_fingerprint,
         affected_services=prepared.affected,
         preparation_fingerprint=prepared.preparation_fingerprint,
+        deployment_context_name=prepared.cache.deployment_context.name
+        if prepared.cache.deployment_context
+        else None,
+        deployment_context_fingerprint=prepared.cache.deployment_context.fingerprint
+        if prepared.cache.deployment_context
+        else None,
     )
 
 

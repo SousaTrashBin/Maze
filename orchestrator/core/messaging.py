@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import JavaMessage
-from orchestrator.core.resolution import PROPERTY_PLACEHOLDER
+from orchestrator.core.resolution import expand
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,15 +30,9 @@ class _Binding:
 
 
 def _resolve(value: str | None, config: dict[str, str]) -> str | None:
-    if value is None:
+    if value is None or "maze.unsupported-config" in config:
         return None
-    for _ in range(10):
-        expanded = PROPERTY_PLACEHOLDER.sub(
-            lambda m: config.get(m[1], m[2] if m[2] is not None else m[0]), value
-        )
-        if expanded == value:
-            break
-        value = expanded
+    value = expand(config, value)
     return None if any(token in value for token in ("${", "#{")) else value.strip()
 
 

@@ -37,6 +37,8 @@ class PillarReport:
     source_revision: str = "local"
     analysis_settings: LogicalAnalysisSettings | None = None
     preparation_fingerprint: str | None = None
+    deployment_context_name: str | None = None
+    deployment_context_fingerprint: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -49,6 +51,8 @@ class PillarReport:
             "rule_fingerprint": self.rule_fingerprint,
             "baseline_fingerprint": self.baseline_fingerprint,
             "preparation_fingerprint": self.preparation_fingerprint,
+            "deployment_context_name": self.deployment_context_name,
+            "deployment_context_fingerprint": self.deployment_context_fingerprint,
             "affected_services": list(self.affected_services),
             "reason": self.reason,
             "errors": self.analysis.error_count if self.analysis else None,

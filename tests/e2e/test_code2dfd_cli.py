@@ -54,6 +54,8 @@ class Code2DFDCliTests(unittest.TestCase):
                         "--target",
                         str(target),
                         "--code2dfd",
+                        "--deployment-context",
+                        str(context),
                         "--output",
                         str(bundle),
                     ],
@@ -92,6 +94,8 @@ class Code2DFDCliTests(unittest.TestCase):
             self.assertTrue(facts["revision"])
             self.assertTrue(facts["source_fingerprint"])
             data = json.loads((report / "report.json").read_text())
+            self.assertEqual(data["deployment_context_name"], "selected-prod")
+            self.assertEqual(data["deployment_context_fingerprint"], facts["context_fingerprint"])
             cycles = next(r for r in data["results"] if r["check_id"] == "graph.cyclic_dependency")
             self.assertTrue(cycles["violations"])
             self.assertTrue(any("Code2DFD" in c["detail"] for c in cycles["coverage"]))

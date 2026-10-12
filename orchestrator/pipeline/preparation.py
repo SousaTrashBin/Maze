@@ -16,9 +16,12 @@ from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.code2dfd import (
     source_identity,
     verify_architecture,
+    verify_binding_agreement,
 )
+from orchestrator.core.config import read_config
 from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageReason
+from orchestrator.core.deployment import context_coverage, load_context
 from orchestrator.core.java_facts import extract_java
 from orchestrator.core.java_inputs import dependency_coverage
 from orchestrator.core.java_tools import JAVA_HELPERS
@@ -27,6 +30,7 @@ from orchestrator.core.openapi_generation import (
     ContractSource,
     generate_contracts,
     generation_coverage,
+    generation_requests,
     verify_generated,
 )
 from orchestrator.core.protobuf import extract_protobuf
@@ -68,6 +72,7 @@ def rules_fingerprint() -> str:
             "scanner.py",
             "services.py",
             "config.py",
+            "deployment.py",
             "compose.py",
             "storage.py",
             "databases.py",
@@ -152,6 +157,7 @@ class PreparedAnalysis:
     def validator_cache(self) -> ExtractionCache:
         """Adapt immutable model facts to existing validators without sharing mutable views."""
         cache = ExtractionCache(self.cache.target)
+        cache.deployment_context = self.cache.deployment_context
         cache.scans.update(self.cache.scans)
         cache.java_inputs = self.model.java_inputs
         cache.architecture = self.model.architecture
@@ -209,6 +215,13 @@ class PreparedAnalysis:
         return cache
 
     def verify(self) -> None:
+        if self.cache.deployment_context is not None:
+            self.cache.deployment_context.verify()
+            if any(
+                c not in self.model.coverage
+                for c in context_coverage(self.cache.deployment_context)
+            ):
+                raise ValueError("Prepared deployment coverage is incomplete")
         if fingerprint(self.cache.target) != self.source_fingerprint:
             raise ValueError("Prepared source changed; rerun preparation")
         if rules_fingerprint() != self.rule_fingerprint:
@@ -223,8 +236,17 @@ class PreparedAnalysis:
                 self.model.architecture,
                 self.services,
                 self.source_fingerprint,
-                None,
+                self.cache.deployment_context.fingerprint
+                if self.cache.deployment_context
+                else None,
             )
+            if self.cache.deployment_context is not None:
+                verify_binding_agreement(
+                    self.model.architecture,
+                    self.model.rest.clients,
+                    self.services,
+                    frozenset(s.root for s in self.cache.deployment_context.services),
+                )
             expected = set(
                 architecture_calls(self.model.architecture, self.services, self.model.rest)
             )
@@ -322,6 +344,7 @@ async def prepare(
     contract_source: ContractSource = ContractSource.DECLARED,
     java_dependency_manifest: Path | None = None,
     use_code2dfd: bool = False,
+    deployment_manifest: Path | None = None,
 ) -> PreparedAnalysis:
     target = target.resolve()
     contract_source = ContractSource(contract_source)
@@ -335,11 +358,48 @@ async def prepare(
     before = fingerprint(target)
     baseline_hash = fingerprint(baseline) if baseline else None
     cache = ExtractionCache(target)
+    cache.deployment_context = (
+        load_context(target, deployment_manifest) if deployment_manifest else None
+    )
     cache.use_code2dfd = use_code2dfd
     with extraction_scope(cache):
         tuple(projects(target))
         services = discover_services(target)
         cache.java_services = services
+        if cache.deployment_context is not None:
+            selected = cache.deployment_context
+            if not {s.root for s in selected.services}.issubset(s.root for s in services):
+                raise ValueError("Deployment selection names an undiscovered service root")
+            for selected_service in selected.services:
+                if any(
+                    owner(p, services) != selected_service.root
+                    for p in selected_service.config_files
+                ):
+                    raise ValueError("Selected configuration belongs to another service")
+                read_config(target / selected_service.root)
+            if generation_manifest:
+                _, requests = generation_requests(target, services, generation_manifest)
+                roots = {s.name: target / s.root for s in services}
+                for request in requests:
+                    selection = selected.service_for(roots[request.service])
+                    if selection is None or (request.profile, request.framework) != (
+                        selection.profile,
+                        selection.framework,
+                    ):
+                        raise ValueError(
+                            "Generated provider and deployment profile selections disagree"
+                        )
+                    config = read_config(roots[request.service])
+                    prefix = config.get(
+                        "quarkus.http.root-path"
+                        if selection.framework == "quarkus"
+                        else "server.servlet.context-path",
+                        "/",
+                    )
+                    if prefix.rstrip("/") != request.context_path.rstrip("/"):
+                        raise ValueError(
+                            "Generated provider and selected HTTP context paths disagree"
+                        )
         await asyncio.gather(*(run_semgrep(target, rule_path(rule)) for rule in RULES))
         cache.java_inputs = select_java_inputs(target, services, java_dependency_manifest)
         generated = (
@@ -351,6 +411,11 @@ async def prepare(
         rest = extract_rest(target, services, java)
         cache.rest = with_java_facts(rest, java)
         cache.graph = await extract_topology(target, services, cache.rest, java)
+        if cache.deployment_context is not None:
+            cache.graph.graph["coverage"] = (
+                *cache.graph.graph["coverage"],
+                *context_coverage(cache.deployment_context),
+            )
         cache.protobuf = extract_protobuf(target, services)
         cache.buf = await extract_buf(target, services)
         if baseline is not None:
