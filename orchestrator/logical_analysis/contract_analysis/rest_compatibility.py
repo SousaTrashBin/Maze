@@ -1,7 +1,7 @@
 """Compare bounded static consumer operations against existing producer contracts."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -129,6 +129,9 @@ class RestCompatibilityValidator(BaseValidator):
         extracted = await rest_facts(target)
         coverage: list[CoverageIssue] = [*extracted.coverage, *repository.coverage]
         for call in extracted.operations:
+            public_request = call
+            if call.contract_owner is not None:
+                call = replace(call, destination=call.contract_owner, path=call.contract_path)
 
             def gap(reason: CoverageReason, detail: str, call: RestOperation = call) -> None:
                 coverage.append(CoverageIssue(reason, call.file, call.line, detail))
@@ -136,6 +139,7 @@ class RestCompatibilityValidator(BaseValidator):
             def error(
                 detail: str,
                 call: RestOperation = call,
+                public_request: RestOperation = public_request,
                 rule_id: str | None = None,
                 category: str = "response shape",
                 message: tuple[ReportFragment, ...] = (),
@@ -187,11 +191,37 @@ class RestCompatibilityValidator(BaseValidator):
                                     if category != "response shape"
                                     else "producer → consumer response",
                                 ),
+                                *(
+                                    (
+                                        ReportEntity(
+                                            "Public request",
+                                            f"{public_request.method} {public_request.path}",
+                                        ),
+                                        ReportEntity(
+                                            "Contract binding", public_request.contract_detail or ""
+                                        ),
+                                        ReportEntity(
+                                            "Deployed destination",
+                                            public_request.destination
+                                            or "no local service binding",
+                                        ),
+                                    )
+                                    if public_request.contract_detail is not None
+                                    else ()
+                                ),
                             ),
                         ),
                     )
                 )
 
+            if public_request.contract_detail is not None and (
+                public_request.contract_owner is None or public_request.contract_path is None
+            ):
+                gap(
+                    public_request.contract_coverage_reason or CoverageReason.MISSING_CONTRACT,
+                    public_request.contract_detail,
+                )
+                continue
             if call.destination is None or call.path is None:
                 gap(
                     CoverageReason.DYNAMIC_DESTINATION,

@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.config import read_config
-from orchestrator.core.deployment import DestinationKind, load_context
+from orchestrator.core.deployment import DestinationKind, GatewayRoute, load_context
 from orchestrator.core.resolution import ServiceResolver, expand
-from orchestrator.core.rest import _client_url
+from orchestrator.core.rest import _client_url, extract_rest
 from orchestrator.core.services import Service
 
 
@@ -54,6 +54,100 @@ def manifest(root: Path, *, framework="quarkus", environment=None, routes=None):
 
 
 class DeploymentContextTests(unittest.TestCase):
+    def test_external_contracts_and_ordered_rewrites(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "function.json").write_text('{"openapi":"3.0.3","paths":{}}')
+            path, data = manifest(root)
+            data["schema_version"] = 2
+            data["routes"] = [
+                {
+                    "prefix": "http://gateway/api",
+                    "destination": None,
+                    "contract": {"file": "function.json"},
+                    "rewrites": [
+                        {"kind": "strip_prefix", "value": "/api"},
+                        {"kind": "add_prefix", "value": "/function"},
+                    ],
+                }
+            ]
+            path.write_text(json.dumps(data))
+            context = load_context(root, path)
+            route = context.routes[0]
+            self.assertEqual(
+                route.forward_path("/api/player/{id}"), ("/function/player/{id}", None)
+            )
+            self.assertEqual(route.forward_path("/api"), ("/function", None))
+            self.assertIsNone(route.forward_path("/api/%2Fplayer")[0])
+            self.assertIsNone(
+                GatewayRoute("http://gateway/api", None).forward_path("/api/%70layer")[0]
+            )
+            self.assertIsNone(route.forward_path("/other")[0])
+            self.assertIn("function.json", {i.path for i in context.inputs})
+            (root / "function.json").write_text('{"openapi":"3.0.3","paths":{"/changed":{}}}')
+            with self.assertRaises(ValueError):
+                context.verify()
+            for contract in ({"service": "provider"}, {"file": "function.json"}):
+                data["routes"][0]["contract"] = contract
+                path.write_text(json.dumps(data))
+                self.assertIsNone(load_context(root, path).routes[0].destination)
+            data["routes"][0]["rewrites"] = [{"kind": "regex", "value": "/api"}]
+            path.write_text(json.dumps(data))
+            self.assertIsNone(load_context(root, path).routes[0].forward_path("/api/player")[0])
+            for contract in (
+                {"service": "missing"},
+                {"service": "provider", "file": "function.json"},
+                {"file": "../function.json"},
+            ):
+                data["routes"][0]["contract"] = contract
+                path.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    load_context(root, path)
+
+    def test_external_binding_ambiguity_and_unsupported_rewrites_keep_coverage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            path, data = manifest(root)
+            data["schema_version"] = 2
+            java = root / "consumer/Peer.java"
+            java.write_text(
+                '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(baseUri="http://gateway/api") '
+                'interface Peer { @GET @Path("/playe/{id}") String get(); }'
+            )
+            route = {
+                "prefix": "http://gateway/api",
+                "destination": None,
+                "contract": {"service": "provider"},
+                "rewrites": [{"kind": "add_prefix", "value": "/function"}],
+            }
+            for routes, expected_owner, expected_path, reason in (
+                ([route], "provider", "/function/api/playe/{id}", "explicitly selected"),
+                ([{**route, "contract": None}], None, "/function/api/playe/{id}", "no reviewed"),
+                (
+                    [{**route, "rewrites": [{"kind": "regex", "value": "/function"}]}],
+                    None,
+                    None,
+                    "unsupported",
+                ),
+                ([route, {**route, "contract": None}], None, None, "disagree"),
+                ([{**route, "prefix": "http://gateway/other"}], None, None, "No reviewed"),
+            ):
+                with self.subTest(reason=reason):
+                    data["routes"] = routes
+                    path.write_text(json.dumps(data))
+                    cache = ExtractionCache(root, deployment_context=load_context(root, path))
+                    cache.java_services = (
+                        Service("consumer", "consumer"),
+                        Service("provider", "provider"),
+                    )
+                    with extraction_scope(cache):
+                        call = extract_rest(root, cache.java_services).operations[0]
+                    self.assertIsNone(call.destination)
+                    self.assertEqual(call.path, "/api/playe/{id}")
+                    self.assertEqual(call.contract_owner, expected_owner)
+                    self.assertEqual(call.contract_path, expected_path)
+                    self.assertIn(reason, call.contract_detail)
+
     def test_absence_unknown_environment_and_inline_placeholders(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
