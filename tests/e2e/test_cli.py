@@ -298,9 +298,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["errors"], 0)
         self.assertEqual(report["warnings"], 1)
         shared = next(
-            check
-            for check in report["results"]
-            if check["check_id"] == "infra.shared_persistency"
+            check for check in report["results"] if check["check_id"] == "infra.shared_persistency"
         )
         self.assertEqual(shared["status"], "WARNINGS")
 
