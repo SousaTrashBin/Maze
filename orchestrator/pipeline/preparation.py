@@ -75,6 +75,7 @@ def rules_fingerprint() -> str:
             "java_inputs.py",
             "contracts.py",
             "openapi_generation.py",
+            "autooas.py",
             "topology.py",
             "code2dfd.py",
             "resolution.py",

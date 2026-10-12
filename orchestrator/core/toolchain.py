@@ -72,6 +72,24 @@ def tool_command(name: str) -> tuple[str, ...]:
             ):
                 raise ValueError("Python analyzer source or dependencies changed")
             return (str(executable), "-E", "-B", str(directory / "maze_headless.py"))
+        if name == "autooas":
+            directory = TOOLS / name
+            lock = json.loads(lock_bytes)
+            if source_tool_identity(directory) != installation["identities"][name]:
+                raise ValueError("AutoOAS source, classes or dependencies changed")
+            if not (directory / "classes/at/aau/serg/parsers/MazeMain.class").is_file():
+                raise ValueError("AutoOAS entry point is missing")
+            return (
+                installation["java"],
+                "-cp",
+                os.pathsep.join(
+                    (
+                        str(directory / "classes"),
+                        *(str(directory / "lib" / entry["name"]) for entry in lock[name]["jars"]),
+                    )
+                ),
+                "at.aau.serg.parsers.MazeMain",
+            )
         if name not in {"buf", "oasdiff"}:
             raise ValueError("Unknown analyzer")
         executable = TOOLS / "bin" / name
@@ -131,6 +149,7 @@ def tool_versions() -> tuple[tuple[str, str], ...]:
             "javaparser",
             "smallrye",
             "code2dfd",
+            "autooas",
         )
     )
 

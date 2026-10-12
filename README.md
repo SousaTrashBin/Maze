@@ -40,7 +40,7 @@ cross-service contract compatibility; it does not provide energy or security sco
 
 ## Quick start
 
-You need **Python 3.13+**, **[uv](https://github.com/astral-sh/uv)** and **JDK 17+**.
+You need **Python 3.13+**, **[uv](https://github.com/astral-sh/uv)** and **JDK 21+**.
 The JDK is used for MAZE's own JavaParser helper, not to build your services.
 
 From the root of a checkout of this repository:
@@ -281,6 +281,31 @@ disagreeing relationships remain research evidence with coverage diagnostics.
 Client annotations must resolve to the supported Spring/MicroProfile qualified
 types; a lookalike annotation does not establish a client. This bounded import
 policy favors trustworthy corroboration over additional heuristic edges.
+
+## Reusing AutoOAS
+
+`make setup` installs a checksum-pinned [AutoOAS fork](https://github.com/SousaTrashBin/AutoOAS/tree/feat/maze-source-spring-quarkus)
+and compiles only that analyzer with its isolated, checksum-locked dependencies.
+Select `"generator": "autooas"` for a service in the existing `--generate-openapi`
+manifest, with explicit source roots, framework, profile and deployment context.
+See the [source generation example](examples/openapi/maze-autooas.json) and
+[generation guide](examples/openapi/README.md).
+
+The source-only entry point reuses AutoOAS's Spoon parser, endpoint/response analysis
+and DTO schema transformers on an isolated source snapshot. It does not invoke
+target Maven/Gradle scripts, compile/load target classes, start services or call
+endpoints. Quarkus uses Jakarta JAX-RS, with bounded `Uni<T>` and typed
+`RestResponse<T>` body extraction, simple class profile selection and MicroProfile
+REST-client exclusion. Application paths are retained and joined to the explicit
+deployment prefix. Unsupported profile/property conditions fail rather than
+produce a claimed complete schema.
+
+Schema 18 retains the selected generator, revision, profile, source fingerprints
+and explicit coverage in generated contract evidence. Later jobs reuse the saved
+schemas, while declared contracts remain separate. Source dependency types, custom
+serializers, streaming shapes and complete response behavior remain unknown.
+Provider/spec drift checks supported positive operation inventories; schema/serialization drift and security/energy pillars remain unimplemented.
+The fork preserves the upstream Apache-2.0 license and academic attribution.
 
 ## Scope and limitations
 

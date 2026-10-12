@@ -54,3 +54,93 @@ OpenAPI files, model readers and filters are disabled in the isolated scanner.
 Target dependency JARs never enter its Java classpath. Runtime registration,
 custom serializers, profiles, enum values and unverified source/bytecode linkage
 retain explicit coverage limits; strict coverage does not treat these as complete.
+
+## Source-only AutoOAS generation
+
+The pinned [AutoOAS fork](https://github.com/SousaTrashBin/AutoOAS/tree/feat/maze-source-spring-quarkus)
+reuses its source analysis for Spring MVC and Jakarta-based Quarkus. Choose
+`"generator": "autooas"` instead of the default `"smallrye"`; different services
+can select different generators in the same manifest. Copy
+[maze-autooas.json](maze-autooas.json) into the application checkout, adjust its
+service IDs/source paths, and pass it with the same `--generate-openapi` commands
+above. Source-only generation needs no target compilation or dependency JARs.
+
+`sources` lists explicit source-relative Java files/directories belonging to that
+service. Every parsed file and selected input root are verified; source changes,
+cross-service ownership, malformed inputs, missing coverage or an empty recovery
+cannot silently yield a successful extraction. The engine runs on an isolated
+snapshot and never invokes target Maven/Gradle scripts or loads target classes.
+MAZE's setup uses JDK 21+ to compile the analyzer itself with checksum-locked JARs;
+the static stage performs no target build, annotation processing or endpoint calls.
+
+`profile` selects one positive profile name (default: `default`); MAZE does not
+infer it from runtime configuration. The fork supports simple class-level Spring
+`@Profile` names and Quarkus `@IfBuildProfile` / `@UnlessBuildProfile` values.
+Expressions, method/bean conditions, compound Quarkus profile conditions and
+property/custom bean conditions fail as unsupported. Runtime registration remains
+unknown even when those literal declarations are supported.
+
+For AutoOAS, `context_path` is the explicit deployment prefix. The engine retains
+source-derived JAX-RS `@ApplicationPath` and joins it: a deployment prefix `/edge`
+and application path `/v1` produce the server prefix `/edge/v1`. Do not include
+that application path again in the manifest. Quarkus `Uni<T>` and typed
+`RestResponse<T>` bodies are unwrapped; complete status/header behavior and
+streaming response shapes are not inferred. Registered MicroProfile REST-client
+interfaces do not become provider endpoints.
+
+Source-only/no-classpath extraction retains explicit coverage for external types,
+custom serialization and runtime behavior. Nested DTO/collection schemas can be
+recovered; this does not expand MAZE's consumer payload checker into full generic
+compatibility analysis. Declared/generated schemas remain distinct, and independent
+provider/spec drift comparison is still pending. The fork retains the upstream
+license, third-party notices and [academic citation](https://github.com/MSA-API-Management/AutoOAS#academic-use).
+
+# Prepared artifacts and formats
+
+Preparation schema 18 defaults to a directory:
+
+```text
+prepared/
+  manifest.json
+  services.json
+  http.json
+  topology.json
+  architecture.json
+  contracts.json
+  protobuf.json
+  maven.json
+  java.json
+  scans.json
+  openapi/<service-id-sha256>.json
+```
+
+`manifest.json` records source, baseline, rules and toolchain identities and the
+path/checksum of every module and standalone generated OpenAPI file. OpenAPI
+filenames use hashes to handle arbitrary service IDs; the manifest maps names to
+files. Writes publish a complete staged directory and refuse to overwrite an
+existing bundle. Loading verifies inventories, checksums and typed provenance
+before analysis, including after relocation. Modules retain whole-repository
+context; they are domains of facts, rather than independent per-service scans.
+The complete preparation fingerprint in pillar reports also binds contract
+selection and generated inputs; the gate rejects mixed preparations. Checksums
+provide consistency, not authenticity or independent proof of extraction accuracy.
+
+Choose an output ending in `.json` for an explicit single-file compatibility
+export. Older preparation schemas must be regenerated. Pillar reports remain
+separate logical/security/energy files; the existing unified gate export remains
+a compatibility summary. Security and energy still use `NOT_IMPLEMENTED` and
+null metrics.
+
+JSON is the default for machine-generated facts: it preserves JSON types, has
+simple cross-language parsers, and canonical serialization is straightforward for
+fingerprints. YAML is convenient for hand-authored configuration/specifications
+and supports comments, but adds implicit typing, tags and aliases that generated
+evidence does not need. MAZE continues accepting declared OpenAPI in JSON or YAML;
+this first generation-input manifest uses JSON. JSON Schema could formalize the
+wire contracts independently of serialization. JSON Lines would suit streamed
+findings; SQLite would suit indexed local queries; Parquet would suit large
+benchmark tables. None needs to replace these modest, portable fact modules yet.
+
+Upstream: [SmallRye builder](https://github.com/smallrye/smallrye-open-api/blob/4.3.5/core/src/main/java/io/smallrye/openapi/api/SmallRyeOpenAPI.java),
+[Spring scanner](https://github.com/smallrye/smallrye-open-api/tree/4.3.5/extension-spring),
+[JAX-RS scanner](https://github.com/smallrye/smallrye-open-api/tree/4.3.5/extension-jaxrs).

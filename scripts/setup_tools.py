@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 from orchestrator.core.java_tools import JAVA_HELPERS
 from orchestrator.core.toolchain import source_tool_identity
@@ -44,9 +45,9 @@ def jdk() -> Path:
                 [str(executable.with_name("javac")), "-version"], capture_output=True, text=True
             )
             match = re.search(r"javac (\d+)", compiler.stdout + compiler.stderr)
-            if probe.returncode == 0 and compiler.returncode == 0 and match and int(match[1]) >= 17:
+            if probe.returncode == 0 and compiler.returncode == 0 and match and int(match[1]) >= 21:
                 return executable.resolve()
-    raise RuntimeError("Install JDK 17+ or set JAVA_HOME to build the MAZE analyzers")
+    raise RuntimeError("Install JDK 21+ or set JAVA_HOME to build the MAZE analyzers")
 
 
 def install_source_archive(name: str, entry: dict[str, str]) -> Path:
@@ -61,6 +62,56 @@ def install_source_archive(name: str, entry: dict[str, str]) -> Path:
             shutil.rmtree(destination)
         shutil.copytree(roots[0], destination)
     return destination
+
+
+def install_autooas(entry: dict[str, Any], java: Path) -> str:
+    """Compile only the pinned analyzer, using checksum-locked tooling JARs."""
+    directory = TOOLS / "autooas"
+    source = install_source_archive("autooas/source", entry)
+    library = directory / "lib"
+    library.mkdir(exist_ok=True)
+    entries = entry["jars"]
+    names = {e["name"] for e in entries}
+    for cached in library.iterdir():
+        if cached.name not in names:
+            cached.unlink()
+    jars = []
+    for dependency in entries:
+        destination = library / dependency["name"]
+        if (
+            not destination.is_file()
+            or hashlib.sha256(destination.read_bytes()).hexdigest() != dependency["sha256"]
+        ):
+            destination.write_bytes(download(dependency))
+        jars.append(destination)
+    classes = directory / "classes"
+    if classes.exists():
+        shutil.rmtree(classes)
+    classes.mkdir()
+    processors = [p for p in jars if p.name.startswith("lombok-")]
+    if len(processors) != 1:
+        raise ValueError("AutoOAS requires one pinned analyzer annotation processor")
+    subprocess.run(
+        [
+            str(java.with_name("javac")),
+            "--release",
+            "21",
+            "-cp",
+            os.pathsep.join(str(p) for p in jars),
+            "-processorpath",
+            str(processors[0]),
+            "-processor",
+            "lombok.launch.AnnotationProcessorHider$AnnotationProcessor",
+            "-d",
+            str(classes),
+            *(str(p) for p in sorted((source / "src/main/java").rglob("*.java"))),
+        ],
+        check=True,
+    )
+    resources = source / "src/main/resources"
+    if resources.is_dir():
+        shutil.copytree(resources, classes, dirs_exist_ok=True)
+    return source_tool_identity(directory)
 
 
 def main() -> None:
@@ -142,6 +193,7 @@ def main() -> None:
             env={key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"},
         )
         identities[name] = source_tool_identity(destination)
+    identities["autooas"] = install_autooas(lock["autooas"], java)
     (TOOLS / "installation.json").write_text(json.dumps(installation, indent=2) + "\n")
     print(
         "Installed oasdiff "
@@ -154,6 +206,8 @@ def main() -> None:
         + lock["smallrye"]["version"]
         + ", Code2DFD "
         + engine["version"]
+        + ", AutoOAS "
+        + lock["autooas"]["version"]
     )
 
 
