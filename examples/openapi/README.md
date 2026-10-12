@@ -47,9 +47,7 @@ declared baseline is schema comparison between those evidence sources, not proof
 of declared-contract evolution or runtime behavior.
 
 Declared and generated contracts are retained separately. Generated schemas feed
-the existing REST consumer compatibility and OpenAPI schema comparisons. They
-do not implement independent provider/spec drift detection ([issue #59](https://github.com/SousaTrashBin/Maze/issues/59)),
-method-body constraints or runtime serialization guarantees. Standard supplied
+the existing REST consumer compatibility and OpenAPI schema comparisons. MAZE separately checks supported positive AutoOAS operations missing from declared contracts; SmallRye drift abstains without established source/bytecode correspondence. Schema/serialization drift, method-body constraints and runtime guarantees remain unimplemented. Standard supplied
 OpenAPI files, model readers and filters are disabled in the isolated scanner.
 Target dependency JARs never enter its Java classpath. Runtime registration,
 custom serializers, profiles, enum values and unverified source/bytecode linkage
@@ -91,13 +89,12 @@ interfaces do not become provider endpoints.
 Source-only/no-classpath extraction retains explicit coverage for external types,
 custom serialization and runtime behavior. Nested DTO/collection schemas can be
 recovered; this does not expand MAZE's consumer payload checker into full generic
-compatibility analysis. Declared/generated schemas remain distinct, and independent
-provider/spec drift comparison is still pending. The fork retains the upstream
+compatibility analysis. Declared/generated schemas remain distinct. MAZE compares supported positive operation inventories; schema/serialization drift and complete provider agreement remain pending. The fork retains the upstream
 license, third-party notices and [academic citation](https://github.com/MSA-API-Management/AutoOAS#academic-use).
 
 # Prepared artifacts and formats
 
-Preparation schema 18 defaults to a directory:
+Preparation schema 21 defaults to a directory:
 
 ```text
 prepared/

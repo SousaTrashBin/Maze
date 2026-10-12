@@ -311,6 +311,8 @@ Use `prepare`/`run --deployment-context` to select reviewed profiles, configurat
 
 Reviewed routes may bind external providers to local contracts and apply ordered literal prefix rewrites. Contract ownership stays separate from topology classification, and unsupported/ambiguous bindings retain coverage gaps.
 
+Provider documentation drift is now a default core check: supported positive AutoOAS operations missing from current declared contracts warn; uncertain source evidence and compiled-input/source linkage abstain. Schema/serialization drift remains unimplemented. The core inventory contains twelve checks, or sixteen with supporting checks.
+
 ## Scope and limitations
 
 MAZE uses static source evidence and existing contracts. In particular:
