@@ -26,6 +26,7 @@ def parser() -> argparse.ArgumentParser:
     stages = cli.add_subparsers(dest="stage", required=True)
     for stage in ("prepare", "analyze", "run"):
         command = stages.add_parser(stage)
+        command.add_argument("--no-color", action="store_true", help="Disable colored output")
         command.add_argument("--target", required=True, type=Path)
         command.add_argument("--baseline", type=Path)
         command.add_argument("--output", required=True, type=Path)
@@ -82,6 +83,7 @@ def parser() -> argparse.ArgumentParser:
                 help="Also run schema tooling and local controller declaration checks",
             )
     gate = stages.add_parser("gate")
+    gate.add_argument("--no-color", action="store_true", help="Disable colored output")
     gate.add_argument("--require-complete-coverage", action="store_true")
     gate.add_argument("--chain-length", type=int, default=4, help="Expected chain threshold")
     gate.add_argument("--hub-degree", type=int, default=5, help="Expected hub threshold")
@@ -107,6 +109,7 @@ def parser() -> argparse.ArgumentParser:
     pilot = stages.add_parser(
         "pilot-microfreshener", help="Selected upstream research detectors; separate from CI gates"
     )
+    pilot.add_argument("--no-color", action="store_true", help="Disable colored output")
     pilot.add_argument("--target", required=True, type=Path)
     pilot.add_argument("--prepared", required=True, type=Path)
     pilot.add_argument("--baseline", type=Path)
@@ -192,7 +195,7 @@ async def execute(args: argparse.Namespace) -> int:
             report,
             source_root=prepared.cache.target,
             view=ReportView.DEBUG if args.debug else args.view,
-            use_color=sys.stdout.isatty(),
+            use_color=sys.stdout.isatty() and not args.no_color,
         )
         return int(report.status in {PillarStatus.FAILED, PillarStatus.INCOMPLETE})
     changes = None
@@ -243,7 +246,7 @@ async def execute(args: argparse.Namespace) -> int:
             pillar_report,
             source_root=prepared.cache.target,
             view=ReportView.DEBUG if args.debug else args.view,
-            use_color=sys.stdout.isatty(),
+            use_color=sys.stdout.isatty() and not args.no_color,
         )
     serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]
     decision = DecisionPolicy(expected_settings=settings or LogicalAnalysisSettings()).evaluate(
@@ -259,7 +262,7 @@ def main() -> int:
     try:
         return asyncio.run(execute(args))
     except (ValueError, OSError, KeyError, TypeError, ScanError) as exc:
-        TextReporter(use_color=sys.stderr.isatty()).diagnostic(
+        TextReporter(use_color=sys.stderr.isatty() and not args.no_color).diagnostic(
             Severity.ERROR,
             "pipeline.incomplete",
             f"Pipeline incomplete: {exc}",

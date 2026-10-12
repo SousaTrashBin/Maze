@@ -5,6 +5,7 @@ from enum import StrEnum
 
 from orchestrator.core.models import AnalysisReport, Severity, Violation
 from orchestrator.core.presentation import ReportEntity
+from orchestrator.core.rules import rule_definition
 
 
 class ReportView(StrEnum):
@@ -25,7 +26,7 @@ class IssueGroup:
     findings: tuple[Violation, ...]
 
 
-def finding_order(finding: Violation) -> tuple[str, int, str, str, str, tuple[str, ...], str]:
+def finding_order(finding: Violation) -> tuple[str, int, str, str, str, tuple[str, ...], str, str]:
     return (
         finding.file,
         finding.line_number,
@@ -34,6 +35,7 @@ def finding_order(finding: Violation) -> tuple[str, int, str, str, str, tuple[st
         finding.line_content,
         finding.details,
         finding.tool_message or "",
+        finding.severity.value,
     )
 
 
@@ -88,4 +90,15 @@ def issue_groups(report: AnalysisReport) -> tuple[IssueGroup, ...]:
                 )
             )
     rank = {severity: index for index, severity in enumerate(Severity)}
-    return tuple(sorted(groups, key=lambda g: (rank[g.severity], g.check_id, g.identity)))
+    return tuple(
+        sorted(
+            groups,
+            key=lambda g: (
+                rank[g.severity],
+                min(rule_definition(f.rule_id or "").priority for f in g.findings),
+                tuple(sorted({f.rule_id or "" for f in g.findings})),
+                g.check_id,
+                g.identity,
+            ),
+        )
+    )

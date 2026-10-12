@@ -7,18 +7,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
+from orchestrator.cli.evidence import review_evidence
 from orchestrator.cli.explanations import (
     COVERAGE_LABELS,
     explain,
     finding_scope,
     report_summary,
     review_entities,
-    review_observations,
 )
 from orchestrator.cli.groups import ReportView, issue_groups
-from orchestrator.cli.snippets import finding_message, finding_sources, source_frames
+from orchestrator.cli.snippets import finding_message
 from orchestrator.core.models import AnalysisReport, Severity, Violation
 from orchestrator.core.presentation import ReportFragment
+from orchestrator.core.rules import rule_definition
 
 
 def prose(text: str) -> str:
@@ -165,7 +166,12 @@ class MarkdownReporter:
         limits = []
         detailed = view is not ReportView.OVERVIEW
         for check in sorted(
-            report.results, key=lambda r: (r.check_id or r.validator_name, r.validator_name)
+            report.results,
+            key=lambda r: (
+                r.failure_reason is None,
+                r.check_id or r.validator_name,
+                r.validator_name,
+            ),
         ):
             name = prose(check.validator_name)
             if check.failure_reason is not None:
@@ -198,6 +204,7 @@ class MarkdownReporter:
         if not groups:
             result += "No findings in the analyzed scope. This does not prove application correctness.\n\n"
         section = None
+        shown_rules: set[str] = set()
         for group in groups:
             if section is not group.severity:
                 section = group.severity
@@ -216,28 +223,26 @@ class MarkdownReporter:
             formatted_title = "".join(
                 f"**{prose(part.text)}**" if part.emphasis else prose(part.text) for part in title
             )
+            rules = tuple(dict.fromkeys(f.rule_id or group.check_id for f in group.findings))
             result += f"#### {group.severity.value}: {formatted_title}\n\n"
+            result += "Rules: " + ", ".join(code(rule) for rule in rules) + "\n\n"
+            evidence = review_evidence(group, detailed=detailed)
             if len(group.findings) > 1:
                 result += f"{len(group.findings)} individual findings in this group.\n\n"
-            result += (
-                "\n".join(
-                    "- "
-                    + "".join(
-                        f"**{prose(part.text)}**" if part.emphasis else prose(part.text)
-                        for part in finding_message(f, detailed=detailed)
-                    )
-                    for f in review_observations(group, detailed=detailed)
-                )
-                + "\n\n"
-            )
-            sources = tuple(
-                dict.fromkeys(
-                    source for finding in group.findings for source in finding_sources(finding)
-                )
-            )
-            for frame in source_frames(sources):
+            sources = tuple(source for frame in evidence.frames for source in frame.sources)
+            for frame in evidence.frames:
                 result += (
-                    self._location(frame.file, frame.sources[0].line)
+                    self._location(
+                        frame.file,
+                        next(
+                            (
+                                s.highlight_line
+                                for s in frame.sources
+                                if s.highlight_line is not None
+                            ),
+                            frame.sources[0].line,
+                        ),
+                    )
                     + (f" · {prose(frame.label)}" if frame.label else "")
                     + "\n\n"
                 )
@@ -248,14 +253,40 @@ class MarkdownReporter:
                         numbered_lines.append("  | ...")
                     numbered_lines.extend(
                         f"{source.line + offset} | {line}"
+                        + ("  <--" if source.highlight_line == source.line + offset else "")
                         for offset, line in enumerate(source.content.splitlines())
                     )
                     previous_end = source.line + len(source.content.splitlines()) - 1
+                if frame.omitted_lines:
+                    numbered_lines.append(
+                        f"  | ... {frame.omitted_lines} more source lines; --view detailed"
+                    )
                 result += fenced("\n".join(numbered_lines)) + "\n"
+            if evidence.omitted_frames:
+                result += (
+                    f"Note: {evidence.omitted_frames} more source frames; --view detailed.\n\n"
+                )
+            if not sources:
+                result += "Note: Source excerpt unavailable; inspect the reported declarations.\n\n"
+            for finding in evidence.observations:
+                result += (
+                    "- "
+                    + "".join(
+                        f"**{prose(part.text)}**" if part.emphasis else prose(part.text)
+                        for part in finding_message(finding, detailed=detailed)
+                    )
+                    + "\n"
+                )
+            if evidence.omitted_observations:
+                result += f"\nNote: {evidence.omitted_observations} more distinct observations; --view detailed.\n"
+            result += "\n"
             for entity in review_entities(group, detailed=detailed):
                 # Lists with structured items support separate paths without splitting
                 # prose or guessing delimiters. Baseline paths remain readable only.
                 values = entity.items or (entity.value,)
+                omitted_items = max(0, len(values) - 4) if not detailed else 0
+                if omitted_items:
+                    values = values[:4]
                 formatted = ", ".join(
                     self._location(value)
                     if entity.label
@@ -279,18 +310,9 @@ class MarkdownReporter:
                     else code(value)
                     for value in values
                 )
-                prefix = (
-                    ""
-                    if not detailed
-                    and (
-                        entity.label
-                        in {"Contract", "Before", "After", "Cycle", "Source unavailable"}
-                        or group.check_id == "contract.grpc_compatibility"
-                        and entity.label in {"Reference contracts", "Compared contracts"}
-                    )
-                    else "extra: "
-                )
-                result += f"- {prefix}{prose(entity.label)}: {formatted}\n"
+                result += f"- {prose(entity.label)}: {formatted}\n"
+                if omitted_items:
+                    result += f"  - {omitted_items} more entries; --view detailed.\n"
             for file, line in (
                 () if sources else dict.fromkeys((f.file, f.line_number) for f in group.findings)
             ):
@@ -302,7 +324,22 @@ class MarkdownReporter:
                 else:
                     result += f"- Location: {self._location(file, line)}\n"
             rules = tuple(dict.fromkeys(f.rule_id or group.check_id for f in group.findings))
-            result += "- Rule: " + ", ".join(code(rule) for rule in rules) + "\n"
+            for rule in rules:
+                definition = rule_definition(rule)
+                if rule in shown_rules:
+                    continue
+                shown_rules.add(rule)
+                result += (
+                    "- Rule: "
+                    + code(rule)
+                    + (" — " + prose(definition.title) if definition.title else "")
+                    + "\n"
+                )
+            result += (
+                "- Help: " + prose(explanation.review or rule_definition(rules[0]).help) + "\n"
+            )
+            if detailed and explanation.uncertainty:
+                result += "- Note: " + prose(explanation.uncertainty) + "\n"
             if not group.entities:
                 for finding in group.findings:
                     result += "".join(f"- {prose(detail)}\n" for detail in finding.details)
@@ -318,7 +355,12 @@ class MarkdownReporter:
         if view is ReportView.DEBUG:
             result += "### Check diagnostics\n\n"
             for check in sorted(
-                report.results, key=lambda r: (r.check_id or r.validator_name, r.validator_name)
+                report.results,
+                key=lambda r: (
+                    r.failure_reason is None,
+                    r.check_id or r.validator_name,
+                    r.validator_name,
+                ),
             ):
                 result += f"- **{check.status.value}** {prose(check.validator_name)} ({code(check.check_id or 'identity unavailable')})\n"
                 for issue in check.coverage:

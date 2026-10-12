@@ -149,7 +149,8 @@ class SourcePresentationTests(unittest.TestCase):
                 self.assertNotIn("changed", plain)
                 snippet_lines = plain.split("╭─ Client.java:2\n")[1].split("╰─")[0].splitlines()
                 # Continuations keep the gutter, without inventing source line 3.
-                self.assertIn("2 │", snippet_lines[0])
+                self.assertIn("1 │ // header", snippet_lines[0])
+                self.assertTrue(any("2 │" in line for line in snippet_lines))
                 self.assertTrue(all("│" in line for line in snippet_lines if line.strip()))
                 self.assertNotIn("3 │", plain)
                 self.assertLessEqual(max(map(len, plain.splitlines())), 48)

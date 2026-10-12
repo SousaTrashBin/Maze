@@ -200,7 +200,9 @@ class CliTests(unittest.TestCase):
         self.assertIn("OpenAPI Contract Diff", default.stdout)
         self.assertIn("REST consumer compatibility", default.stdout)
         self.assertEqual(extended.returncode, 0, extended.stdout + extended.stderr)
-        self.assertIn("JSON body without declared cascaded validation", extended.stdout)
+        self.assertIn(
+            "JSON body without declared cascaded validation", " ".join(extended.stdout.split())
+        )
         self.assertIn("(0 errors, 1 warning, 0 informational)", extended.stdout)
         self.assertIn("warning:", extended.stdout)
 
@@ -298,9 +300,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["errors"], 0)
         self.assertEqual(report["warnings"], 1)
         shared = next(
-            check
-            for check in report["results"]
-            if check["check_id"] == "maze:database-owned-by-service"
+            check for check in report["results"] if check["check_id"] == "infra.shared_persistency"
         )
         self.assertEqual(shared["status"], "WARNINGS")
 
@@ -340,19 +340,19 @@ class CliTests(unittest.TestCase):
             result = self.run_cli(target)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, output)
-        expected_failures = (
+        expected_rules = (
             "maze:api-version-routing",
             "maze:json-body-validation-declared",
             "maze:service-dependencies-acyclic",
             "maze:database-owned-by-service",
             "maze:oasdiff-api-path-removed-without-deprecation",
         )
-        for validator in expected_failures:
-            self.assertIn(validator, output)
+        for rule in expected_rules:
+            self.assertIn(rule, output)
         self.assertNotIn("coverage:", output)
         self.assertNotIn("passed  ", output)
         self.assertIn("error:", output)
-        self.assertIn("updated API contract removes POST /api/v1/orders", output)
+        self.assertIn("updated API contract removes POST /api/v1/orders", " ".join(output.split()))
         self.assertNotIn("api-path-removed-without-deprecation:", output)
         self.assertIn("(1 error, 4 warnings, 0 informational)", output)
         self.assertIn("Analysis failed", output)

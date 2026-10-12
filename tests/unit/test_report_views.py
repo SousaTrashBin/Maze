@@ -171,7 +171,7 @@ class ReportViewTests(unittest.TestCase):
                     (Path(temporary) / unimplemented.value / "summary.md").read_text(),
                 )
 
-    def test_long_structured_lists_expand_without_hiding_any_entity(self) -> None:
+    def test_long_structured_lists_are_bounded_in_overview_and_lossless_in_detail(self) -> None:
         items = tuple(f"service-{i}" for i in range(20))
         evidence = FindingPresentation(
             identity=("resource",),
@@ -189,7 +189,9 @@ class ReportViewTests(unittest.TestCase):
         )
         output = rendered(report, ReportView.OVERVIEW)
         self.assertIn("Services: 20 entries", output)
-        self.assertEqual(output.count("    - service-"), 20)
+        self.assertEqual(output.count("    - service-"), 4)
+        self.assertIn("16 more entries", output)
+        self.assertEqual(rendered(report, ReportView.DETAILED).count("    - service-"), 20)
 
     def test_presentation_does_not_change_finding_equality_or_hash(self) -> None:
         original = finding(("a",))
