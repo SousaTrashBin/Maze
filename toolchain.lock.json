@@ -549,5 +549,12 @@
         "name": "validation-api-2.0.1.Final.jar"
       }
     ]
+  },
+  "microfreshener": {
+    "version": "62121843405dea22d149d05c925315d53cf56a06",
+    "upstream": "https://github.com/di-unipi-socc/microFreshener-core",
+    "fork": "https://github.com/SousaTrashBin/microFreshener-core",
+    "url": "https://codeload.github.com/SousaTrashBin/microFreshener-core/tar.gz/62121843405dea22d149d05c925315d53cf56a06",
+    "sha256": "5cb4ee7b0dfa3fd68fedfd64f0057c4f4ad664935e91e46eb57a0d5a7eab8cf2"
   }
 }
