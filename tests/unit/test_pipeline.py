@@ -4,13 +4,107 @@ import unittest
 from copy import deepcopy
 
 from orchestrator.core.checks import LogicalCheckId, required_check_ids
-from orchestrator.core.models import AnalysisReport, LogicalScope, ValidationResult
+from orchestrator.core.models import (
+    AnalysisReport,
+    LogicalScope,
+    Severity,
+    ValidationResult,
+    Violation,
+)
 from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
 
 
 class PipelinePolicyTests(unittest.TestCase):
+    def test_imported_findings_and_summaries_must_agree(self):
+        analysis = AnalysisReport(
+            tuple(
+                ValidationResult(validator_name="Check", check_id=c.value)
+                for c in sorted(required_check_ids(LogicalScope.MICROSERVICE_CORE))
+            ),
+            LogicalScope.MICROSERVICE_CORE,
+        )
+        clean = [
+            PillarReport(
+                pillar=p,
+                status=PillarStatus.PASSED if p is Pillar.LOGICAL else PillarStatus.NOT_IMPLEMENTED,
+                source_fingerprint="source",
+                rule_fingerprint="rules",
+                analysis=analysis if p is Pillar.LOGICAL else None,
+                analysis_settings=LogicalAnalysisSettings() if p is Pillar.LOGICAL else None,
+            ).to_dict()
+            for p in Pillar
+        ]
+        finding = Violation(
+            severity=Severity.ERROR,
+            file="Client.java",
+            line_number=1,
+            line_content="",
+            issue="Removed route",
+        ).to_dict()
+        policy = DecisionPolicy()
+        expected = {"local": "local"}
+        self.assertTrue(policy.evaluate(clean, expected).allowed)
+        for mutation in (
+            "hidden error",
+            "hidden warning",
+            "count",
+            "bool count",
+            "severity",
+            "skip with finding",
+            "failed clean",
+            "negative count",
+        ):
+            bad = deepcopy(clean)
+            report, row = bad[0], bad[0]["results"][0]
+            if mutation in {"hidden error", "hidden warning", "severity", "skip with finding"}:
+                row["violations"] = [deepcopy(finding)]
+                row["violations_count"] = 1
+                if mutation == "hidden warning":
+                    row["violations"][0]["severity"] = "WARNING"
+                elif mutation == "severity":
+                    row["violations"][0]["severity"] = "unknown"
+                elif mutation == "skip with finding":
+                    row.update(status="SKIPPED", skipped_reason="No baseline")
+                    report["coverage_complete"] = False
+            elif mutation == "count":
+                row["violations_count"] = 1
+            elif mutation == "bool count":
+                report["errors"] = False
+            elif mutation == "negative count":
+                report["warnings"] = -1
+            else:
+                report["status"] = "FAILED"
+            with self.subTest(mutation=mutation):
+                decision = policy.evaluate(bad, expected)
+                self.assertFalse(decision.allowed)
+                self.assertNotIn(Pillar.LOGICAL, decision.coverage)
+                self.assertTrue(any("Invalid report" in r for r in decision.reasons))
+        warning = deepcopy(clean)
+        row = warning[0]["results"][0]
+        row.update(
+            status="WARNINGS", violations_count=1, violations=[finding | {"severity": "WARNING"}]
+        )
+        warning[0]["warnings"] = 1
+        self.assertTrue(policy.evaluate(warning, expected).allowed)
+        error = deepcopy(warning)
+        error[0].update(status="FAILED", errors=1, warnings=0)
+        error[0]["results"][0].update(status="FAILED", violations=[finding])
+        decision = policy.evaluate(error, expected)
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reasons, ("local/logical: FAILED",))
+        incomplete = deepcopy(clean)
+        incomplete[0].update(status="INCOMPLETE", errors=1, coverage_complete=False)
+        incomplete[0]["results"][0].update(status="INCOMPLETE", failure_reason="Scanner failed")
+        self.assertEqual(
+            policy.evaluate(incomplete, expected).reasons, ("local/logical: INCOMPLETE",)
+        )
+        for value in (False, 0, -1, "0"):
+            unavailable = deepcopy(clean)
+            unavailable[1]["warnings"] = value
+            self.assertFalse(policy.evaluate(unavailable, expected).allowed)
+
     def test_incomplete_analysis_never_reports_complete_coverage(self) -> None:
         report = PillarReport(
             pillar=Pillar.LOGICAL,
@@ -68,6 +162,14 @@ class PipelinePolicyTests(unittest.TestCase):
             ("duplicate", [*reports, reports[0]]),
             ("wrong source", [reports[0] | {"source_revision": "old"}, *reports[1:]]),
             ("wrong preparation", [reports[0] | {"source_fingerprint": "other"}, *reports[1:]]),
+            (
+                "different contract selection",
+                [reports[0] | {"preparation_fingerprint": "other"}, *reports[1:]],
+            ),
+            (
+                "malformed preparation identity",
+                [reports[0] | {"preparation_fingerprint": 42}, *reports[1:]],
+            ),
             ("incomplete", [reports[0] | {"status": "INCOMPLETE"}, *reports[1:]]),
             ("failed", [reports[0] | {"errors": 1}, *reports[1:]]),
         ):

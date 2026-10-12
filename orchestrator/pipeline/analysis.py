@@ -64,6 +64,7 @@ def report_identity(prepared: PreparedAnalysis, pillar: Pillar) -> PillarReport:
         rule_fingerprint=prepared.rule_fingerprint,
         baseline_fingerprint=prepared.baseline_fingerprint,
         affected_services=prepared.affected,
+        preparation_fingerprint=prepared.preparation_fingerprint,
     )
 
 
@@ -148,6 +149,15 @@ async def _analyze_logical(
                 notes=(
                     *results[0].notes,
                     f"Analyzer toolchain: {versions}",
+                    *(
+                        f"Java inputs for {i.service}: {i.resolution.state.value}; "
+                        f"{len(i.dependencies)} dependency JAR(s); scope {i.resolution.scope}; "
+                        f"profiles {', '.join(i.resolution.profiles) or 'none'}. "
+                        f"Preparation provenance (caller supplied): {i.resolution.preparation}. "
+                        "MAZE performed source parsing and static JAR inspection."
+                        for i in prepared.model.java_inputs
+                        if i.sources
+                    ),
                     "Logical scope: microservice smells and contract compatibility"
                     + (" and supporting checks." if include_supporting_checks else "."),
                 ),

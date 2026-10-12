@@ -4,7 +4,14 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from orchestrator.core.checks import LogicalCheckId, required_check_ids
-from orchestrator.core.models import LogicalScope
+from orchestrator.core.models import (
+    AnalysisReport,
+    AnalysisStatus,
+    LogicalScope,
+    Severity,
+    ValidationResult,
+    Violation,
+)
 from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.models import (
     PILLAR_REPORT_SCHEMA_VERSION,
@@ -47,6 +54,78 @@ def _verify_check_inventory(report: Mapping[str, Any]) -> None:
         if unexpected:
             details.append("unexpected " + ", ".join(sorted(unexpected)))
         raise ValueError("Logical check inventory differs from scope: " + "; ".join(details))
+
+
+def _verify_logical_evidence(report: Mapping[str, Any]) -> None:
+    """Derive imported summaries using the same domain rules as native reports."""
+    parsed = []
+    for row in report["results"]:
+        findings = row.get("violations")
+        coverage = row.get("coverage")
+        if not isinstance(findings, list) or not isinstance(coverage, list):
+            raise ValueError("Logical findings and coverage must be lists")
+        violations = []
+        for finding in findings:
+            if (
+                not isinstance(finding, Mapping)
+                or not all(
+                    isinstance(finding.get(k), str)
+                    for k in ("file", "line_content", "issue", "severity")
+                )
+                or not finding["file"].strip()
+                or not finding["issue"].strip()
+                or type(finding.get("line_number")) is not int
+            ):
+                raise ValueError("Malformed imported logical finding")
+            violations.append(
+                Violation(
+                    severity=Severity(finding["severity"]),
+                    file=finding["file"],
+                    line_number=finding["line_number"],
+                    line_content=finding["line_content"],
+                    issue=finding["issue"],
+                )
+            )
+        for key in ("skipped_reason", "failure_reason"):
+            value = row.get(key)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError("Logical skip/failure reasons must be nonempty strings")
+        if not isinstance(row.get("validator_name"), str) or not row["validator_name"].strip():
+            raise ValueError("Logical validator name must be a nonempty string")
+        result = ValidationResult(
+            validator_name=row["validator_name"],
+            check_id=row["check_id"],
+            violations=tuple(violations),
+            skipped_reason=row.get("skipped_reason"),
+            failure_reason=row.get("failure_reason"),
+        )
+        if (
+            type(row.get("violations_count")) is not int
+            or row["violations_count"] != result.violations_count
+        ):
+            raise ValueError("Logical finding count contradicts imported findings")
+        if row.get("status") != result.status.value:
+            raise ValueError("Logical check status contradicts imported findings/reasons")
+        parsed.append(result)
+    analysis = AnalysisReport(tuple(parsed))
+    for key, count in (("errors", analysis.error_count), ("warnings", analysis.warning_count)):
+        if type(report.get(key)) is not int or report[key] != count:
+            raise ValueError("Logical summary counts contradict imported findings/reasons")
+    status = (
+        PillarStatus.INCOMPLETE
+        if any(r.status is AnalysisStatus.INCOMPLETE for r in parsed)
+        else PillarStatus.FAILED
+        if analysis.exit_code
+        else PillarStatus.PASSED
+    )
+    if report["status"] != status.value:
+        raise ValueError("Logical pillar status contradicts imported findings/reasons")
+    complete = not any(
+        r["coverage"] or r.get("skipped_reason") is not None or r.get("failure_reason") is not None
+        for r in report["results"]
+    )
+    if type(report.get("coverage_complete")) is not bool or report["coverage_complete"] != complete:
+        raise ValueError("Coverage flag contradicts logical results")
 
 
 class DecisionPolicy:
@@ -97,12 +176,19 @@ class DecisionPolicy:
                 ):
                     raise ValueError("Invalid baseline fingerprint")
                 affected = report.get("affected_services")
+                preparation = report.get("preparation_fingerprint")
+                if preparation is not None and (
+                    not isinstance(preparation, str) or not preparation
+                ):
+                    raise ValueError("Invalid preparation fingerprint")
                 if not isinstance(affected, list) or not all(isinstance(s, str) for s in affected):
                     raise ValueError("Invalid affected-service scope")
                 if status is PillarStatus.NOT_IMPLEMENTED and (
                     report.get("metrics") is not None
-                    or report.get("results")
+                    or report.get("results") != []
                     or report.get("errors") is not None
+                    or report.get("warnings") is not None
+                    or report.get("coverage_complete") is not False
                 ):
                     raise ValueError("Unavailable analyzer must not invent metrics or results")
                 if pillar is Pillar.LOGICAL and status is not PillarStatus.NOT_IMPLEMENTED:
@@ -119,6 +205,7 @@ class DecisionPolicy:
                             f"expected {self.expected_settings.to_dict()}, recorded {settings.to_dict()}"
                         )
                     _verify_check_inventory(report)
+                    _verify_logical_evidence(report)
                 elif (
                     report.get("analysis_settings") is not None
                     or report.get("settings_fingerprint") is not None
@@ -140,39 +227,6 @@ class DecisionPolicy:
                         and report.get("coverage_complete") is not True
                     ):
                         reasons.append(f"{sample}/{pillar}: static coverage is partial")
-                    results = report.get("results")
-                    if (
-                        report.get("errors") != 0
-                        or not isinstance(results, list)
-                        or not results
-                        or any(
-                            r.get("status") not in {"PASSED", "WARNINGS", "SKIPPED"}
-                            or r.get("failure_reason") is not None
-                            or (
-                                r.get("status") == "SKIPPED"
-                                and (
-                                    not isinstance(r.get("skipped_reason"), str)
-                                    or not r["skipped_reason"].strip()
-                                )
-                            )
-                            or (
-                                r.get("status") != "SKIPPED" and r.get("skipped_reason") is not None
-                            )
-                            for r in results
-                        )
-                    ):
-                        raise ValueError("Invalid or incomplete logical results")
-                    complete = not any(
-                        r.get("coverage")
-                        or r.get("skipped_reason") is not None
-                        or r.get("failure_reason") is not None
-                        for r in results
-                    )
-                    if (
-                        "coverage_complete" in report
-                        and report["coverage_complete"] is not complete
-                    ):
-                        raise ValueError("Coverage flag contradicts logical results")
 
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 if pillar is not None:
@@ -191,6 +245,7 @@ class DecisionPolicy:
                             pillar_report["source_fingerprint"],
                             pillar_report["rule_fingerprint"],
                             pillar_report.get("baseline_fingerprint"),
+                            pillar_report.get("preparation_fingerprint"),
                             tuple(pillar_report["affected_services"]),
                         )
                     )
