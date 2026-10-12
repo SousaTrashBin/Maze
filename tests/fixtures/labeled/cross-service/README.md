@@ -3,8 +3,9 @@
 These eighteen hand-authored cases exercise source extraction and logical validation.
 Each contains two service roots, small framework source/configuration fragments and,
 where relevant, an existing OpenAPI contract. Gradle files are discovery markers;
-these are not buildable Spring Boot or Quarkus applications. MAZE never builds,
-starts or contacts them.
+these are not buildable Spring Boot or Quarkus applications. The current regression
+suite inspects them without compiling, starting or contacting them. This fixture
+property does not prohibit compilation-based static analysis of buildable targets.
 
 The [manifest](manifest.json) records each mutation, expected finding or coverage
 gap, framework syntax and rationale. Labels describe the intentionally authored
