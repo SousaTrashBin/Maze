@@ -393,3 +393,8 @@ engine failures return a nonzero exit status. Partial coverage remains explicit
 and suppresses aggregate precision/recall. These controlled source fragments do
 not establish runtime correctness or general accuracy; see the
 [corpus notes](tests/fixtures/labeled/integrations/README.md).
+
+
+## Piloting microFreshener
+
+`pipeline pilot-microfreshener` runs the pinned engine on shared database facts and compares its selected shared-persistence findings with MAZE. Reports stay separate from pillar and gate evidence; coverage is partial, suggestions are not applied, and agreement on shared inputs does not establish accuracy.

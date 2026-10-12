@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.deployment import current_context
 from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.services import Service, owner
@@ -120,7 +121,19 @@ async def extract_databases(target: Path, services: tuple[Service, ...]) -> Data
             )
         )
     references, sqlite_coverage = sqlite_references(target, services)
+    context = current_context(target)
+    selected_inputs = {i.path for i in context.inputs} if context else None
     for reference in references:
+        if selected_inputs is not None and reference.file not in selected_inputs:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    reference.file,
+                    1,
+                    f"{reference.service}: SQLite storage mapping is outside the selected deployment context; its storage identity is unknown in this deployment.",
+                )
+            )
+            continue
         sources[reference.service, reference.identity].extend(reference.sources)
     return DatabaseExtraction(
         tuple(

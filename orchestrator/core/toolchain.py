@@ -64,7 +64,7 @@ def tool_command(name: str) -> tuple[str, ...]:
                 ),
                 helper.entry_point,
             )
-        if name in {"code2dfd"}:
+        if name in {"code2dfd", "microfreshener"}:
             directory = TOOLS / name
             executable = directory / ".venv/bin/python"
             if not executable.is_file() or (
@@ -150,6 +150,7 @@ def tool_versions() -> tuple[tuple[str, str], ...]:
             "smallrye",
             "code2dfd",
             "autooas",
+            "microfreshener",
         )
     )
 

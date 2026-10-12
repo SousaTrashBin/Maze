@@ -104,10 +104,34 @@ def parser() -> argparse.ArgumentParser:
         choices=list(Pillar),
         help="Required implemented pillars; defaults to logical",
     )
+    pilot = stages.add_parser(
+        "pilot-microfreshener", help="Selected upstream research detectors; separate from CI gates"
+    )
+    pilot.add_argument("--target", required=True, type=Path)
+    pilot.add_argument("--prepared", required=True, type=Path)
+    pilot.add_argument("--baseline", type=Path)
+    pilot.add_argument("--output", required=True, type=Path)
+    pilot.add_argument(
+        "--detector",
+        action="append",
+        choices=("shared-persistency",),
+        help="Repeat to select detectors; defaults to shared persistence",
+    )
     return cli
 
 
 async def execute(args: argparse.Namespace) -> int:
+    if args.stage == "pilot-microfreshener":
+        from orchestrator.pipeline.microfreshener import run_pilot
+
+        prepared = PreparedAnalysis.load(args.prepared, args.target, args.baseline)
+        result = await run_pilot(
+            prepared,
+            args.output,
+            tuple(args.detector) if args.detector else ("shared-persistency",),
+        )
+        print((args.output / "summary.md").read_text())
+        return result
     settings = (
         LogicalAnalysisSettings(
             args.chain_length,

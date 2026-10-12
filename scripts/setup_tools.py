@@ -185,7 +185,7 @@ def main() -> None:
         installation[helper.source_key] = helper.source_fingerprint(ROOT)
         identities[helper.identity_key] = helper.class_fingerprint(TOOLS)
     engine = lock["code2dfd"]
-    for name in ("code2dfd",):
+    for name in ("code2dfd", "microfreshener"):
         destination = install_source_archive(name, lock[name])
         subprocess.run(
             ["uv", "sync", "--locked", "--directory", str(destination)],
@@ -208,6 +208,8 @@ def main() -> None:
         + engine["version"]
         + ", AutoOAS "
         + lock["autooas"]["version"]
+        + ", microFreshener "
+        + lock["microfreshener"]["version"]
     )
 
 

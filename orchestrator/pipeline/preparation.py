@@ -83,6 +83,7 @@ def rules_fingerprint() -> str:
             "autooas.py",
             "topology.py",
             "code2dfd.py",
+            "microfreshener.py",
             "resolution.py",
             "messaging.py",
             "rest.py",
@@ -113,6 +114,7 @@ def rules_fingerprint() -> str:
             Path(__file__),
             Path(__file__).with_name("artifacts.py"),
             Path(__file__).with_name("java_dependencies.py"),
+            Path(__file__).with_name("microfreshener.py"),
         )
     )
     inputs.extend(path for helper in JAVA_HELPERS for path in helper.sources(core.parents[1]))
