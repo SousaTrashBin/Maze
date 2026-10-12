@@ -80,12 +80,137 @@
         "sha256": "44b6b900ca352f4a0048e9428efab16582a014e10f8f65b4e58f5136c704624e",
         "name": "javassist-3.31.0-GA.jar"
       }
+    ]
+  },
+  "smallrye": {
+    "version": "4.3.5",
+    "jars": [
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.8/asm-9.8.jar",
+        "sha256": "876eab6a83daecad5ca67eb9fcabb063c97b5aeb8cf1fca7a989ecde17522051",
+        "name": "asm-9.8.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.22/jackson-annotations-2.22.jar",
+        "sha256": "21ddb598807d3a51a876704eb979d9296e1c6a6f47ab1826ff88c6d6a127a2d0",
+        "name": "jackson-annotations-2.22.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.22.1/jackson-core-2.22.1.jar",
+        "sha256": "941ff029bcdb93e83d209ce516c1a7fb8bbac07d0a2fa122f5bf194b2cd7b4f4",
+        "name": "jackson-core-2.22.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.22.1/jackson-databind-2.22.1.jar",
+        "sha256": "7dcd7e53bec1f56c7ad278bd1ca0840bebcc595d61ce44d6a8439abb75b965b2",
+        "name": "jackson-databind-2.22.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.22.1/jackson-dataformat-yaml-2.22.1.jar",
+        "sha256": "cc3a0e540791a9a1cbcd7584767b84572ffda0b72823856558f47dea69ae8ed1",
+        "name": "jackson-dataformat-yaml-2.22.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/annotation/jakarta.annotation-api/2.1.1/jakarta.annotation-api-2.1.1.jar",
+        "sha256": "5f65fdaf424eee2b55e1d882ba9bb376be93fb09b37b808be6e22e8851c909fe",
+        "name": "jakarta.annotation-api-2.1.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/jandex/3.6.0/jandex-3.6.0.jar",
+        "sha256": "246c038ac0190fbe43e4a218344345f332b7a12543d499b47fa64b05f060a2a1",
+        "name": "jandex-3.6.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/jboss/logging/jboss-logging/3.6.3.Final/jboss-logging-3.6.3.Final.jar",
+        "sha256": "7c12ee575508f81e22b1db9334b969d0ec54ef0fd1dcba24eeab1a44235fc366",
+        "name": "jboss-logging-3.6.3.Final.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/microprofile/config/microprofile-config-api/3.0.3/microprofile-config-api-3.0.3.jar",
+        "sha256": "6c97b8d5c3649a9d03e73d8300ca9ce912a39f2e15e6a360f524e7d99662a23c",
+        "name": "microprofile-config-api-3.0.3.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/eclipse/microprofile/openapi/microprofile-openapi-api/4.1.1/microprofile-openapi-api-4.1.1.jar",
+        "sha256": "1e333f5bd206245e7a4d0a3dd5f2bab1820fc3b950b77e96008fcdb7b77d9150",
+        "name": "microprofile-openapi-api-4.1.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/common/smallrye-common-annotation/2.13.9/smallrye-common-annotation-2.13.9.jar",
+        "sha256": "ad3eff15b46fbf81bbc95315144640774bde7817c2e75981230a1fe39eb7429a",
+        "name": "smallrye-common-annotation-2.13.9.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/common/smallrye-common-classloader/2.19.0/smallrye-common-classloader-2.19.0.jar",
+        "sha256": "868c3fcb738281b2b360ba706b9074b674ee6c697d971a52bd77f4099ba2fd5c",
+        "name": "smallrye-common-classloader-2.19.0.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/common/smallrye-common-constraint/2.13.9/smallrye-common-constraint-2.13.9.jar",
+        "sha256": "c75d6fcecb867480106ed16607f03930788838c4fd959d11e05a916e5eae3a01",
+        "name": "smallrye-common-constraint-2.13.9.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/common/smallrye-common-expression/2.13.9/smallrye-common-expression-2.13.9.jar",
+        "sha256": "45f4f698e5f1daf239313616ede8faa0f1682dcb19b2ba6ae5750a6c1337d834",
+        "name": "smallrye-common-expression-2.13.9.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/common/smallrye-common-function/2.13.9/smallrye-common-function-2.13.9.jar",
+        "sha256": "7f1fdd06f9201b00420569dbda7f5fc8c16b8ebc9e9c688f372709834804e3ca",
+        "name": "smallrye-common-function-2.13.9.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/config/smallrye-config/3.14.1/smallrye-config-3.14.1.jar",
+        "sha256": "dd1ebce3833a36330ea914b2cc17180de32281fd42782cec47a3276986f24ffe",
+        "name": "smallrye-config-3.14.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/config/smallrye-config-common/3.14.1/smallrye-config-common-3.14.1.jar",
+        "sha256": "df0f9a960b45ccf7599a376cceaf557ac3e13eabf54e12c07dcdb6a9cf7166d2",
+        "name": "smallrye-config-common-3.14.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/config/smallrye-config-core/3.14.1/smallrye-config-core-3.14.1.jar",
+        "sha256": "b5d16df55956c38820f332e9bb93593e9c6988880cd234ae91c288410e383d39",
+        "name": "smallrye-config-core-3.14.1.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/smallrye-open-api-core/4.3.5/smallrye-open-api-core-4.3.5.jar",
+        "sha256": "50111cab30ebbe56764eb540691966da68b93b8b757c1de07c078ba50f3f5153",
+        "name": "smallrye-open-api-core-4.3.5.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/smallrye-open-api-jaxrs/4.3.5/smallrye-open-api-jaxrs-4.3.5.jar",
+        "sha256": "e58aa27dc9866415d5399d740f4617ffc4540b2d777c990b338e602dd494357b",
+        "name": "smallrye-open-api-jaxrs-4.3.5.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/smallrye-open-api-model/4.3.5/smallrye-open-api-model-4.3.5.jar",
+        "sha256": "b2125cce1bb711ed486d4f274d8bf57460168c3c26da244a1401cfcd9cb0d169",
+        "name": "smallrye-open-api-model-4.3.5.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/io/smallrye/smallrye-open-api-spring/4.3.5/smallrye-open-api-spring-4.3.5.jar",
+        "sha256": "af56e5ca948140c605f98fd670c02597d8a59dff6b14ab70945b81240821a344",
+        "name": "smallrye-open-api-spring-4.3.5.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.5/snakeyaml-2.5.jar",
+        "sha256": "e6682acf1ace77508ef13649cbf4f8d09d2cf5457bdb61d25ffb6ac0233d78dd",
+        "name": "snakeyaml-2.5.jar"
+      }
     ],
     "fixture_jars": [
       {
         "url": "https://repo.maven.apache.org/maven2/org/springframework/spring-web/6.2.11/spring-web-6.2.11.jar",
         "sha256": "b8a7000ac68dea59f208148bf40a1e02cf3f1f6c120e9eb6696d7d46f57d7ed0",
         "name": "spring-web-6.2.11.jar"
+      },
+      {
+        "url": "https://repo.maven.apache.org/maven2/jakarta/ws/rs/jakarta.ws.rs-api/3.1.0/jakarta.ws.rs-api-3.1.0.jar",
+        "sha256": "6b3b3628b8b4aedda0d24c3354335e985497d8ef3c510b8f3028e920d5b8663d",
+        "name": "jakarta.ws.rs-api-3.1.0.jar"
       }
     ]
   }

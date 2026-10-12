@@ -21,7 +21,7 @@ class PreparedBundleTests(unittest.TestCase):
                     "path": name + ".json",
                     "sha256": hashlib.sha256(content).hexdigest(),
                 }
-            manifest = {"schema_version": SCHEMA_VERSION, "modules": modules}
+            manifest = {"schema_version": SCHEMA_VERSION, "modules": modules, "openapi": {}}
             (root / "manifest.json").write_text(json.dumps(manifest))
             self.assertIn("calls", read_bundle(root))
             for mutation in ("missing", "unknown", "redirected", "damaged", "legacy"):

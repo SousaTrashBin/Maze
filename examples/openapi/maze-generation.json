@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "services": {
+    "orders": {
+      "framework": "spring",
+      "classes": ["orders/target/classes"],
+      "dependencies": [],
+      "context_path": "/",
+      "preparation": "Describe the reviewed compilation performed for this service"
+    },
+    "payments": {
+      "framework": "quarkus",
+      "classes": ["payments/target/classes"],
+      "dependencies": [],
+      "context_path": "/",
+      "preparation": "Describe the reviewed compilation performed for this service"
+    }
+  }
+}

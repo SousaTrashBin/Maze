@@ -229,6 +229,8 @@ Preparation defaults to a directory containing `manifest.json` and checksummed f
 
 The decision gate verifies imported finding counts and statuses against their evidence and rejects mixed preparation fingerprints. These checks establish consistency, not artifact authenticity.
 
+Use `--generate-openapi` to generate Spring MVC/Quarkus JAX-RS schemas from explicit compiled inputs with SmallRye; `--contract-source generated` selects them for existing checks. Declared schemas remain separate. See the [generation guide](examples/openapi/README.md). Target applications are not built or executed.
+
 ## Scope and limitations
 
 MAZE uses static source evidence and existing contracts. In particular:

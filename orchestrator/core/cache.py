@@ -14,11 +14,13 @@ if TYPE_CHECKING:
 
     import networkx as nx
 
+    from orchestrator.core.application import ContractDocument
     from orchestrator.core.buf_contracts import BufFacts
     from orchestrator.core.coverage import CoverageIssue
     from orchestrator.core.java_facts import JavaFacts
     from orchestrator.core.java_inputs import JavaAnalysisInputs
     from orchestrator.core.maven import MavenProject
+    from orchestrator.core.openapi_generation import GeneratedContract
     from orchestrator.core.protobuf import ProtoBundle
     from orchestrator.core.rest import RestExtraction
     from orchestrator.core.scanner import SemgrepScan
@@ -36,6 +38,8 @@ class ExtractionCache:
     buf: BufFacts | None = None
     spec_coverage: dict[Path, tuple[CoverageIssue, ...]] = field(default_factory=dict)
     graph: nx.DiGraph | None = None
+    declared_contracts: tuple[ContractDocument, ...] = ()
+    generated_contracts: tuple[GeneratedContract, ...] = ()
     java: JavaFacts | None = None
     java_services: tuple[Service, ...] = ()
     java_inputs: tuple[JavaAnalysisInputs, ...] | None = None

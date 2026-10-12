@@ -6,7 +6,10 @@ schema boundary, so one analyzer cannot mutate another analyzer's inputs.
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from orchestrator.core.openapi_generation import GeneratedContract
 
 from orchestrator.core.buf_contracts import BufFacts
 from orchestrator.core.coverage import CoverageIssue
@@ -55,6 +58,7 @@ class ApplicationModel:
     coverage: tuple[CoverageIssue, ...] = ()
     contract_coverage: tuple[CoverageIssue, ...] = ()
     baseline_contract_coverage: tuple[CoverageIssue, ...] = ()
+    generated_contracts: tuple["GeneratedContract", ...] = ()
     java_inputs: tuple[JavaAnalysisInputs, ...] = ()
 
     @property

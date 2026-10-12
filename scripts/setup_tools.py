@@ -44,7 +44,7 @@ def jdk() -> Path:
             match = re.search(r"javac (\d+)", compiler.stdout + compiler.stderr)
             if probe.returncode == 0 and compiler.returncode == 0 and match and int(match[1]) >= 17:
                 return executable.resolve()
-    raise RuntimeError("Install JDK 17+ or set JAVA_HOME to build the MAZE analyzer helper")
+    raise RuntimeError("Install JDK 17+ or set JAVA_HOME to build the MAZE analyzers")
 
 
 def main() -> None:
@@ -72,7 +72,11 @@ def main() -> None:
         destination = TOOLS / "bin" / name
         destination.write_bytes(data)
         destination.chmod(0o755)
-    for entry in [*lock["javaparser"]["jars"], *lock["javaparser"].get("fixture_jars", [])]:
+    for entry in [
+        *lock["javaparser"]["jars"],
+        *lock["smallrye"]["jars"],
+        *lock["smallrye"]["fixture_jars"],
+    ]:
         destination = TOOLS / "lib" / entry["name"]
         if (
             not destination.exists()
@@ -121,6 +125,8 @@ def main() -> None:
         + lock["buf"]["version"]
         + ", JavaParser "
         + lock["javaparser"]["version"]
+        + ", SmallRye OpenAPI "
+        + lock["smallrye"]["version"]
     )
 
 

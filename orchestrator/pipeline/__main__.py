@@ -10,6 +10,7 @@ from pathlib import Path
 from orchestrator.cli.arguments import DiagnosticArgumentParser
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.models import LogicalScope, Severity
+from orchestrator.core.openapi_generation import ContractSource
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.analysis import analyze
@@ -28,6 +29,18 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--baseline", type=Path)
         command.add_argument("--output", required=True, type=Path)
         if stage in {"prepare", "run"}:
+            command.add_argument(
+                "--generate-openapi",
+                type=Path,
+                help="Source-local SmallRye compiled-input or AutoOAS source generation manifest",
+            )
+            command.add_argument(
+                "--contract-source",
+                type=ContractSource,
+                choices=list(ContractSource),
+                default=ContractSource.DECLARED,
+                help="Prefer declared contracts (default) or generated provider schemas",
+            )
             command.add_argument(
                 "--java-dependencies",
                 type=Path,
@@ -137,7 +150,12 @@ async def execute(args: argparse.Namespace) -> int:
         if any(Path(path).is_absolute() or ".." in Path(path).parts for path in changes):
             raise ValueError("Changed paths must be relative to target without traversal")
     prepared = await prepare(
-        args.target, args.baseline, changes, java_dependency_manifest=args.java_dependencies
+        args.target,
+        args.baseline,
+        changes,
+        java_dependency_manifest=args.java_dependencies,
+        generation_manifest=args.generate_openapi,
+        contract_source=args.contract_source,
     )
     prepared = replace(prepared, sample=args.sample, source_revision=args.revision)
     if args.stage == "prepare":
