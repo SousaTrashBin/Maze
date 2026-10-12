@@ -13,6 +13,7 @@ from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.openapi_generation import GenerationEngine, generation_coverage
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rules import RuleId
+from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     _resolve,
     effective_operation_paths,
@@ -174,6 +175,7 @@ class ProviderSpecDriftValidator(BaseValidator):
                             "Bounded static declaration disagreement; deployment and invocation are not established.",
                         ),
                         presentation=FindingPresentation(
+                            sources=source_excerpt(target, source.file, source.line, service),
                             identity=(service, method, path),
                             title="Provider operation missing from declared specification",
                             category="operation inventory drift",
