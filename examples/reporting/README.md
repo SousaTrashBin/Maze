@@ -168,4 +168,3 @@ Pillar report schema 4 deliberately rejects legacy artifacts and rule-specific l
 regenerate reports and update labels. Severity sorts first, then catalog review priority.
 Both CLIs support `--no-color`; ordinary fonts suffice and dumb terminals use ASCII
 ornaments. Source snapshots survive later checkout edits; missing evidence is explicit.
-

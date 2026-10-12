@@ -7,6 +7,7 @@ from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import rest_facts
 from orchestrator.core.rules import RuleId
+from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
@@ -47,6 +48,9 @@ class CrudyServiceValidator(ContractAnalysisValidator):
                         line_number=controller.line,
                         line_content="",
                         presentation=FindingPresentation(
+                            sources=source_excerpt(
+                                target, controller.file, controller.line, controller.service
+                            ),
                             identity=(
                                 controller.service,
                                 controller.file,
