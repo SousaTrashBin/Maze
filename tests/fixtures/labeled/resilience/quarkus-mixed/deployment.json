@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "name": "quarkus-mixed",
+  "sources": [
+    "consumer/pom.xml"
+  ],
+  "services": [
+    {
+      "root": "consumer",
+      "framework": "quarkus",
+      "profile": "prod",
+      "config_files": [
+        "consumer/src/main/resources/application.properties"
+      ],
+      "environment": {
+        "CIRCUITBREAKER_ENABLED": null,
+        "MP_FAULT_TOLERANCE_NONFALLBACK_ENABLED": null,
+        "PEER_MP_REST_READTIMEOUT": null,
+        "TIMEOUT_ENABLED": null,
+        "TIMEOUT_VALUE": null,
+        "QUARKUS_FAULT_TOLERANCE_ENABLED": null,
+        "QUARKUS_FAULT_TOLERANCE_GLOBAL_CIRCUIT_BREAKER_ENABLED": null,
+        "QUARKUS_FAULT_TOLERANCE_GLOBAL_TIMEOUT_ENABLED": null,
+        "QUARKUS_FAULT_TOLERANCE_GLOBAL_TIMEOUT_VALUE": null,
+        "QUARKUS_FAULT_TOLERANCE_SAMPLE_PEER_CIRCUIT_BREAKER_ENABLED": null,
+        "QUARKUS_FAULT_TOLERANCE_SAMPLE_PEER_TIMEOUT_ENABLED": null,
+        "QUARKUS_FAULT_TOLERANCE_SAMPLE_PEER_TIMEOUT_VALUE": null,
+        "QUARKUS_FAULT_TOLERANCE_SAMPLE_PEER_GET_CIRCUIT_BREAKER_ENABLED": null,
+        "QUARKUS_FAULT_TOLERANCE_SAMPLE_PEER_GET_TIMEOUT_ENABLED": null,
+        "QUARKUS_FAULT_TOLERANCE_SAMPLE_PEER_GET_TIMEOUT_VALUE": null,
+        "QUARKUS_FAULT_TOLERANCE_SAMPLE_PEER_PROTECTEDGET_CIRCUIT_BREAKER_ENABLED": null,
+        "QUARKUS_FAULT_TOLERANCE_SAMPLE_PEER_PROTECTEDGET_TIMEOUT_ENABLED": null,
+        "QUARKUS_FAULT_TOLERANCE_SAMPLE_PEER_PROTECTEDGET_TIMEOUT_VALUE": null,
+        "QUARKUS_REST_CLIENT_PEER_READ_TIMEOUT": null,
+        "QUARKUS_REST_CLIENT_READ_TIMEOUT": null,
+        "QUARKUS_REST_CLIENT_SAMPLE_PEER_READ_TIMEOUT": null,
+        "SAMPLE_PEER_CIRCUITBREAKER_ENABLED": null,
+        "SAMPLE_PEER_TIMEOUT_ENABLED": null,
+        "SAMPLE_PEER_TIMEOUT_VALUE": null,
+        "SAMPLE_PEER_GET_CIRCUITBREAKER_ENABLED": null,
+        "SAMPLE_PEER_GET_TIMEOUT_ENABLED": null,
+        "SAMPLE_PEER_GET_TIMEOUT_VALUE": null,
+        "SAMPLE_PEER_MP_REST_READTIMEOUT": null,
+        "SAMPLE_PEER_PROTECTEDGET_CIRCUITBREAKER_ENABLED": null,
+        "SAMPLE_PEER_PROTECTEDGET_TIMEOUT_ENABLED": null,
+        "SAMPLE_PEER_PROTECTEDGET_TIMEOUT_VALUE": null,
+        "QUARKUS_REST_CLIENT__PEER__READ_TIMEOUT": null,
+        "QUARKUS_REST_CLIENT__SAMPLE_PEER__READ_TIMEOUT": null
+      }
+    },
+    {
+      "root": "producer",
+      "framework": "quarkus",
+      "profile": "prod",
+      "config_files": [
+        "producer/src/main/resources/application.properties"
+      ],
+      "environment": {}
+    }
+  ],
+  "routes": []
+}

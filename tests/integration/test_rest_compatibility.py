@@ -29,7 +29,7 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     '@GetMapping("/removed")',
                 ),
                 (
-                    '@FeignClient(url="http://payments/api")',
+                    '@org.springframework.cloud.openfeign.FeignClient(url="http://payments/api")',
                     '@org.springframework.web.bind.annotation.GetMapping("/removed")',
                 ),
                 (
@@ -57,7 +57,7 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"
             client.write_text(
-                '@RegisterRestClient(configKey="payments", baseUri="http://inventory/api") interface Client { @GET @Path("/items") Integer fetch(); }'
+                '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments", baseUri="http://inventory/api") interface Client { @GET @Path("/items") Integer fetch(); }'
             )
             inventory_contract = contract()
             inventory_contract["servers"] = [{"url": "http://inventory/api"}]
@@ -69,7 +69,7 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(any(v.file == str(client) for v in result.violations))
             self.assertFalse(any(g.file == call.file for g in result.coverage))
             client.write_text(
-                '@RegisterRestClient(configKey="payments", baseUri=ENDPOINT) interface Client { String ENDPOINT="http://inventory/api"; @GET @Path("/items") Integer fetch(); }'
+                '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments", baseUri=ENDPOINT) interface Client { String ENDPOINT="http://inventory/api"; @GET @Path("/items") Integer fetch(); }'
             )
             call = next(op for op in extract_rest(target).operations if op.source == "orders")
             self.assertIsNone(call.destination)
@@ -111,7 +111,7 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             ):
                 with self.subTest(query=query):
                     client.write_text(
-                        '@FeignClient(url="http://payments/api") interface Client { '
+                        '@org.springframework.cloud.openfeign.FeignClient(url="http://payments/api") interface Client { '
                         + f'@GetMapping(value="/items?{query}", params="page=1") Integer fetch(@org.springframework.web.bind.annotation.RequestParam("sort") String sort); }}'
                     )
                     call = next(
@@ -181,9 +181,12 @@ class Client implements Fetcher {
             client = target / "orders/src/main/java/PaymentsClient.java"
             (target / "payments/openapi.yaml").write_text(yaml.safe_dump(contract()))
             for annotations, mapping in (
-                ('@FeignClient(url="http://payments/api")', '@GetMapping("/removed")'),
                 (
-                    '@RegisterRestClient(configKey="payments") @Path("/api")',
+                    '@org.springframework.cloud.openfeign.FeignClient(url="http://payments/api")',
+                    '@GetMapping("/removed")',
+                ),
+                (
+                    '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments") @Path("/api")',
                     '@GET @Path("/removed")',
                 ),
             ):
@@ -229,7 +232,7 @@ class Client implements Fetcher {
             ):
                 with self.subTest(expression=expression):
                     client.write_text(
-                        f'@FeignClient(name="payments", url={expression}) interface Client {{ '
+                        f'@org.springframework.cloud.openfeign.FeignClient(name="payments", url={expression}) interface Client {{ '
                         'String ENDPOINT="http://inventory/api"; String SUFFIX="/api"; '
                         '@GetMapping("/items") Integer items(); }'
                     )
@@ -253,7 +256,7 @@ class Client implements Fetcher {
                     )
             # A complete explicit URL takes precedence over a different client name.
             client.write_text(
-                '@FeignClient(name="inventory", url="http://payments/api") interface Client { '
+                '@org.springframework.cloud.openfeign.FeignClient(name="inventory", url="http://payments/api") interface Client { '
                 '@GetMapping("/items") Integer items(); }'
             )
             call = next(op for op in extract_rest(target).operations if op.source == "orders")
@@ -267,9 +270,12 @@ class Client implements Fetcher {
             client = target / "orders/src/main/java/PaymentsClient.java"
             (target / "payments/openapi.yaml").write_text(yaml.safe_dump(contract()))
             for annotations, mapping in (
-                ('@FeignClient(url="http://payments/api")', '@GetMapping("/removed")'),
                 (
-                    '@RegisterRestClient(configKey="payments") @Path("/api")',
+                    '@org.springframework.cloud.openfeign.FeignClient(url="http://payments/api")',
+                    '@GetMapping("/removed")',
+                ),
+                (
+                    '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments") @Path("/api")',
                     '@GET @Path("/removed")',
                 ),
             ):
@@ -335,25 +341,25 @@ class Client implements Fetcher {
             for preceding, annotations, mapping, expected in (
                 (
                     '@Path("/admin") class Other {}',
-                    '@RegisterRestClient(configKey="payments")',
+                    '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments")',
                     '@GET @Path("/items")',
                     "/items",
                 ),
                 (
                     '@RequestMapping("/admin") class Other {}',
-                    '@FeignClient(name="payments")',
+                    '@org.springframework.cloud.openfeign.FeignClient(name="payments")',
                     '@GetMapping("/items")',
                     "/items",
                 ),
                 (
                     'class Other { @Path("/admin") void example() {} }',
-                    '@Path("/client") @RegisterRestClient(configKey="payments")',
+                    '@Path("/client") @org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments")',
                     '@GET @Path("/items")',
                     "/client/items",
                 ),
                 (
                     'class Other { @RequestMapping("/admin") void example() {} }',
-                    '@RequestMapping("/client") @FeignClient(name="payments")',
+                    '@RequestMapping("/client") @org.springframework.cloud.openfeign.FeignClient(name="payments")',
                     '@GetMapping("/items")',
                     "/client/items",
                 ),
@@ -382,25 +388,28 @@ class Client implements Fetcher {
                     spec["paths"]["/items"] = spec["paths"]["/api/items"]
                 path.write_text(yaml.safe_dump(spec))
                 for annotations, mapping in (
-                    ('@FeignClient(name="payments", path=API_PREFIX)', '@GetMapping("/items")'),
                     (
-                        '@FeignClient(name="payments", path="/api" + SUFFIX)',
+                        '@org.springframework.cloud.openfeign.FeignClient(name="payments", path=API_PREFIX)',
                         '@GetMapping("/items")',
                     ),
                     (
-                        '@FeignClient(name="payments") @RequestMapping(API_PREFIX)',
+                        '@org.springframework.cloud.openfeign.FeignClient(name="payments", path="/api" + SUFFIX)',
                         '@GetMapping("/items")',
                     ),
                     (
-                        '@FeignClient(name="payments") @RequestMapping(path=API_PREFIX)',
+                        '@org.springframework.cloud.openfeign.FeignClient(name="payments") @RequestMapping(API_PREFIX)',
                         '@GetMapping("/items")',
                     ),
                     (
-                        '@FeignClient(name="payments", path="/api") @RequestMapping(API_PREFIX)',
+                        '@org.springframework.cloud.openfeign.FeignClient(name="payments") @RequestMapping(path=API_PREFIX)',
                         '@GetMapping("/items")',
                     ),
                     (
-                        '@RegisterRestClient(configKey="payments") @Path(API_PREFIX)',
+                        '@org.springframework.cloud.openfeign.FeignClient(name="payments", path="/api") @RequestMapping(API_PREFIX)',
+                        '@GetMapping("/items")',
+                    ),
+                    (
+                        '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments") @Path(API_PREFIX)',
                         '@GET @Path("/items")',
                     ),
                 ):
@@ -441,7 +450,7 @@ class Client implements Fetcher {
             ):
                 with self.subTest(mapping=mapping):
                     client.write_text(
-                        '@FeignClient(url="http://payments/api") interface Client { '
+                        '@org.springframework.cloud.openfeign.FeignClient(url="http://payments/api") interface Client { '
                         f"@GetMapping({mapping}) Integer items(); }}"
                     )
                     call = next(
@@ -465,7 +474,7 @@ class Client implements Fetcher {
             for annotation in ("SpringQueryMap", "feign.QueryMap", "BeanParam", "ModelAttribute"):
                 with self.subTest(annotation=annotation):
                     client.write_text(
-                        '@FeignClient(url="http://payments/api") interface Client { '
+                        '@org.springframework.cloud.openfeign.FeignClient(url="http://payments/api") interface Client { '
                         '@GetMapping("/items") Integer items('
                         f"@{annotation} java.util.Map<String, Object> query); }}"
                     )
@@ -604,6 +613,11 @@ class Client implements Fetcher {
             findings = [v for v in result.violations if v.file == str(client)]
             self.assertEqual(len(findings), 1)
             self.assertIn("success response 202", findings[0].issue)
+            comparison = findings[0].presentation.response
+            self.assertEqual(
+                (comparison.status, comparison.media, comparison.producer_type),
+                ("202", "application/json", "object"),
+            )
             self.assertTrue(
                 any("206" in g.detail and "unresolved" in g.detail for g in result.coverage)
             )

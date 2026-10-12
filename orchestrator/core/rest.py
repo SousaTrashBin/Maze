@@ -397,6 +397,20 @@ def _ast_client(
     client: JavaClient, source: str, resolver: ServiceResolver, default_key: str = ""
 ) -> tuple[tuple[RestOperation, ...], tuple[HttpClientBinding, ...], tuple[CoverageIssue, ...]]:
     """Interpret bounded HTTP annotations on AST-owned declarations."""
+    candidates = [a for a in client.annotations if a.name in _CLIENT_TYPES]
+    if len(candidates) != 1 or candidates[0].qualified_name != _CLIENT_TYPES[candidates[0].name]:
+        return (
+            (),
+            (),
+            (
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    client.file,
+                    client.line,
+                    "Client annotation is not uniquely qualified as a supported framework annotation; no REST binding or topology edge is established.",
+                ),
+            ),
+        )
     annotations = {a.name: a.arguments for a in client.annotations}
     kind = "FeignClient" if "FeignClient" in annotations else "RegisterRestClient"
     arguments = annotations[kind]

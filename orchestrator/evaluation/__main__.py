@@ -7,15 +7,19 @@ import json
 import shutil
 import tempfile
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
 from orchestrator.core.base_validator import BaseValidator
 from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.databases import DatabaseExtraction
 from orchestrator.core.java_tools import JAVA_HELPERS
+from orchestrator.core.microfreshener import analyze_microfreshener
+from orchestrator.core.models import ValidationResult
 from orchestrator.core.runner import run_validators
+from orchestrator.core.scanner import ScanError
 from orchestrator.core.toolchain import ROOT, tool_versions
 from orchestrator.evaluation.manifest import Detector, LabeledCase, load_manifest
 from orchestrator.evaluation.results import CaseResult, Counts, count_case
@@ -29,7 +33,7 @@ from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import Cycli
 from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
     SharedPersistencyValidator,
 )
-from orchestrator.pipeline.preparation import fingerprint
+from orchestrator.pipeline.preparation import fingerprint, prepare
 
 
 def detector_for(case: LabeledCase) -> BaseValidator:
@@ -71,9 +75,43 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
             if fingerprint(target) != source_identity:
                 raise ValueError(f"Evaluation source changed during copying: {case.id}")
             started = perf_counter()
-            with extraction_scope(ExtractionCache(target)):
-                report = await run_validators((detector_for(isolated),), target)
-            result = report.results[0]
+            preparation_seconds = None
+            operation_evidence = None
+            if case.detector is Detector.MICROFRESHENER_WOBBLY:
+                try:
+                    prepared = await prepare(
+                        target,
+                        deployment_manifest=target / case.deployment_context
+                        if case.deployment_context
+                        else None,
+                    )
+                    preparation_seconds = perf_counter() - started
+                    started = perf_counter()
+                    prepared.verify()
+                    engine = await analyze_microfreshener(
+                        DatabaseExtraction((), ()),
+                        prepared.services,
+                        prepared.model.calls,
+                        prepared.preparation_fingerprint,
+                        prepared.model.resilience,
+                        ("wobbly",),
+                    )
+                    prepared.verify()
+                    result = engine.result
+                    operation_evidence = [
+                        dict(evidence_id=f.evidence_id, **asdict(f))
+                        for f in prepared.model.resilience
+                    ]
+                except (OSError, ScanError, TimeoutError) as exc:
+                    result = ValidationResult(
+                        validator_name="microFreshener: Wobbly interactions",
+                        check_id="research.microfreshener.wobbly",
+                        failure_reason=f"Research evaluation incomplete ({type(exc).__name__}): {exc}",
+                    )
+            else:
+                with extraction_scope(ExtractionCache(target)):
+                    report = await run_validators((detector_for(isolated),), target)
+                result = report.results[0]
             seconds = perf_counter() - started
             if (
                 fingerprint(target) != source_identity
@@ -83,6 +121,12 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
             counts = count_case(isolated, result)
             totals += counts
             row = CaseResult(isolated, result, source_identity, seconds, counts).to_dict()
+            if case.detector in {Detector.MICROFRESHENER_WOBBLY}:
+                row.update(
+                    preparation_seconds=preparation_seconds,
+                    operation_evidence=operation_evidence,
+                    native_comparator=None,
+                )
             rows.append(row)
     if hashlib.sha256(manifest.read_bytes()).hexdigest() != dataset.manifest_fingerprint:
         raise ValueError("Evaluation manifest changed during analysis")

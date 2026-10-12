@@ -397,4 +397,54 @@ not establish runtime correctness or general accuracy; see the
 
 ## Piloting microFreshener
 
-`pipeline pilot-microfreshener` runs the pinned engine on shared database facts and compares its selected shared-persistence findings with MAZE. Reports stay separate from pillar and gate evidence; coverage is partial, suggestions are not applied, and agreement on shared inputs does not establish accuracy.
+`make setup` installs the checksum-pinned [microFreshener-core fork](https://github.com/SousaTrashBin/microFreshener-core/tree/feat/maze-headless-evidence)
+in an isolated Python environment. Its headless entry point reuses the upstream
+model, JSON importer and selected smell engine. Spring and Quarkus use MAZE's
+shared database and direct-client resilience facts; no framework parser is duplicated in the fork.
+
+```bash
+uv run python -m orchestrator.pipeline prepare \
+  --target /path/to/services --output /tmp/maze-prepared
+uv run python -m orchestrator.pipeline pilot-microfreshener \
+  --target /path/to/services --prepared /tmp/maze-prepared \
+  --output /tmp/maze-microfreshener-pilot
+```
+
+The pilot defaults to **shared persistence** and **wobbly interactions**. Repeat
+`--detector shared-persistency` / `--detector wobbly` to select either or both.
+Only shared persistence has a native comparator, using the same extracted facts.
+Seven other catalog entries have explicit skip reasons. Upstream refactoring
+suggestions are retained as design options and are never applied.
+
+Wobbly evidence is per direct Spring Feign or Quarkus annotated REST-client method,
+with stable source identities, nullable timeout/circuit-breaker states and
+sanitized provenance. The initial versioned models cover declared Quarkus 3.32.2
+REST-client/fault-tolerance dependencies and OpenFeign 4.3.0 / Feign 13.6.
+A source-local `--deployment-context` on preparation selects profiles and relevant
+environment inputs. Explicit null means a variable is absent; omitted overrides
+remain unknown. Missing annotations do not establish absence. Unsupported versions,
+custom components, inherited clients and uncertain configuration produce coverage
+gaps. Connect/retry/fallback/health-check settings alone do not prove response wait
+protection. See the [labeled examples](tests/fixtures/labeled/resilience/README.md)
+for reviewed manifests and both protected and unprotected variants.
+
+A WARNING requires both protections to be established absent in this bounded
+client model. It does not prove invocation, failure propagation or the absence of
+caller-side guards. External/unresolved destinations are outside the internal rule.
+No target services or endpoints are executed.
+
+Use a new output directory. Schema-2 `microfreshener.json`, `report.txt` and
+`summary.md` record source/preparation/context/engine identities, operation evidence,
+detector-specific coverage and analysis time. Preparation schema 21 stores these
+facts in `http.json`; regenerate older preparations. These experimental artifacts
+remain separate from logical checks and CI gate evidence. Exit 0 means completed
+selected analysis without a shared-persistence comparison disagreement; warnings
+and partial coverage remain visible. Failure or disagreement returns 1. Wobbly has
+no native comparator. Agreement on shared inputs does not establish accuracy.
+
+Literal database references do not establish active deployment profiles or runtime
+connections. With a deployment context, SQLite mappings outside selected inputs
+are excluded, so Helm does not inherit Compose mounts. The fork's focused detector,
+importer and model tests pass; its full historical suite retains reproduced upstream
+team-analysis failures and missing optional Kubernetes-refiner dependencies.
+Security and energy remain unimplemented.

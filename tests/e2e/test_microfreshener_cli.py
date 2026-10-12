@@ -52,7 +52,7 @@ class MicroFreshenerCliTests(unittest.TestCase):
             self.assertIn("excluded from CI gate evidence", result.stdout)
             data = json.loads((root / "pilot/microfreshener.json").read_text())
             self.assertEqual(data["comparison"]["matched"], 1)
-            self.assertEqual(data["selected_detectors"], ["shared-persistency"])
+            self.assertEqual(data["selected_detectors"], ["shared-persistency", "wobbly"])
             self.assertEqual(data["schema_version"], 2)
             self.assertEqual(data["kind"], "microfreshener_research_pilot")
             self.assertEqual(len(data["results"][0]["violations"]), 1)
@@ -66,6 +66,19 @@ class MicroFreshenerCliTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 1)
             self.assertIn("outside candidate", result.stderr)
+            result = command(
+                "pilot-microfreshener",
+                "--prepared",
+                str(preparation),
+                "--detector",
+                "wobbly",
+                "--output",
+                str(root / "wobbly"),
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            selected = json.loads((root / "wobbly/microfreshener.json").read_text())
+            self.assertEqual(selected["selected_detectors"], ["wobbly"])
+            self.assertIsNone(selected["comparison"])
             (target / "consumer/src/main/resources/application.properties").write_text("changed")
             result = command(
                 "pilot-microfreshener",

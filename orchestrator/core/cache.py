@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from orchestrator.core.maven import MavenProject
     from orchestrator.core.openapi_generation import GeneratedContract
     from orchestrator.core.protobuf import ProtoBundle
+    from orchestrator.core.resilience import ClientResilience
     from orchestrator.core.rest import RestExtraction
     from orchestrator.core.scanner import SemgrepScan
     from orchestrator.core.services import Service
@@ -44,6 +45,7 @@ class ExtractionCache:
     graph: nx.DiGraph | None = None
     use_code2dfd: bool = False
     architecture: ArchitectureExtraction | None = None
+    resilience: tuple[ClientResilience, ...] = ()
     declared_contracts: tuple[ContractDocument, ...] = ()
     generated_contracts: tuple[GeneratedContract, ...] = ()
     java: JavaFacts | None = None

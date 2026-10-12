@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "name": "spring-breaker",
+  "sources": [
+    "consumer/pom.xml"
+  ],
+  "services": [
+    {
+      "root": "consumer",
+      "framework": "spring",
+      "profile": "prod",
+      "config_files": [
+        "consumer/src/main/resources/application.properties"
+      ],
+      "environment": {
+        "SPRING_CLOUD_OPENFEIGN_CIRCUITBREAKER_ENABLED": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_CONFIG_DEFAULT_READTIMEOUT": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_CONFIG_PEER_READTIMEOUT": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_CONFIG_PROTECTED_READTIMEOUT": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_DEFAULTCONFIG": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_DEFAULT_CONFIG": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_DEFAULTTOPROPERTIES": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_DEFAULT_TO_PROPERTIES": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_CONFIG_DEFAULT_READ_TIMEOUT": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_CONFIG_PEER_READ_TIMEOUT": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_CONFIG_PROTECTED_READ_TIMEOUT": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_REFRESH_ENABLED": null,
+        "SPRING_CLOUD_OPENFEIGN_CLIENT_REFRESHENABLED": null
+      }
+    },
+    {
+      "root": "producer",
+      "framework": "quarkus",
+      "profile": "prod",
+      "config_files": [
+        "producer/src/main/resources/application.properties"
+      ],
+      "environment": {}
+    }
+  ],
+  "routes": []
+}

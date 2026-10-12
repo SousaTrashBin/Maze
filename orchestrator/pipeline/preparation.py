@@ -34,6 +34,7 @@ from orchestrator.core.openapi_generation import (
     verify_generated,
 )
 from orchestrator.core.protobuf import extract_protobuf
+from orchestrator.core.resilience import extract_resilience, verify_resilience
 from orchestrator.core.rest import extract_rest, with_java_facts
 from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.services import Service, discover_services, owner
@@ -84,6 +85,7 @@ def rules_fingerprint() -> str:
             "topology.py",
             "code2dfd.py",
             "microfreshener.py",
+            "resilience.py",
             "resolution.py",
             "messaging.py",
             "rest.py",
@@ -163,6 +165,7 @@ class PreparedAnalysis:
         cache.scans.update(self.cache.scans)
         cache.java_inputs = self.model.java_inputs
         cache.architecture = self.model.architecture
+        cache.resilience = self.model.resilience
         cache.declared_contracts = self.model.contracts
         cache.generated_contracts = self.model.generated_contracts
         cache.use_code2dfd = self.model.architecture is not None
@@ -217,6 +220,7 @@ class PreparedAnalysis:
         return cache
 
     def verify(self) -> None:
+        verify_resilience(self.cache.target, self.services, self.model.rest, self.model.resilience)
         if self.cache.deployment_context is not None:
             self.cache.deployment_context.verify()
             if any(
@@ -304,6 +308,7 @@ def application_model(
         raise ValueError("Preparation is missing shared extraction facts")
     return ApplicationModel(
         architecture=cache.architecture,
+        resilience=cache.resilience,
         java_inputs=cache.java_inputs or (),
         contract_coverage=cache.spec_coverage.get(cache.target, ()),
         baseline_contract_coverage=cache.spec_coverage.get(baseline, ()) if baseline else (),
@@ -412,6 +417,7 @@ async def prepare(
         java = await extract_java(target, services)
         rest = extract_rest(target, services, java)
         cache.rest = with_java_facts(rest, java)
+        cache.resilience = extract_resilience(target, services, java, cache.rest)
         cache.graph = await extract_topology(target, services, cache.rest, java)
         if cache.deployment_context is not None:
             cache.graph.graph["coverage"] = (

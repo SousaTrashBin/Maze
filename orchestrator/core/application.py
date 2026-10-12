@@ -17,6 +17,7 @@ from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.java_inputs import JavaAnalysisInputs
 from orchestrator.core.maven import MavenDependency, MavenPlugin
 from orchestrator.core.protobuf import ProtoBundle
+from orchestrator.core.resilience import ClientResilience
 from orchestrator.core.rest import RestExtraction
 from orchestrator.core.services import Service
 from orchestrator.core.topology import ServiceCall
@@ -65,6 +66,7 @@ class ApplicationModel:
     generated_contracts: tuple["GeneratedContract", ...] = ()
     java_inputs: tuple[JavaAnalysisInputs, ...] = ()
     architecture: ArchitectureExtraction | None = None
+    resilience: tuple[ClientResilience, ...] = ()
 
     @property
     def edges(self) -> tuple[tuple[str, str], ...]:

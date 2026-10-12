@@ -18,6 +18,7 @@ class MavenDependency:
     group_id: str
     artifact_id: str
     scope: str = "compile"
+    version: str = ""
 
     @property
     def coordinates(self) -> tuple[str, str]:
@@ -37,6 +38,7 @@ class MavenProject:
     dependencies: tuple[MavenDependency, ...]
     plugins: tuple[MavenPlugin, ...]
     packaging: str = "jar"
+    managed_dependencies: tuple[MavenDependency, ...] = ()
 
     @property
     def coordinates(self) -> tuple[str, str]:
@@ -104,12 +106,28 @@ def load_project(
             "project.artifactId": project.get("artifactId", ""),
         }
     )
-    dependencies = {d.coordinates: d for d in inherited.dependencies} if inherited else {}
-    for dependency in _items((project.get("dependencies") or {}).get("dependency")):
+    managed = {d.coordinates: d for d in inherited.managed_dependencies} if inherited else {}
+    for dependency in _items(
+        ((project.get("dependencyManagement") or {}).get("dependencies") or {}).get("dependency")
+    ):
         parsed = MavenDependency(
             _expand(dependency.get("groupId"), properties),
             _expand(dependency.get("artifactId"), properties),
             _expand(dependency.get("scope", "compile"), properties),
+            _expand(dependency.get("version"), properties),
+        )
+        managed[parsed.coordinates] = parsed
+    dependencies = {d.coordinates: d for d in inherited.dependencies} if inherited else {}
+    for dependency in _items((project.get("dependencies") or {}).get("dependency")):
+        group_id = _expand(dependency.get("groupId"), properties)
+        artifact_id = _expand(dependency.get("artifactId"), properties)
+        managed_dependency = managed.get((group_id, artifact_id))
+        parsed = MavenDependency(
+            group_id,
+            artifact_id,
+            _expand(dependency.get("scope", "compile"), properties),
+            _expand(dependency.get("version"), properties)
+            or (managed_dependency.version if managed_dependency else ""),
         )
         dependencies[parsed.coordinates] = parsed
     plugins = list(inherited.plugins) if inherited else []
@@ -122,6 +140,7 @@ def load_project(
         dependencies=tuple(dependencies.values()),
         plugins=tuple(plugins),
         packaging=project.get("packaging", "jar"),
+        managed_dependencies=tuple(managed.values()),
     )
 
 

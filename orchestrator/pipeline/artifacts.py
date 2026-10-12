@@ -58,7 +58,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {
@@ -66,6 +66,7 @@ MODULES = {
     "http": (
         "rest_operations",
         "http_clients",
+        "client_resilience",
         "java_controllers",
         "java_endpoints",
         "java_loops",
@@ -115,6 +116,7 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
         "changes": self.changes,
         "rest_operations": [asdict(op) for op in self.model.rest.operations],
         "http_clients": [asdict(client) for client in self.model.rest.clients],
+        "client_resilience": [asdict(fact) for fact in self.model.resilience],
         "java_controllers": [asdict(controller) for controller in self.model.rest.controllers],
         "java_endpoints": [asdict(endpoint) for endpoint in self.model.rest.endpoints],
         "java_loops": [asdict(loop) for loop in self.model.rest.loops],
@@ -174,6 +176,7 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
                         "group": d.group_id,
                         "artifact": d.artifact_id,
                         "scope": d.scope,
+                        "version": d.version,
                     }
                     for d in project.dependencies
                 ],
@@ -329,7 +332,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
                 packaging=p["packaging"],
                 properties=MappingProxyType({}),
                 dependencies=tuple(
-                    MavenDependency(d["group"], d["artifact"], d["scope"])
+                    MavenDependency(d["group"], d["artifact"], d["scope"], d["version"])
                     for d in p["dependencies"]
                 ),
                 plugins=tuple(MavenPlugin(name) for name in p["plugins"]),
@@ -383,6 +386,18 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     clients = tuple(
         HttpClientBinding(**{**row, "destination_kind": DestinationKind(row["destination_kind"])})
         for row in data["http_clients"]
+    )
+    from orchestrator.core.resilience import ClientResilience, ProtectionEvidence
+
+    cache.resilience = tuple(
+        ClientResilience(
+            **{
+                **row,
+                "evidence": tuple(ProtectionEvidence(**e) for e in row["evidence"]),
+                "coverage": tuple(row["coverage"]),
+            }
+        )
+        for row in data["client_resilience"]
     )
     controllers = tuple(
         JavaController(**{**row, "fields": tuple(row["fields"])})

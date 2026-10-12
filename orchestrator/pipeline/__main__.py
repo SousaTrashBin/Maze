@@ -114,8 +114,8 @@ def parser() -> argparse.ArgumentParser:
     pilot.add_argument(
         "--detector",
         action="append",
-        choices=("shared-persistency",),
-        help="Repeat to select detectors; defaults to shared persistence",
+        choices=("shared-persistency", "wobbly"),
+        help="Repeat to select detectors; defaults to both",
     )
     return cli
 
@@ -128,7 +128,7 @@ async def execute(args: argparse.Namespace) -> int:
         result = await run_pilot(
             prepared,
             args.output,
-            tuple(args.detector) if args.detector else ("shared-persistency",),
+            tuple(args.detector) if args.detector else ("shared-persistency", "wobbly"),
         )
         print((args.output / "summary.md").read_text())
         return result
