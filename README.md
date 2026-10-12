@@ -129,29 +129,43 @@ rules; their names alone do not establish which service a call contacts.
 
 ## Reports and CI decisions
 
-Illustrative terminal output:
+The default **overview** shows the reported outcome, distinct group/finding counts,
+specific issue titles and exact disagreements. Compiler-style source frames identify
+real file/line coordinates and retained declarations. Supporting services, contracts,
+operations, resources and dependency paths appear as compact `extra` entries. Analyzer failures, skipped checks and incomplete coverage
+appear separately from application findings. Overview keeps only a short partial-analysis notice; detailed/debug contain coverage explanations, locations and analyzer notes. A clean scan is bounded to analyzed scope.
+Groups describe a shared investigation subject, not a proven common root cause.
+They are ordered by severity and stable identity; there is no top-N issue limit.
 
-```text
-MAZE analysis
+Terminal rendering uses Rich: colored severity, numbered source gutters and
+syntax-highlighted declarations. Group IDs and explanatory blocks are omitted. It wraps to narrow terminals and
+keeps plain-text output readable. No unavailable source position or suggested-change diff is invented.
 
-REST consumer compatibility
+**Detailed** output keeps those group relationships and includes every individual
+finding, location, rule and evidence, including informational findings.
+**Debug** adds original tool messages, check statuses, coverage locations and
+extractor capabilities. `--debug` is an alias for debug and takes precedence when
+combined with `--view`. Presentation never changes severity or gate decisions.
 
-error: payments does not declare REST path /removed.
-  --> orders/src/main/java/PaymentsClient.java:18
-   = rule: contract.rest_compatibility
-   = consumer: orders
-   = producer: payments
-   = request: GET /removed
-
-Analysis failed · 1 error · 0 warnings
+```bash
+uv run python main.py --target /path/to/services --all --view overview
+uv run python main.py --target /path/to/services --all --view detailed
+uv run python main.py --target /path/to/services --all --view debug
 ```
 
-Findings lead with `error: message` or `warning: message`, followed by the location,
-captured context and labeled details. Rule IDs appear on a separate `= rule:` line.
-CLI usage errors and pipeline failures use the same diagnostic layout.
-Normal output shows errors, warnings and scan failures. `--debug` adds coverage,
-check statuses, informational findings and original tool messages. Saved text reports
-use the same layout; JSON retains full evidence and Markdown summarizes findings.
+The pipeline's `run` and `analyze` commands accept the same options. Each pillar
+saves the selected view in `report.txt`, plus `detailed.txt`, `debug.txt` and the
+full `report.json`. Markdown and CI summaries use native headings/lists with expandable
+report context, individual findings and debug evidence. Verified source revision/repository
+context supports GitHub links; unknown paths remain readable. The original CLI reports logical checks
+only; the pipeline also reports security/energy placeholders explicitly.
+
+See the [reporting inventory and reproducible fixture examples](examples/reporting/README.md)
+for every check's grouping boundary. Older/custom findings without structured
+presentation evidence remain individual groups; messages are never parsed to
+infer service pairs, operations or a common cause. CLI usage errors and pipeline
+failures retain the shared diagnostic layout. `NO_COLOR` and `--no-color` remain
+supported by the original CLI.
 
 | Result | Meaning | Default decision |
 | --- | --- | --- |

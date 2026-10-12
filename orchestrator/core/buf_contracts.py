@@ -10,6 +10,7 @@ from typing import Any
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.diagnostics import buf_message
 from orchestrator.core.models import Severity, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import IGNORED, Service, discover_services, owner
 from orchestrator.core.toolchain import run_tool
@@ -181,6 +182,41 @@ async def _compare(
                     ),
                     rule_id=f"buf.{row['type']}",
                     tool_message=row["message"],
+                    presentation=FindingPresentation(
+                        identity=(
+                            "replica" if severity is Severity.WARNING else "baseline",
+                            left.service,
+                            right.service,
+                            identity,
+                            *left.files,
+                            location,
+                            "against",
+                            *right.files,
+                        )
+                        if not row["type"].startswith("RPC_")
+                        else None,
+                        # Buf's structured row identifies a service/file, but not
+                        # an RPC method. Keep operation rules as singletons rather
+                        # than parsing prose and conflating different methods.
+                        title="gRPC contract disagreement"
+                        if not row["type"].startswith("RPC_")
+                        else "gRPC operation disagreement (operation identity unavailable)",
+                        category=row["type"],
+                        entities=(
+                            ReportEntity("Reference service", left.service),
+                            ReportEntity("Compared service", right.service),
+                            ReportEntity("Reference contracts", ", ".join(left.files), left.files),
+                            ReportEntity("Compared contracts", ", ".join(right.files), right.files),
+                            ReportEntity("RPC service", identity),
+                            ReportEntity("Diagnostic location", location),
+                            ReportEntity(
+                                "Comparison",
+                                "replica; client/server roles unresolved"
+                                if severity is Severity.WARNING
+                                else "baseline → current",
+                            ),
+                        ),
+                    ),
                 )
             )
         return tuple(findings)
@@ -215,6 +251,21 @@ async def compare_buf(
                         line_number=0,
                         line_content=identity,
                         issue=f"Buf RPC service removed from {previous.service}: {identity}.",
+                        presentation=FindingPresentation(
+                            identity=("baseline", previous.service, identity, *previous.files),
+                            title="gRPC RPC service removed",
+                            category="RPC service removal",
+                            entities=(
+                                ReportEntity("Service", previous.service),
+                                ReportEntity("RPC service", identity),
+                                ReportEntity("Baseline contracts", ", ".join(previous.files)),
+                                ReportEntity(
+                                    "Current contracts",
+                                    ", ".join(revision.files) if revision else "none",
+                                ),
+                                ReportEntity("Comparison", "baseline → current"),
+                            ),
+                        ),
                     )
                 )
                 compared += 1

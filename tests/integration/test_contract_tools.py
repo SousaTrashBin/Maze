@@ -4,9 +4,10 @@ import json
 import unittest
 from dataclasses import replace
 
+from orchestrator.cli.groups import issue_groups
 from orchestrator.core.buf_contracts import compare_buf, extract_buf
 from orchestrator.core.java_facts import extract_java
-from orchestrator.core.models import Severity
+from orchestrator.core.models import AnalysisReport, Severity, ValidationResult
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import discover_services
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
@@ -27,7 +28,7 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
                 'class Danger { static { throw new RuntimeException("must not execute"); } }'
             )
             (directory / "Client.java").write_text(
-                '@FeignClient(name="payments") interface Client { @GetMapping("/items") client.Item item(); }'
+                '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { @GetMapping("/items") client.Item item(); }'
             )
             spec = {
                 "openapi": "3.0.3",
@@ -64,7 +65,7 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(target.rglob("*.class")), [])
             # A different imported Item must not bind to the one known local DTO.
             (directory / "Client.java").write_text(
-                'import elsewhere.Item; @FeignClient(name="payments") interface Client { @GetMapping("/items") Item item(); }'
+                'import elsewhere.Item; @org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { @GetMapping("/items") Item item(); }'
             )
             unresolved = await RestCompatibilityValidator().validate(target)
             self.assertFalse(
@@ -79,7 +80,7 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_buf_handles_imports_nested_messages_oneof_and_streaming(self):
         with microservices() as target:
             payload = 'syntax="proto3"; package shop; message Reply { message Meta { string label=1; } oneof value { string text=1; int32 count=2; } Meta meta=3; } message Request {}'
-            rpc = 'syntax="proto3"; package shop; import "payload.proto"; service Shop { rpc Get(Request) returns (Reply); }'
+            rpc = 'syntax="proto3"; package shop; import "payload.proto"; service Shop { rpc Get(Request) returns (Reply); rpc List(Request) returns (Reply); }'
             for name in ("orders", "payments"):
                 directory = target / name / "src/main/proto"
                 directory.mkdir(parents=True)
@@ -101,12 +102,28 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any("stream" in finding.issue.lower() for finding in findings))
             self.assertTrue(all(finding.file.endswith("shop.proto") for finding in findings))
             self.assertTrue(all(finding.severity is Severity.WARNING for finding in findings))
+            self.assertEqual(len(findings), 4)  # two operations, both directions
+            self.assertEqual(
+                len(
+                    issue_groups(
+                        AnalysisReport(
+                            (ValidationResult(validator_name="gRPC", violations=findings),)
+                        )
+                    )
+                ),
+                4,
+            )
             for finding in findings:
                 self.assertTrue(finding.issue.startswith("gRPC schema mismatch:"))
                 self.assertTrue(finding.rule_id.startswith("buf."))
                 self.assertTrue(finding.tool_message)
                 self.assertEqual(finding.to_dict()["issue"], finding.issue)
                 self.assertIn("RPC service: shop.Shop", finding.details)
+                self.assertIsNotNone(finding.presentation)
+                assert finding.presentation is not None
+                self.assertIsNone(
+                    finding.presentation.identity
+                )  # streaming RPC rows lack method identity
             self.assertEqual(list(target.rglob("*.class")), [])
 
     async def test_buf_baseline_additions_are_directional_and_unrelated_types_are_ignored(self):

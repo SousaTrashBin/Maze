@@ -24,6 +24,20 @@ _GENERATED = re.compile(r"^(.+)[_-](?:openapi|swagger)\.(?:json|ya?ml)$", re.IGN
 _IGNORED = {".git", ".github", "node_modules", ".venv", "tests", "test"}
 
 
+def _document(path: Path, root: Path) -> dict[str, Any]:
+    data = (
+        json.loads(path.read_text())
+        if path.suffix.lower() == ".json"
+        else yaml.safe_load(path.read_text())
+    )
+    relative = path.relative_to(root)
+    if not isinstance(data, dict) or not isinstance(data.get("paths"), dict):
+        raise ValueError(f"Invalid OpenAPI document: {relative}")
+    if not str(data.get("openapi", "")).startswith("3."):
+        raise ValueError(f"Only OpenAPI 3.x compatibility is supported: {relative}")
+    return data
+
+
 def _mapped_contracts(root: Path, services: tuple[Service, ...]) -> dict[Path, str]:
     manifest = root / "maze-contracts.json"
     if not manifest.exists():
@@ -64,12 +78,14 @@ def _mapped_contracts(root: Path, services: tuple[Service, ...]) -> dict[Path, s
 class OpenApiSpecRepository:
     def __init__(self) -> None:
         self.coverage: tuple[CoverageIssue, ...] = ()
+        self.paths: dict[str, tuple[str, ...]] = {}
 
     def load(self, directory: TargetPath) -> dict[str, dict[str, Any]]:
         directory = Path(directory).resolve()
         cache = CURRENT_EXTRACTION.get()
         if cache is not None and directory in cache.specs:
             self.coverage = cache.spec_coverage.get(directory, ())
+            self.paths = cache.spec_paths.get(directory, {})
             return cache.specs[directory]
         services = discover_services(directory)
         explicit = _mapped_contracts(directory, services)
@@ -81,6 +97,7 @@ class OpenApiSpecRepository:
             ),
         )
         specs: dict[str, dict[str, Any]] = {}
+        paths: dict[str, tuple[str, ...]] = {}
         coverage: list[CoverageIssue] = []
         candidates = set(explicit)
         candidates.update(
@@ -108,15 +125,7 @@ class OpenApiSpecRepository:
                 # Baseline-only directories retain their explicit directory identity.
                 if service is None and not services and len(rel.parts) > 1:
                     service = rel.parts[0]
-            data = (
-                json.loads(path.read_text())
-                if path.suffix.lower() == ".json"
-                else yaml.safe_load(path.read_text())
-            )
-            if not isinstance(data, dict) or not isinstance(data.get("paths"), dict):
-                raise ValueError(f"Invalid OpenAPI document: {rel}")
-            if not str(data.get("openapi", "")).startswith("3."):
-                raise ValueError(f"Only OpenAPI 3.x compatibility is supported: {rel}")
+            data = _document(path, directory)
             if service is None:
                 coverage.append(
                     CoverageIssue(
@@ -132,8 +141,11 @@ class OpenApiSpecRepository:
                     f"Multiple differing specifications for {service}; select one contract per service."
                 )
             specs[service] = data
+            paths[service] = (*paths.get(service, ()), rel.as_posix())
         self.coverage = tuple(coverage)
+        self.paths = paths
         if cache is not None:
             cache.specs[directory] = specs
+            cache.spec_paths[directory] = paths
             cache.spec_coverage[directory] = self.coverage
         return specs

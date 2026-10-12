@@ -6,6 +6,7 @@ from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import rest_facts
 from orchestrator.core.services import discover_services
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
@@ -89,6 +90,18 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                         file=endpoint.file,
                         line_number=endpoint.line,
                         line_content="",
+                        presentation=FindingPresentation(
+                            # These facts lack method/parameter columns; two
+                            # same-line declarations can otherwise collide.
+                            identity=None,
+                            title="API routes without supported version routing",
+                            category="version routing",
+                            entities=(
+                                ReportEntity("Service", endpoint.service),
+                                ReportEntity("Routes", ", ".join(unversioned), tuple(unversioned)),
+                                ReportEntity("Declaration", f"{endpoint.file}:{endpoint.line}"),
+                            ),
+                        ),
                         issue="No API Versioning: no supported URI, header or media-type version routing condition for "
                         + ", ".join(unversioned)
                         + ".",

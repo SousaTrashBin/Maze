@@ -1,12 +1,16 @@
 """Find cyclic service groups without enumerating exponentially many cycles."""
 
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import networkx as nx
 
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
+from orchestrator.core.source import source_excerpt
+from orchestrator.core.topology import ServiceCall
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 
@@ -49,17 +53,61 @@ class CyclicDependencyValidator(GraphAnalysisValidator):
 
     async def validate(self, target_dir: TargetPath) -> ValidationResult:
         graph = await self.get_graph(target_dir)
-        violations = tuple(
-            Violation(
-                severity=Severity.WARNING,
-                file="Topology Graph",
-                line_number=0,
-                line_content=" -> ".join((*group.witness, group.witness[0])),
-                details=("Cyclic service group: " + ", ".join(group.services),),
-                issue="Cyclic service dependency detected; this does not prove a runtime deadlock.",
+        calls: dict[tuple[str, str], list[ServiceCall]] = {}
+        for call in graph.graph.get("calls", ()):
+            if isinstance(call, ServiceCall) and call.destination is not None:
+                calls.setdefault((call.source, call.destination), []).append(call)
+        violations = []
+        for group in cyclic_groups(graph):
+            sources: list[SourceExcerpt] = []
+            unavailable: list[str] = []
+            for source, destination in zip(
+                group.witness, (*group.witness[1:], group.witness[0]), strict=True
+            ):
+                relationship = f"{source} → {destination}"
+                edge_sources = tuple(
+                    excerpt
+                    for call in calls.get((source, destination), ())
+                    for excerpt in source_excerpt(
+                        Path(target_dir), call.file.as_posix(), call.line, relationship
+                    )
+                )
+                sources.extend(edge_sources)
+                if not edge_sources:
+                    unavailable.append(relationship)
+            violations.append(
+                Violation(
+                    severity=Severity.WARNING,
+                    file="Topology Graph",
+                    line_number=0,
+                    line_content=" -> ".join((*group.witness, group.witness[0])),
+                    presentation=FindingPresentation(
+                        identity=group.services,
+                        title="Cyclic service dependency candidate",
+                        category="dependency cycle",
+                        sources=tuple(dict.fromkeys(sources)),
+                        entities=(
+                            ReportEntity("Services", ", ".join(group.services), group.services),
+                            ReportEntity(
+                                "Witness path", " → ".join((*group.witness, group.witness[0]))
+                            ),
+                            *(
+                                (
+                                    ReportEntity(
+                                        "Source unavailable",
+                                        ", ".join(unavailable),
+                                        tuple(unavailable),
+                                    ),
+                                )
+                                if unavailable
+                                else ()
+                            ),
+                        ),
+                    ),
+                    details=("Cyclic service group: " + ", ".join(group.services),),
+                    issue="Cyclic service dependency detected; this does not prove a runtime deadlock.",
+                )
             )
-            for group in cyclic_groups(graph)
-        )
         result = self.graph_result(graph, violations)
         return replace(
             result,

@@ -1,0 +1,20 @@
+logical: FAILED
+
+MAZE analysis
+Analysis failed · 1 error · 0 warnings
+1 issue group · 1 finding (0 informational)
+Analysis completeness: no recorded gaps; bounded static checks only.
+Finding severities: ERROR 1 · WARNING 0 · INFO 0; scan failures: 0
+
+   = note: Compared existing local contracts with pinned oasdiff; consumer bindings remain a separate check.
+
+Contract Analysis: OpenAPI Contract Diff
+[G001] error: OpenAPI evolution disagreement · 1 finding
+   = baseline contracts: orders/openapi.yaml
+   = comparison: baseline → current
+   = current contracts: orders/src/main/resources/openapi.yaml
+   = operation: POST /api/v1/orders
+   = service: orders
+   = categories: api-path-removed-without-deprecation (1)
+
+Full findings: --view detailed; analyzer diagnostics: --view debug (or --debug). JSON preserves all findings.

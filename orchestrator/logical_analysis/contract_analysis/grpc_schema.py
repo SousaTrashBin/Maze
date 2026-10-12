@@ -7,6 +7,7 @@ from pathlib import Path
 from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.services import discover_services, owner
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
@@ -98,6 +99,19 @@ class GrpcSchemaValidator(ContractAnalysisValidator):
                             file=str(relative),
                             line_number=1,
                             line_content=snippet,
+                            presentation=FindingPresentation(
+                                identity=(relative.as_posix(),),
+                                title="Protobuf declaration hygiene",
+                                category=snippet,
+                                entities=(
+                                    ReportEntity("Contract", relative.as_posix()),
+                                    ReportEntity(
+                                        "Service",
+                                        owner(relative.as_posix(), discover_services(target))
+                                        or "owner unresolved",
+                                    ),
+                                ),
+                            ),
                             issue=message,
                         )
                     )

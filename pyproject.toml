@@ -6,7 +6,8 @@ dependencies = [
     "semgrep",
     "networkx",
     "xmltodict",
-    "pyyaml"
+    "pyyaml",
+    "rich>=15,<16",
 ]
 
 [project.optional-dependencies]

@@ -49,7 +49,7 @@ class CliTests(unittest.TestCase):
                     )
                     self.assertEqual(result.returncode, exit_code, result.stderr)
                     self.assertIn("error: ", result.stderr)
-                    self.assertIn(f"   = rule: {rule}", result.stderr)
+                    self.assertIn(f"  rule: {rule}", result.stderr)
                     self.assertNotIn("Traceback", result.stderr)
                     self.assertNotIn("\033[", result.stderr)
 
@@ -77,6 +77,96 @@ class CliTests(unittest.TestCase):
             timeout=60,
         )
 
+    def test_view_selection_keeps_public_cli_and_pipeline_outcomes_and_json(self) -> None:
+        with microservices() as target:
+            (target / "orders/src/main/java/PaymentsClient.java").write_text(
+                '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { @GetMapping("/missing") Integer fetch(); }'
+            )
+            (target / "payments/openapi.yaml").write_text(
+                "openapi: 3.0.3\ninfo: {title: Payments, version: 1.0.0}\npaths: {}\n"
+            )
+            for view in ("overview", "detailed", "debug"):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(PROJECT_ROOT / "main.py"),
+                        "--target",
+                        str(target),
+                        "--all",
+                        "--view",
+                        view,
+                        "--no-color",
+                    ],
+                    cwd=PROJECT_ROOT,
+                    env=tool_environment(),
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("Request: GET /missing", result.stdout)
+                if view == "overview":
+                    self.assertNotIn("Skipped:", result.stdout)
+                else:
+                    self.assertIn("Skipped:", result.stdout)
+                if view != "overview":
+                    self.assertIn("does not declare REST path /missing", result.stdout)
+                if view == "debug":
+                    self.assertIn("passed  ", result.stdout)
+            reports = target.parent / "views"
+            run = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "orchestrator.pipeline",
+                    "run",
+                    "--target",
+                    str(target),
+                    "--output",
+                    str(reports),
+                ],
+                cwd=PROJECT_ROOT,
+                env=tool_environment(),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+            self.assertIn("Request: GET /missing", run.stdout)
+            self.assertIn("security: NOT_IMPLEMENTED", run.stdout)
+            self.assertIn("energy: NOT_IMPLEMENTED", run.stdout)
+            original = json.loads((reports / "logical/report.json").read_text())
+            for view in ("overview", "detailed", "debug"):
+                directory = target.parent / view
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "orchestrator.pipeline",
+                        "analyze",
+                        "--target",
+                        str(target),
+                        "--prepared",
+                        str(reports / "prepared"),
+                        "--pillar",
+                        "logical",
+                        "--output",
+                        str(directory),
+                        "--view",
+                        view,
+                    ],
+                    cwd=PROJECT_ROOT,
+                    env=tool_environment(),
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(json.loads((directory / "report.json").read_text()), original)
+                self.assertEqual(
+                    (directory / "report.txt").read_text().strip(), result.stdout.strip()
+                )
+
     def test_clean_repository_passes_all_analysis_groups(self) -> None:
         with microservices() as target:
             result = self.run_cli(target)
@@ -86,7 +176,7 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("passed  ", output)
         self.assertNotIn("coverage:", output)
         self.assertNotIn("skipped  ", output)
-        self.assertIn("Analysis passed · 0 errors · 0 warnings", output)
+        self.assertIn("0 findings (0 errors, 0 warnings, 0 informational)", output)
         self.assertIn("Analysis passed", output)
         self.assertNotIn("incomplete  ", output)
         self.assertNotIn("\033[", output)
@@ -94,7 +184,7 @@ class CliTests(unittest.TestCase):
         debug_output = debug_result.stdout + debug_result.stderr
         self.assertEqual(debug_result.returncode, result.returncode, debug_output)
         self.assertEqual(debug_result.stdout.count("passed  "), 14, debug_output)
-        self.assertIn("   = note: 1 extracted call(s)", debug_output)
+        self.assertIn("  1 extracted call(s)", debug_output)
         self.assertIn("skipped  Contract Analysis: gRPC Compatibility", debug_output)
         self.assertNotIn("\033[", debug_output)
 
@@ -110,22 +200,23 @@ class CliTests(unittest.TestCase):
         self.assertIn("OpenAPI Contract Diff", default.stdout)
         self.assertIn("REST consumer compatibility", default.stdout)
         self.assertEqual(extended.returncode, 0, extended.stdout + extended.stderr)
-        self.assertIn("JSON Body Validation Annotations", extended.stdout)
-        self.assertIn("Analysis passed · 0 errors · 1 warning", extended.stdout)
+        self.assertIn("JSON body without declared cascaded validation", extended.stdout)
+        self.assertIn("(0 errors, 1 warning, 0 informational)", extended.stdout)
         self.assertIn("warning:", extended.stdout)
 
     def test_default_scope_detects_removed_producer_route(self) -> None:
         with microservices() as target:
             (target / "orders/src/main/java/PaymentsClient.java").write_text(
-                '@FeignClient(name="payments") interface Client { @GetMapping("/removed") Integer fetch(); }'
+                '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { @GetMapping("/removed") Integer fetch(); }'
             )
             (target / "payments/openapi.yaml").write_text(
                 "openapi: 3.0.3\ninfo: {title: Payments, version: 1.0.0}\npaths: {}\n"
             )
             result = self.run_cli(target, supporting=False)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("REST consumer compatibility", result.stdout)
-        self.assertIn("does not declare REST path /removed", result.stdout)
+        self.assertIn("Rule: contract.rest_compatibility", result.stdout)
+        self.assertNotIn("Coverage limit:", result.stdout)
+        self.assertIn("Request: GET /removed", result.stdout)
         self.assertNotIn("JSON Body Validation Annotations", result.stdout)
 
     def test_staged_run_includes_core_compatibility_without_optional_flag(self) -> None:
@@ -154,6 +245,49 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             report = json.loads((output / "logical/report.json").read_text())
             decision = json.loads((output / "decision/unified.json").read_text())
+            expected = target.parent / "expected.json"
+            expected.write_text(json.dumps({report["sample"]: report["source_revision"]}))
+            command = [
+                sys.executable,
+                "-m",
+                "orchestrator.pipeline",
+                "gate",
+                "--input",
+                str(output),
+                "--expected",
+                str(expected),
+                "--output",
+                str(target.parent / "imported-gate"),
+            ]
+            accepted = subprocess.run(
+                command,
+                cwd=PROJECT_ROOT,
+                env=tool_environment(),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+            report["results"][0]["violations"].append(
+                dict(
+                    severity="ERROR",
+                    file="Client.java",
+                    line_number=1,
+                    line_content="",
+                    issue="Hidden error in imported artifact",
+                )
+            )
+            (output / "logical/report.json").write_text(json.dumps(report))
+            rejected = subprocess.run(
+                command,
+                cwd=PROJECT_ROOT,
+                env=tool_environment(),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(rejected.returncode, 1, rejected.stdout + rejected.stderr)
+            self.assertIn("Invalid report", rejected.stdout)
         self.assertEqual(report["logical_scope"], "microservice_core")
         names = {check["validator_name"] for check in report["results"]}
         self.assertIn("REST consumer compatibility", names)
@@ -175,14 +309,14 @@ class CliTests(unittest.TestCase):
                 controller.read_text().replace("/api/v1/orders", "/orders").replace("@Valid ", "")
             )
             (target / "inventory/src/main/java/Inventory.java").write_text(
-                '@FeignClient(name="orders") interface Inventory {}'
+                '@org.springframework.cloud.openfeign.FeignClient(name="orders") interface Inventory {}'
             )
             (target / "payments/src/main/resources/application.properties").write_text(
                 "spring.application.name=payments\nspring.datasource.url=jdbc:postgresql://orders-db/orders\n"
             )
             result = self.run_cli(target)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Analysis passed · 0 errors · 4 warnings", result.stdout)
+        self.assertIn("(0 errors, 4 warnings, 0 informational)", result.stdout)
         self.assertNotIn("error:", result.stdout)
 
     def test_broken_repository_reports_cross_service_errors_and_fails_ci(self) -> None:
@@ -192,7 +326,7 @@ class CliTests(unittest.TestCase):
                 controller.read_text().replace("/api/v1/orders", "/orders").replace("@Valid ", "")
             )
             (target / "inventory/src/main/java/Inventory.java").write_text(
-                '@FeignClient(name = "orders")\ninterface Inventory {}\n'
+                '@org.springframework.cloud.openfeign.FeignClient(name = "orders")\ninterface Inventory {}\n'
             )
             (target / "payments/src/main/resources/application.properties").write_text(
                 "spring.application.name=payments\nspring.datasource.url=jdbc:postgresql://orders-db/orders\n"
@@ -205,20 +339,20 @@ class CliTests(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, output)
         expected_failures = (
-            "Contract Analysis: No API Versioning",
-            "Contract Analysis: JSON Body Validation Annotations",
-            "Graph Analysis: Cyclic Dependency",
-            "Infrastructure Analysis: Shared Persistency Analysis",
-            "Contract Analysis: OpenAPI Contract Diff",
+            "contract.api_versioning",
+            "contract.json_validation",
+            "graph.cyclic_dependency",
+            "infra.shared_persistency",
+            "oasdiff.api-path-removed-without-deprecation",
         )
         for validator in expected_failures:
             self.assertIn(validator, output)
         self.assertNotIn("coverage:", output)
         self.assertNotIn("passed  ", output)
         self.assertIn("error:", output)
-        self.assertIn("OpenAPI compatibility:", output)
+        self.assertIn("updated API contract removes POST /api/v1/orders", output)
         self.assertNotIn("api-path-removed-without-deprecation:", output)
-        self.assertIn("Analysis failed · 1 error · 4 warnings", output)
+        self.assertIn("(1 error, 4 warnings, 0 informational)", output)
         self.assertIn("Analysis failed", output)
         self.assertNotIn("incomplete  ", output)
         self.assertNotIn("\033[", output)

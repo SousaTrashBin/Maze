@@ -1,10 +1,11 @@
 """Resolve literal SQLite paths through Compose mounts without reading databases."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from orchestrator.core.compose import read_compose
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.services import Service, owner
 
 
@@ -13,6 +14,7 @@ class SQLiteReference:
     service: str
     identity: str
     file: str
+    sources: tuple[SourceExcerpt, ...] = ()
 
 
 def sqlite_references(
@@ -26,10 +28,10 @@ def sqlite_references(
         name = owner(service.root, inventory)
         if name is None:
             continue
-        for key, value in service.environment:
+        for key, raw_value in service.environment:
             if "DB" not in key.upper() and "DATABASE" not in key.upper():
                 continue
-            value = value.removeprefix("sqlite:///")
+            value = raw_value.removeprefix("sqlite:///")
             if not value.lower().endswith((".db", ".sqlite", ".sqlite3")):
                 continue
             path = PurePosixPath(value)
@@ -87,5 +89,17 @@ def sqlite_references(
                     )
                 )
                 continue
-            references.append(SQLiteReference(name, identity, service.file))
+            environment_source = next(
+                (
+                    s
+                    for k, v, s in reversed(service.environment_sources)
+                    if k == key and v == raw_value
+                ),
+                None,
+            )
+            mount_source = mount.declaration
+            excerpts = tuple(
+                replace(s, label=name) for s in (environment_source, mount_source) if s is not None
+            )
+            references.append(SQLiteReference(name, identity, service.file, excerpts))
     return tuple(references), tuple(coverage)

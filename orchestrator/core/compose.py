@@ -4,11 +4,14 @@ Literal environment values are transient inputs and may contain credentials;
 consumers must normalize them before persisting any derived facts.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
+from yaml.nodes import MappingNode, Node, SequenceNode
+
+from orchestrator.core.presentation import SourceExcerpt
 
 COMPOSE_NAMES = frozenset(
     {"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
@@ -36,6 +39,7 @@ class ComposeVolume:
     source: str | None
     target: str
     type: str
+    declaration: SourceExcerpt | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +50,7 @@ class ComposeService:
     volumes: tuple[ComposeVolume, ...]
     file: str
     volume_identity_supported: bool = True
+    environment_sources: tuple[tuple[str, str, SourceExcerpt], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,24 +81,28 @@ def _environment(value: Any) -> tuple[tuple[str, str], ...]:
     raise ValueError("Invalid Compose environment declaration")
 
 
-def _volumes(value: Any) -> tuple[ComposeVolume, ...]:
+def _volumes(value: Any, sources: tuple[SourceExcerpt, ...] = ()) -> tuple[ComposeVolume, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
         raise ValueError("Invalid Compose volumes declaration")
     volumes = []
-    for entry in value:
+    for index, entry in enumerate(value):
+        declaration = sources[index] if index < len(sources) else None
         if isinstance(entry, str):
             if "$" in entry:
                 continue
             parts = entry.split(":")
             if len(parts) == 1:
-                volumes.append(ComposeVolume(None, parts[0], "volume"))
+                volumes.append(ComposeVolume(None, parts[0], "volume", declaration))
             elif len(parts) in {2, 3}:
                 source, target = parts[:2]
                 volumes.append(
                     ComposeVolume(
-                        source, target, "bind" if source.startswith((".", "/", "~")) else "volume"
+                        source,
+                        target,
+                        "bind" if source.startswith((".", "/", "~")) else "volume",
+                        declaration,
                     )
                 )
             else:
@@ -111,7 +120,7 @@ def _volumes(value: Any) -> tuple[ComposeVolume, ...]:
             if not isinstance(mount_kind, str):
                 raise ValueError("Invalid Compose volume type")
             if "$" not in mount_target and (mount_source is None or "$" not in mount_source):
-                volumes.append(ComposeVolume(mount_source, mount_target, mount_kind))
+                volumes.append(ComposeVolume(mount_source, mount_target, mount_kind, declaration))
         else:
             raise ValueError("Invalid Compose volume entry")
     return tuple(volumes)
@@ -131,6 +140,58 @@ def _build_root(build: Any, directory: Path, root: Path) -> str | None:
     return candidate.relative_to(root).as_posix()
 
 
+def _node_value(node: Node | None, key: str) -> Node | None:
+    if isinstance(node, MappingNode):
+        return next((v for k, v in reversed(node.value) if k.value == key), None)
+    return None
+
+
+def _excerpt(text: str, file: str, start: Node, end: Node | None = None) -> SourceExcerpt:
+    """Capture the selected YAML span; exclude unrelated values on flow-style lines."""
+    finish = (end or start).end_mark
+    begin = start.start_mark
+    prefix = text.splitlines()[begin.line][: begin.column]
+    # Preserve a standalone list marker; flow-style prefixes may contain unrelated
+    # values, so only the selected declaration and its original indentation survive.
+    prefix = prefix if prefix.strip() in {"", "-"} else " " * begin.column
+    content = prefix + text[begin.index : finish.index]
+    return SourceExcerpt(file, begin.line + 1, content)
+
+
+def _declaration_sources(
+    text: str, file: str, node: Node | None
+) -> tuple[tuple[tuple[str, str, SourceExcerpt], ...], tuple[SourceExcerpt, ...]]:
+    environment = _node_value(node, "environment")
+    entries: list[tuple[str, str, SourceExcerpt]] = []
+    if isinstance(environment, MappingNode):
+        entries = [
+            (
+                str(k.value),
+                str(v.value),
+                _excerpt(text, file, v)
+                if v.start_mark.index < k.start_mark.index
+                else _excerpt(text, file, k, v),
+            )
+            for k, v in environment.value
+        ]
+    elif isinstance(environment, SequenceNode):
+        entries = [
+            (
+                str(v.value).partition("=")[0],
+                str(v.value).partition("=")[2],
+                _excerpt(text, file, v),
+            )
+            for v in environment.value
+        ]
+    volumes = _node_value(node, "volumes")
+    mounts = (
+        tuple(_excerpt(text, file, v) for v in volumes.value)
+        if isinstance(volumes, SequenceNode)
+        else ()
+    )
+    return tuple(entries), mounts
+
+
 def read_compose(target: Path) -> ComposeApplication:
     """Discover default Compose files and safe local build contexts only."""
     target = target.resolve()
@@ -144,7 +205,9 @@ def read_compose(target: Path) -> ComposeApplication:
         if not path.resolve().is_relative_to(target):
             raise ValueError("Compose file escapes source directory")
         try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            data = yaml.safe_load(text)
+            nodes = yaml.compose(text, Loader=yaml.SafeLoader)
         except yaml.YAMLError as exc:
             raise ValueError(f"Malformed Compose configuration: {relative}") from exc
         if not isinstance(data, dict) or not isinstance(data.get("services"), dict):
@@ -152,13 +215,17 @@ def read_compose(target: Path) -> ComposeApplication:
         for name, declaration in data["services"].items():
             if not isinstance(name, str) or not name or not isinstance(declaration, dict):
                 raise ValueError(f"Invalid Compose service: {relative}")
+            environment_sources, volume_sources = _declaration_sources(
+                text, relative.as_posix(), _node_value(_node_value(nodes, "services"), name)
+            )
             services.append(
                 ComposeService(
                     name,
                     _build_root(declaration.get("build"), path.parent, target),
                     _environment(declaration.get("environment")),
-                    _volumes(declaration.get("volumes")),
+                    _volumes(declaration.get("volumes"), volume_sources),
                     relative.as_posix(),
+                    environment_sources=environment_sources,
                     volume_identity_supported=not data.get("name")
                     and not any(
                         isinstance(v, dict) and (v.get("name") or v.get("external"))

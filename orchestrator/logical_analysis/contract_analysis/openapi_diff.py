@@ -36,6 +36,7 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             raise ValueError("OpenAPI baseline must be an existing directory.")
         repository = OpenApiSpecRepository()
         baseline = repository.load(self.baseline_dir)
+        baseline_paths = repository.paths
         baseline_coverage = tuple(
             replace(issue, detail="Baseline contract: " + issue.detail)
             for issue in repository.coverage
@@ -53,7 +54,9 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
         return ValidationResult(
             validator_name=self.name,
             check_id=self.check_id,
-            violations=await compare_openapi(baseline, current),
+            violations=await compare_openapi(
+                baseline, current, baseline_paths=baseline_paths, current_paths=repository.paths
+            ),
             coverage=(*baseline_coverage, *repository.coverage),
             notes=(
                 "Compared existing local contracts with pinned oasdiff; consumer bindings remain a separate check.",

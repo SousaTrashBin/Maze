@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.presentation import SourceExcerpt
 
 RULES_DIRECTORY = Path(__file__).resolve().parent.parent / "rules"
 
@@ -24,3 +25,22 @@ def read_source_line(path: TargetPath, line_number: int) -> str:
     except (OSError, UnicodeError):
         pass
     return "Code snippet unavailable"
+
+
+def source_excerpt(
+    target: Path, file: str, line: int, label: str = ""
+) -> tuple[SourceExcerpt, ...]:
+    """Retain one known source line inside the analyzed tree, or no excerpt."""
+    root = target.resolve()
+    path = (root / file).resolve()
+    if line < 1 or not path.is_relative_to(root):
+        return ()
+    try:
+        with path.open(encoding="utf-8") as stream:
+            for number, content in enumerate(stream, 1):
+                if number == line:
+                    content = content.rstrip("\r\n")
+                    return (SourceExcerpt(file, line, content, label),) if content else ()
+    except (OSError, UnicodeError):
+        pass
+    return ()

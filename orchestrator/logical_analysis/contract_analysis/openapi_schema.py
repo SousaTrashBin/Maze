@@ -1,7 +1,10 @@
+from pathlib import Path
+
 from orchestrator.core.base_validator import TargetPath, ValidationScope
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.maven import projects
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
@@ -47,6 +50,22 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
                         file=str(path),
                         line_number=0,
                         line_content=project.artifact_id,
+                        presentation=FindingPresentation(
+                            identity=(
+                                path.relative_to(Path(target_dir).resolve()).as_posix(),
+                                project.group_id,
+                                project.artifact_id,
+                            ),
+                            title="Web module without declared OpenAPI tooling",
+                            category="tooling declaration",
+                            entities=(
+                                ReportEntity("Module", f"{project.group_id}:{project.artifact_id}"),
+                                ReportEntity(
+                                    "Manifest",
+                                    path.relative_to(Path(target_dir).resolve()).as_posix(),
+                                ),
+                            ),
+                        ),
                         issue="Web module has no declared OpenAPI tooling. External parent/transitive dependencies are not resolved.",
                     )
                 )

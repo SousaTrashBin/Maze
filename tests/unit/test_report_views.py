@@ -1,0 +1,211 @@
+"""Grouping is evidence-based, lossless and independent of gate decisions."""
+
+import json
+import unittest
+from dataclasses import replace
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from orchestrator.cli.arguments import parse_options
+from orchestrator.cli.groups import ReportView, issue_groups
+from orchestrator.cli.reporting import TextReporter
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.models import AnalysisReport, Severity, ValidationResult, Violation
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.pipeline.__main__ import parser
+from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
+from orchestrator.pipeline.reporting import write_pillar
+
+
+def finding(
+    identity: tuple[str, ...], category: str = "field type", severity: Severity = Severity.WARNING
+) -> Violation:
+    return Violation(
+        severity=severity,
+        file="consumer/shop.proto",
+        line_number=0,
+        line_content="shop.Shop",
+        issue=f"Individual change {category}",
+        rule_id="buf.example",
+        tool_message="original tool output",
+        presentation=FindingPresentation(
+            identity=identity,
+            title="gRPC contract disagreement",
+            category=category,
+            entities=(ReportEntity("RPC service", "shop.Shop"),),
+        ),
+    )
+
+
+def rendered(report: AnalysisReport, view: ReportView) -> str:
+    output = StringIO()
+    TextReporter(view=view, width=160).render(report, stream=output)
+    return output.getvalue()
+
+
+class ReportViewTests(unittest.TestCase):
+    def test_groups_separate_contracts_operations_pairs_direction_baselines_and_severity(
+        self,
+    ) -> None:
+        identity = ("replica", "producer", "consumer", "shop.Shop", "shop.proto")
+        findings = (
+            finding(identity),
+            finding(identity, "field name"),
+            finding((*identity[:-1], "other.proto")),
+            finding((*identity, "Get")),
+            finding((*identity, "Put")),
+            finding(("replica", "other", *identity[2:])),
+            finding(("replica", "consumer", "producer", *identity[3:])),
+            finding(("baseline", *identity[1:])),
+            finding(identity, severity=Severity.ERROR),
+        )
+        report = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="gRPC", check_id="contract.grpc", violations=findings
+                ),
+            )
+        )
+        groups = issue_groups(report)
+        self.assertEqual(len(groups), 8)
+        self.assertEqual(sum(len(group.findings) for group in groups), 9)
+        self.assertIs(groups[0].severity, Severity.ERROR)
+        self.assertEqual(sorted(len(group.findings) for group in groups), [1] * 7 + [2])
+        self.assertIn("8 issue groups · 9 findings", rendered(report, ReportView.OVERVIEW))
+        self.assertIn("Individual change", rendered(report, ReportView.OVERVIEW))
+        details = rendered(report, ReportView.DETAILED)
+        self.assertEqual(details.count("rule: buf.example"), 9)
+        self.assertNotIn("original tool output", details)
+        self.assertEqual(
+            rendered(report, ReportView.DEBUG).count("Tool message: original tool output"), 9
+        )
+        reordered = replace(
+            report, results=(replace(report.results[0], violations=tuple(reversed(findings))),)
+        )
+        for view in ReportView:
+            self.assertEqual(rendered(report, view), rendered(reordered, view))
+
+    def test_missing_metadata_remains_singleton_and_every_group_is_shown(self) -> None:
+        findings = tuple(
+            replace(finding((str(i),)), presentation=None, issue=f"issue {i}") for i in range(110)
+        )
+        report = AnalysisReport((ValidationResult(validator_name="Custom", violations=findings),))
+        self.assertEqual(len(issue_groups(report)), 110)
+        self.assertEqual(rendered(report, ReportView.OVERVIEW).count("warning:"), 110)
+        # Sharing a file, rule and message alone never claims a shared issue.
+        same = replace(
+            report, results=(replace(report.results[0], violations=(findings[0], findings[0])),)
+        )
+        self.assertEqual(len(issue_groups(same)), 2)
+        evidence = FindingPresentation(
+            identity=None,
+            title="Endpoint",
+            category="literal",
+            entities=(ReportEntity("Service", "orders"),),
+        )
+        explicit_singletons = replace(
+            same,
+            results=(
+                replace(
+                    same.results[0],
+                    violations=tuple(
+                        replace(f, presentation=evidence) for f in same.results[0].violations
+                    ),
+                ),
+            ),
+        )
+        self.assertEqual(len(issue_groups(explicit_singletons)), 2)
+        self.assertIn("Service: orders", rendered(explicit_singletons, ReportView.OVERVIEW))
+
+    def test_all_views_preserve_json_policy_inputs_and_expose_incompleteness(self) -> None:
+        analysis = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="gRPC",
+                    violations=(finding(("pair",)),),
+                    coverage=(
+                        CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, "No client bindings"),
+                    ),
+                ),
+                ValidationResult(validator_name="Diff", skipped_reason="No baseline"),
+                ValidationResult(validator_name="Scanner", failure_reason="Unavailable"),
+            )
+        )
+        pillar = PillarReport(Pillar.LOGICAL, PillarStatus.INCOMPLETE, "source", "rules", analysis)
+        original = pillar.to_dict()
+        with TemporaryDirectory() as temporary:
+            for view in ReportView:
+                directory = Path(temporary) / view.value
+                write_pillar(pillar, directory, view=view)
+                self.assertEqual(json.loads((directory / "report.json").read_text()), original)
+                self.assertEqual(pillar.to_dict(), original)
+                self.assertEqual(analysis.exit_code, 1)
+                output = (directory / "report.txt").read_text()
+                for notice in ("partial", "Unavailable"):
+                    self.assertIn(notice, output)
+                if view is ReportView.OVERVIEW:
+                    self.assertNotIn("No baseline", output)
+                    self.assertNotIn("Skipped:", output)
+                    self.assertNotIn("Analysis limits", output)
+                    self.assertNotIn("Coverage limit:", output)
+                    self.assertNotIn("No client bindings", output)
+                else:
+                    self.assertIn("No baseline", output)
+                    self.assertIn("Coverage limit:", output)
+                    self.assertIn("No client bindings", output)
+                self.assertIn("rule: buf.example", (directory / "detailed.txt").read_text())
+                self.assertIn("original tool output", (directory / "debug.txt").read_text())
+            for unimplemented in (Pillar.SECURITY, Pillar.ENERGY):
+                report = PillarReport(
+                    unimplemented,
+                    PillarStatus.NOT_IMPLEMENTED,
+                    "source",
+                    "rules",
+                    reason="No analyzer",
+                )
+                write_pillar(report, Path(temporary) / unimplemented.value)
+                self.assertIsNone(report.to_dict()["metrics"])
+                self.assertIn(
+                    "NOT_IMPLEMENTED",
+                    (Path(temporary) / unimplemented.value / "summary.md").read_text(),
+                )
+
+    def test_long_structured_lists_expand_without_hiding_any_entity(self) -> None:
+        items = tuple(f"service-{i}" for i in range(20))
+        evidence = FindingPresentation(
+            identity=("resource",),
+            title="Shared resource",
+            category="sharing",
+            entities=(ReportEntity("Services", ", ".join(items), items),),
+        )
+        report = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="Resource",
+                    violations=(replace(finding(("resource",)), presentation=evidence),),
+                ),
+            )
+        )
+        output = rendered(report, ReportView.OVERVIEW)
+        self.assertIn("Services: 20 entries", output)
+        self.assertEqual(output.count("    - service-"), 20)
+
+    def test_presentation_does_not_change_finding_equality_or_hash(self) -> None:
+        original = finding(("a",))
+        self.assertEqual(original, replace(original, presentation=None))
+        self.assertEqual(hash(original), hash(replace(original, presentation=None)))
+
+    def test_both_clis_choose_views_and_debug_alias_takes_precedence(self) -> None:
+        with TemporaryDirectory() as directory:
+            for view in ReportView:
+                options = parse_options(["--target", directory, "--all", "--view", view.value])
+                self.assertIs(options.view, view)
+                args = parser().parse_args(
+                    ["run", "--target", directory, "--output", "/tmp/report", "--view", view.value]
+                )
+                self.assertIs(args.view, view)
+            options = parse_options(
+                ["--target", directory, "--all", "--view", "detailed", "--debug"]
+            )
+            self.assertIs(options.view, ReportView.DEBUG)
