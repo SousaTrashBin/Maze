@@ -213,5 +213,12 @@
         "name": "jakarta.ws.rs-api-3.1.0.jar"
       }
     ]
+  },
+  "code2dfd": {
+    "version": "2f241e0a398a93bcb32f94802271ba9cfb2dbbab",
+    "upstream": "https://github.com/tuhh-softsec/code2DFD",
+    "fork": "https://github.com/SousaTrashBin/code2DFD",
+    "url": "https://codeload.github.com/SousaTrashBin/code2DFD/tar.gz/2f241e0a398a93bcb32f94802271ba9cfb2dbbab",
+    "sha256": "564223030a4b95f88c0840a288811474dc0735bd33cecbdc6784dbabf631c1cf"
   }
 }

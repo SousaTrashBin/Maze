@@ -225,6 +225,7 @@ class OpenApiGenerationTests(unittest.IsolatedAsyncioTestCase):
                     "services",
                     "http",
                     "topology",
+                    "architecture",
                     "contracts",
                     "protobuf",
                     "maven",

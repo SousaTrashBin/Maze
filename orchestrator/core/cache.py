@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
     from orchestrator.core.application import ContractDocument
     from orchestrator.core.buf_contracts import BufFacts
+    from orchestrator.core.code2dfd import ArchitectureExtraction
     from orchestrator.core.coverage import CoverageIssue
     from orchestrator.core.java_facts import JavaFacts
     from orchestrator.core.java_inputs import JavaAnalysisInputs
@@ -39,6 +40,8 @@ class ExtractionCache:
     buf: BufFacts | None = None
     spec_coverage: dict[Path, tuple[CoverageIssue, ...]] = field(default_factory=dict)
     graph: nx.DiGraph | None = None
+    use_code2dfd: bool = False
+    architecture: ArchitectureExtraction | None = None
     declared_contracts: tuple[ContractDocument, ...] = ()
     generated_contracts: tuple[GeneratedContract, ...] = ()
     java: JavaFacts | None = None

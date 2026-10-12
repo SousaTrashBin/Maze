@@ -1,0 +1,336 @@
+"""Typed adapter for the pinned Code2DFD fork's local, headless extraction."""
+
+import hashlib
+import json
+import shutil
+import tempfile
+from dataclasses import asdict, dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.deployment import DestinationKind
+from orchestrator.core.scanner import ScanError
+from orchestrator.core.services import Service, owner
+from orchestrator.core.toolchain import run_tool, tool_versions
+
+SNAPSHOT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
+
+if TYPE_CHECKING:
+    pass
+
+
+class FlowKind(StrEnum):
+    HTTP = "HTTP"
+    MESSAGE = "MESSAGE"
+    DATABASE = "DATABASE"
+    DEPLOYMENT = "DEPLOYMENT"
+    UNKNOWN = "UNKNOWN"
+
+
+@dataclass(frozen=True, slots=True)
+class ArchitectureNode:
+    name: str
+    service: str | None
+    root: str | None
+    stereotypes: tuple[str, ...]
+    file: str | None
+    line: int
+
+
+@dataclass(frozen=True, slots=True)
+class ArchitectureFlow:
+    sender: str
+    receiver: str | None
+    source: str | None
+    destination: str | None
+    kind: FlowKind
+    stereotypes: tuple[str, ...]
+    file: str | None
+    line: int
+    destination_kind: DestinationKind = DestinationKind.UNKNOWN
+    resolution_detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ArchitectureExtraction:
+    revision: str
+    source_fingerprint: str
+    nodes: tuple[ArchitectureNode, ...]
+    flows: tuple[ArchitectureFlow, ...]
+    coverage: tuple[CoverageIssue, ...]
+    context_fingerprint: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def source_identity(directory: Path) -> str:
+    """Use the same portable source identity for the original and isolated snapshot."""
+    digest = hashlib.sha256()
+    for path in sorted(directory.rglob("*")):
+        relative = path.relative_to(directory)
+        if any(part in SNAPSHOT_IGNORED for part in relative.parts):
+            continue
+        if path.is_symlink():
+            raise ValueError(f"Symbolic links are not supported in prepared source: {relative}")
+        if path.is_file():
+            digest.update(relative.as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _text(value: Any) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError("Code2DFD identity must be a nonempty string")
+    return value
+
+
+def _labels(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise ValueError("Code2DFD stereotypes must be a list")
+    return tuple(sorted({_text(item) for item in value}))
+
+
+def _location(file: Any, line: Any, target: Path) -> tuple[str | None, int]:
+    if file is None and (line is None or type(line) is int and line == 0):
+        return None, 0
+    relative = Path(_text(file))
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ValueError("Code2DFD evidence escapes source")
+    path = target / relative
+    if not path.is_file() or not path.resolve().is_relative_to(target):
+        raise ValueError("Code2DFD evidence file is missing or escapes source")
+    if line is None or type(line) is int and line == 0:
+        return relative.as_posix(), 0
+    if type(line) is not int or line < 1:
+        raise ValueError("Code2DFD evidence requires a positive line")
+    if line > len(path.read_text(encoding="utf-8").splitlines()):
+        raise ValueError("Code2DFD evidence line is outside source")
+    return relative.as_posix(), line
+
+
+def _kind(labels: tuple[str, ...], file: str | None) -> FlowKind:
+    # Some upstream broker links also carry restful_http. Preserve their real kind.
+    if any("message_" in label for label in labels):
+        return FlowKind.MESSAGE
+    if "jdbc" in labels or any("database" in label for label in labels):
+        return FlowKind.DATABASE
+    if file is not None and Path(file).suffix in {".yaml", ".yml"}:
+        return FlowKind.DEPLOYMENT
+    if "restful_http" in labels:
+        return FlowKind.HTTP
+    return FlowKind.UNKNOWN
+
+
+def parse_engine_output(
+    data: Any,
+    target: Path,
+    services: tuple[Service, ...],
+    identity: str,
+    context_fingerprint: str | None = None,
+) -> ArchitectureExtraction:
+    """Normalize external JSON without inventing services, calls or security findings."""
+    if (
+        not isinstance(data, dict)
+        or type(data.get("schema_version")) is not int
+        or data["schema_version"] != 1
+        or data.get("engine") != "code2dfd"
+        or any(not isinstance(data.get(key), list) for key in ("nodes", "flows", "coverage"))
+        or not data["coverage"]
+    ):
+        raise ValueError("Invalid Code2DFD response schema")
+    if data.get("context_fingerprint") != context_fingerprint:
+        raise ValueError("Code2DFD deployment context fingerprint does not match")
+    nodes: list[ArchitectureNode] = []
+    coverage: list[CoverageIssue] = []
+    roots = {s.root: s.name for s in services}
+    for row in data["nodes"]:
+        name = _text(row["name"])
+        labels = _labels(row["stereotypes"])
+        file, line = _location(row["file"], row["line"], target)
+        root = row["root"]
+        if root is not None:
+            root = Path(_text(root)).as_posix()
+            if Path(root).is_absolute() or ".." in Path(root).parts:
+                raise ValueError("Code2DFD service root escapes source")
+        service = roots.get(root) if root is not None else None
+        if service is None and "internal" in labels and file is not None:
+            service = owner(file, services)
+        nodes.append(ArchitectureNode(name, service, root, labels, file, line))
+        if service is None and "internal" in labels:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.AMBIGUOUS_SERVICE,
+                    file or ".",
+                    line,
+                    "Code2DFD component has no unambiguous MAZE service owner.",
+                )
+            )
+    owners: dict[str, set[str | None]] = {}
+    for node in nodes:
+        owners.setdefault(node.name, set()).add(node.service)
+
+    def mapped(name: str | None) -> str | None:
+        candidates = owners.get(name or "", set())
+        return next(iter(candidates)) if len(candidates) == 1 else None
+
+    flows: list[ArchitectureFlow] = []
+    for row in data["flows"]:
+        sender = _text(row["sender"])
+        receiver = _text(row["receiver"]) if row["receiver"] is not None else None
+        file, line = _location(row["file"], row["line"], target)
+        labels = _labels(row["stereotypes"])
+        source, destination = mapped(sender), mapped(receiver)
+        kind = _kind(labels, file)
+        status = DestinationKind(
+            row.get("destination_kind", "internal" if destination else "unknown")
+        )
+        detail = row.get("resolution_detail", "")
+        if not isinstance(detail, str) or (status is DestinationKind.INTERNAL) != (
+            destination is not None
+        ):
+            raise ValueError("Inconsistent Code2DFD destination classification")
+        if kind is FlowKind.HTTP and source is not None:
+            if file is None or line < 1 or owner(file, services) != source:
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.AMBIGUOUS_SERVICE,
+                        file or ".",
+                        line,
+                        "Code2DFD HTTP flow has no source-owned call evidence; graph edge omitted.",
+                    )
+                )
+            elif destination is None:
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.DYNAMIC_DESTINATION,
+                        file,
+                        line,
+                        detail or "Code2DFD HTTP destination is external, unresolved or ambiguous.",
+                    )
+                )
+        flows.append(
+            ArchitectureFlow(
+                sender, receiver, source, destination, kind, labels, file, line, status, detail
+            )
+        )
+    for row in data["coverage"]:
+        file, line = row["file"], row["line"]
+        if file != "." or type(line) is not int or line != 0:
+            file, line = _location(file, line, target)
+            if file is None:
+                raise ValueError("Code2DFD coverage lacks a source location")
+        coverage.append(CoverageIssue(CoverageReason.UNSUPPORTED, file, line, _text(row["detail"])))
+    if not coverage:
+        raise ValueError("Code2DFD extraction must declare its heuristic coverage")
+    if services and not any(node.service is not None for node in nodes):
+        coverage.append(
+            CoverageIssue(
+                CoverageReason.UNSUPPORTED_SOURCE,
+                ".",
+                0,
+                "Code2DFD recovered no recognized application components.",
+            )
+        )
+    return ArchitectureExtraction(
+        dict(tool_versions())["code2dfd"],
+        identity,
+        tuple(nodes),
+        tuple(flows),
+        tuple(dict.fromkeys(coverage)),
+        context_fingerprint,
+    )
+
+
+async def extract_code2dfd(target: Path, services: tuple[Service, ...]) -> ArchitectureExtraction:
+    identity = source_identity(target)
+    with tempfile.TemporaryDirectory(prefix="maze-code2dfd-") as temporary:
+        snapshot = Path(temporary) / "source"
+        shutil.copytree(target, snapshot, ignore=shutil.ignore_patterns(*SNAPSHOT_IGNORED))
+        if source_identity(snapshot) != identity:
+            raise ScanError("Code2DFD snapshot differs from the selected source")
+        arguments = ["--target", str(snapshot)]
+        payload = await run_tool("code2dfd", *arguments, cwd=Path(temporary))
+        if source_identity(snapshot) != identity or source_identity(target) != identity:
+            raise ScanError("Source changed during Code2DFD extraction")
+        try:
+            facts = parse_engine_output(
+                json.loads(payload),
+                target,
+                services,
+                identity,
+                None,
+            )
+            return facts
+        except (ValueError, TypeError, KeyError, UnicodeError) as exc:
+            raise ScanError("Code2DFD returned invalid or incomplete structural evidence") from exc
+
+
+def architecture_from_dict(data: dict[str, Any]) -> ArchitectureExtraction:
+    """Decode the MAZE artifact boundary; ownership is revalidated below."""
+    return ArchitectureExtraction(
+        data["revision"],
+        data["source_fingerprint"],
+        tuple(
+            ArchitectureNode(**{**n, "stereotypes": tuple(n["stereotypes"])}) for n in data["nodes"]
+        ),
+        tuple(
+            ArchitectureFlow(
+                **{
+                    **f,
+                    "kind": FlowKind(f["kind"]),
+                    "stereotypes": tuple(f["stereotypes"]),
+                    "destination_kind": DestinationKind(f["destination_kind"]),
+                }
+            )
+            for f in data["flows"]
+        ),
+        tuple(
+            CoverageIssue(**{**c, "reason": CoverageReason(c["reason"])}) for c in data["coverage"]
+        ),
+        data.get("context_fingerprint"),
+    )
+
+
+def verify_architecture(
+    target: Path,
+    facts: ArchitectureExtraction,
+    services: tuple[Service, ...],
+    identity: str,
+    context_fingerprint: str | None = None,
+) -> None:
+    if facts.revision != dict(tool_versions())["code2dfd"] or facts.source_fingerprint != identity:
+        raise ValueError("Prepared Code2DFD identity changed; rerun preparation")
+    raw = {
+        "context_fingerprint": facts.context_fingerprint,
+        "schema_version": 1,
+        "engine": "code2dfd",
+        "nodes": [
+            {key: value for key, value in asdict(n).items() if key != "service"}
+            for n in facts.nodes
+        ],
+        "flows": [
+            {
+                key: value
+                for key, value in asdict(f).items()
+                if key not in {"source", "destination", "kind"}
+            }
+            for f in facts.flows
+        ],
+        "coverage": [
+            {"file": c.file, "line": c.line, "detail": c.detail}
+            for c in facts.coverage
+            if c.reason is CoverageReason.UNSUPPORTED
+        ],
+    }
+    normalized = parse_engine_output(
+        json.loads(json.dumps(raw)), target, services, identity, context_fingerprint
+    )
+    if (
+        normalized.nodes != facts.nodes
+        or normalized.flows != facts.flows
+        or set(normalized.coverage) != set(facts.coverage)
+    ):
+        raise ValueError("Prepared Code2DFD ownership or flow meaning is inconsistent")

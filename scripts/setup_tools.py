@@ -9,10 +9,12 @@ import re
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import urllib.request
 from pathlib import Path
 
 from orchestrator.core.java_tools import JAVA_HELPERS
+from orchestrator.core.toolchain import source_tool_identity
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / ".tools"
@@ -45,6 +47,20 @@ def jdk() -> Path:
             if probe.returncode == 0 and compiler.returncode == 0 and match and int(match[1]) >= 17:
                 return executable.resolve()
     raise RuntimeError("Install JDK 17+ or set JAVA_HOME to build the MAZE analyzers")
+
+
+def install_source_archive(name: str, entry: dict[str, str]) -> Path:
+    destination = TOOLS / name
+    with tempfile.TemporaryDirectory(prefix="analyzer-install-", dir=TOOLS) as temporary:
+        with tarfile.open(fileobj=io.BytesIO(download(entry)), mode="r:gz") as archive:
+            archive.extractall(temporary, filter="data")
+        roots = tuple(Path(temporary).iterdir())
+        if len(roots) != 1 or not roots[0].is_dir():
+            raise ValueError("Unexpected analyzer source archive")
+        if destination.exists():
+            shutil.rmtree(destination)
+        shutil.copytree(roots[0], destination)
+    return destination
 
 
 def main() -> None:
@@ -117,6 +133,15 @@ def main() -> None:
         )
         installation[helper.source_key] = helper.source_fingerprint(ROOT)
         identities[helper.identity_key] = helper.class_fingerprint(TOOLS)
+    engine = lock["code2dfd"]
+    for name in ("code2dfd",):
+        destination = install_source_archive(name, lock[name])
+        subprocess.run(
+            ["uv", "sync", "--locked", "--directory", str(destination)],
+            check=True,
+            env={key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"},
+        )
+        identities[name] = source_tool_identity(destination)
     (TOOLS / "installation.json").write_text(json.dumps(installation, indent=2) + "\n")
     print(
         "Installed oasdiff "
@@ -127,6 +152,8 @@ def main() -> None:
         + lock["javaparser"]["version"]
         + ", SmallRye OpenAPI "
         + lock["smallrye"]["version"]
+        + ", Code2DFD "
+        + engine["version"]
     )
 
 

@@ -11,6 +11,8 @@ from pathlib import Path
 import networkx as nx
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.code2dfd import ArchitectureExtraction, FlowKind, extract_code2dfd
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -52,6 +54,47 @@ class ServiceCall:
     check_id: str
     communication: CommunicationKind = CommunicationKind.UNKNOWN
     condition: ExecutionCondition = ExecutionCondition.UNKNOWN
+
+
+def architecture_calls(
+    facts: ArchitectureExtraction, services: tuple[Service, ...], rest: RestExtraction
+) -> tuple[ServiceCall, ...]:
+    """Only owned HTTP flows corroborated by supported source declarations enter the graph."""
+    supported = {(c.source, c.file, c.line, c.destination) for c in rest.clients} | {
+        (c.source, c.file, c.line, c.destination) for c in rest.operations
+    }
+    return tuple(
+        ServiceCall(flow.source, flow.destination, Path(flow.file), flow.line, "code2dfd.http")
+        for flow in facts.flows
+        if flow.kind is FlowKind.HTTP
+        and flow.source is not None
+        and flow.file is not None
+        and flow.line > 0
+        and Path(flow.file).suffix == ".java"
+        and owner(flow.file, services) == flow.source
+        and (flow.source, flow.file, flow.line, flow.destination) in supported
+    )
+
+
+def architecture_call_coverage(
+    facts: ArchitectureExtraction, services: tuple[Service, ...], rest: RestExtraction
+) -> tuple[CoverageIssue, ...]:
+    admitted = {
+        (c.source, c.file.as_posix(), c.line, c.destination)
+        for c in architecture_calls(facts, services, rest)
+    }
+    return tuple(
+        CoverageIssue(
+            CoverageReason.UNSUPPORTED,
+            flow.file,
+            flow.line,
+            "Code2DFD HTTP relationship lacks a matching supported source HTTP binding and destination; retained as research evidence without an application-call edge.",
+        )
+        for flow in facts.flows
+        if flow.kind is FlowKind.HTTP
+        and flow.file is not None
+        and (flow.source, flow.file, flow.line, flow.destination) not in admitted
+    )
 
 
 async def extract_topology(
@@ -158,6 +201,13 @@ async def extract_topology(
         )
         for link in messaging.links
     )
+    cache = CURRENT_EXTRACTION.get()
+    if cache is not None and cache.target == target and cache.use_code2dfd:
+        if cache.architecture is None:
+            cache.architecture = await extract_code2dfd(target, inventory)
+        calls.extend(architecture_calls(cache.architecture, inventory, rest))
+        coverage.extend(architecture_call_coverage(cache.architecture, inventory, rest))
+        coverage.extend(cache.architecture.coverage)
     for call in calls:
         if call.destination is None:
             unresolved.append(UnresolvedCall(call.file, call.line))

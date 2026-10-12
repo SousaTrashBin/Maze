@@ -31,6 +31,11 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--output", required=True, type=Path)
         if stage in {"prepare", "run"}:
             command.add_argument(
+                "--code2dfd",
+                action="store_true",
+                help="Enrich topology with the pinned headless Code2DFD research engine",
+            )
+            command.add_argument(
                 "--java-dependencies",
                 type=Path,
                 help="Source-local per-service dependency JAR/provenance manifest",
@@ -173,6 +178,7 @@ async def execute(args: argparse.Namespace) -> int:
         generation_manifest=args.generate_openapi,
         contract_source=args.contract_source,
         java_dependency_manifest=args.java_dependencies,
+        use_code2dfd=args.code2dfd,
     )
     prepared = replace(prepared, sample=args.sample, source_revision=args.revision)
     if args.stage == "prepare":

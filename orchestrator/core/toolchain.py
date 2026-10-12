@@ -15,6 +15,25 @@ TOOLS = ROOT / ".tools"
 TIMEOUT_SECONDS = 180
 
 
+def source_tool_identity(directory: Path) -> str:
+    """Bind a source-installed analyzer to its sources, binaries and dependencies."""
+    digest = hashlib.sha256()
+    for path in sorted(directory.rglob("*")):
+        relative = path.relative_to(directory)
+        if any(part in {"__pycache__", ".git", "code2DFD_output"} for part in relative.parts):
+            continue
+        if (
+            ".venv" in relative.parts
+            and "site-packages" not in relative.parts
+            and relative.as_posix() not in {".venv/pyvenv.cfg", ".venv/bin/python"}
+        ):
+            continue
+        if path.is_file():
+            digest.update(relative.as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def tool_command(name: str) -> tuple[str, ...]:
     try:
         lock_bytes = (ROOT / "toolchain.lock.json").read_bytes()
@@ -45,6 +64,14 @@ def tool_command(name: str) -> tuple[str, ...]:
                 ),
                 helper.entry_point,
             )
+        if name in {"code2dfd"}:
+            directory = TOOLS / name
+            executable = directory / ".venv/bin/python"
+            if not executable.is_file() or (
+                source_tool_identity(directory) != installation["identities"][name]
+            ):
+                raise ValueError("Python analyzer source or dependencies changed")
+            return (str(executable), "-E", "-B", str(directory / "maze_headless.py"))
         if name not in {"buf", "oasdiff"}:
             raise ValueError("Unknown analyzer")
         executable = TOOLS / "bin" / name
@@ -103,6 +130,7 @@ def tool_versions() -> tuple[tuple[str, str], ...]:
             "buf",
             "javaparser",
             "smallrye",
+            "code2dfd",
         )
     )
 

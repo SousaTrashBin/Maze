@@ -13,6 +13,10 @@ import networkx as nx
 from orchestrator.core.application import ApplicationModel, ContractDocument, MavenModule
 from orchestrator.core.buf_contracts import BufFacts, extract_buf
 from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.code2dfd import (
+    source_identity,
+    verify_architecture,
+)
 from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.java_facts import extract_java
@@ -30,7 +34,12 @@ from orchestrator.core.rest import extract_rest, with_java_facts
 from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.services import Service, discover_services, owner
 from orchestrator.core.source import rule_path
-from orchestrator.core.topology import UnresolvedCall, extract_topology
+from orchestrator.core.topology import (
+    UnresolvedCall,
+    architecture_call_coverage,
+    architecture_calls,
+    extract_topology,
+)
 from orchestrator.pipeline.java_dependencies import select_java_inputs, verify_java_inputs
 
 FINGERPRINT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
@@ -45,17 +54,7 @@ RULES = (
 
 
 def fingerprint(directory: Path) -> str:
-    digest = hashlib.sha256()
-    for path in sorted(directory.rglob("*")):
-        relative = path.relative_to(directory)
-        if any(part in FINGERPRINT_IGNORED for part in relative.parts):
-            continue
-        if path.is_symlink():
-            raise ValueError(f"Symbolic links are not supported in prepared source: {relative}")
-        if path.is_file():
-            digest.update(relative.as_posix().encode() + b"\0")
-            digest.update(hashlib.sha256(path.read_bytes()).digest())
-    return digest.hexdigest()
+    return source_identity(directory)
 
 
 def rules_fingerprint() -> str:
@@ -77,6 +76,7 @@ def rules_fingerprint() -> str:
             "contracts.py",
             "openapi_generation.py",
             "topology.py",
+            "code2dfd.py",
             "resolution.py",
             "messaging.py",
             "rest.py",
@@ -153,8 +153,10 @@ class PreparedAnalysis:
         cache = ExtractionCache(self.cache.target)
         cache.scans.update(self.cache.scans)
         cache.java_inputs = self.model.java_inputs
+        cache.architecture = self.model.architecture
         cache.declared_contracts = self.model.contracts
         cache.generated_contracts = self.model.generated_contracts
+        cache.use_code2dfd = self.model.architecture is not None
         cache.java_services = self.services
         cache.java_fingerprint = tuple(i.fingerprint for i in self.model.java_inputs)
         cache.rest = self.model.rest
@@ -214,6 +216,30 @@ class PreparedAnalysis:
             raise ValueError("Prepared baseline changed; rerun preparation")
         verify_generated(self.cache.target, self.model.generated_contracts, self.services)
         verify_java_inputs(self.cache.target, self.model.java_inputs, self.services)
+        if self.model.architecture is not None:
+            verify_architecture(
+                self.cache.target,
+                self.model.architecture,
+                self.services,
+                self.source_fingerprint,
+                None,
+            )
+            expected = set(
+                architecture_calls(self.model.architecture, self.services, self.model.rest)
+            )
+            actual = {c for c in self.model.calls if c.check_id == "code2dfd.http"}
+            if expected != actual or any(
+                issue not in self.model.coverage
+                for issue in (
+                    *self.model.architecture.coverage,
+                    *architecture_call_coverage(
+                        self.model.architecture, self.services, self.model.rest
+                    ),
+                )
+            ):
+                raise ValueError("Prepared Code2DFD graph evidence or coverage is inconsistent")
+        elif any(c.check_id == "code2dfd.http" for c in self.model.calls):
+            raise ValueError("Prepared Code2DFD calls lack engine evidence")
         if any(
             issue not in self.model.rest.coverage or issue not in self.model.coverage
             for inputs in self.model.java_inputs
@@ -252,6 +278,7 @@ def application_model(
     if cache.graph is None or cache.protobuf is None or cache.rest is None:
         raise ValueError("Preparation is missing shared extraction facts")
     return ApplicationModel(
+        architecture=cache.architecture,
         java_inputs=cache.java_inputs or (),
         contract_coverage=cache.spec_coverage.get(cache.target, ()),
         baseline_contract_coverage=cache.spec_coverage.get(baseline, ()) if baseline else (),
@@ -293,6 +320,7 @@ async def prepare(
     generation_manifest: Path | None = None,
     contract_source: ContractSource = ContractSource.DECLARED,
     java_dependency_manifest: Path | None = None,
+    use_code2dfd: bool = False,
 ) -> PreparedAnalysis:
     target = target.resolve()
     contract_source = ContractSource(contract_source)
@@ -306,6 +334,7 @@ async def prepare(
     before = fingerprint(target)
     baseline_hash = fingerprint(baseline) if baseline else None
     cache = ExtractionCache(target)
+    cache.use_code2dfd = use_code2dfd
     with extraction_scope(cache):
         tuple(projects(target))
         services = discover_services(target)

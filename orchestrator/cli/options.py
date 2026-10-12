@@ -16,6 +16,7 @@ class AnalysisOptions:
     debug: bool = False
     view: ReportView = ReportView.OVERVIEW
     include_supporting_checks: bool = False
+    use_code2dfd: bool = False
 
     def __post_init__(self) -> None:
         if self.chain_length < 2:
