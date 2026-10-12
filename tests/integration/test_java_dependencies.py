@@ -27,7 +27,7 @@ from orchestrator.pipeline.java_dependencies import select_java_inputs, verify_j
 from tests.support import microservices, tool_environment
 
 
-def compile_jar(work, name, sources, dependencies=()):
+def compile_jar(work, name, sources, dependencies=(), *, release=17):
     """Compile fixture bytecode only; no class initialization, annotation processors or tests."""
     directory = work / name
     directory.mkdir()
@@ -44,7 +44,7 @@ def compile_jar(work, name, sources, dependencies=()):
         [
             str(java.with_name("javac")),
             "--release",
-            "17",
+            str(release),
             "-proc:none",
             "-d",
             str(classes),
@@ -136,7 +136,7 @@ class JavaDependencyTests(unittest.IsolatedAsyncioTestCase):
     def tearDownClass(cls):
         cls.temporary.cleanup()
 
-    def manifest(self, target, selections, *, state="supplied"):
+    def manifest(self, target, selections, *, state="supplied", release=17):
         directory = target / "dependency-inputs"
         directory.mkdir(exist_ok=True)
         configs = {}
@@ -162,7 +162,7 @@ class JavaDependencyTests(unittest.IsolatedAsyncioTestCase):
                     "tool_version": java_runtime_version(),
                     "plugin": "none",
                     "plugin_version": "none",
-                    "preparation": "javac --release 17 -proc:none",
+                    "preparation": f"javac --release {release} -proc:none",
                     "detail": "Isolated fixture inputs; omitted parent JARs remain unresolved",
                     "build_inputs": [service + "/pom.xml"],
                 },
@@ -208,6 +208,45 @@ class JavaDependencyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(("orders", "payments"), graph.edges)
             self.assertEqual(graph.graph["calls"][0].file.as_posix(), facts.http_calls[0].file)
             # Compiled library declarations never become source-owned DTO facts.
+            self.assertFalse(any(dto.name == "external.Token" for dto in facts.dtos))
+
+    async def test_java21_dependency_bytecode_resolves_without_target_loading(self):
+        with microservices() as target, tempfile.TemporaryDirectory() as directory:
+            self.clean_sources(target)
+            library = compile_jar(
+                Path(directory),
+                "java21",
+                {
+                    "external/Client.java": """package external;
+                    public class Client extends org.springframework.web.client.RestTemplate {
+                        static { if (Boolean.parseBoolean("true")) throw new AssertionError("Target initialized"); }
+                        public String label(Object input) {
+                            return switch (input) {
+                                case Token(String value) when !value.isEmpty() -> value;
+                                default -> "";
+                            };
+                        }
+                    }""",
+                    "external/Token.java": "package external; public record Token(String value) {}",
+                },
+                [self.framework],
+                release=21,
+            )
+            with zipfile.ZipFile(library) as jar:
+                self.assertEqual(int.from_bytes(jar.read("external/Client.class")[6:8]), 65)
+            self.source(target)
+            services = discover_services(target)
+            manifest = self.manifest(target, {"orders": [library]}, release=21)
+            partial = await extract_java(
+                target, services, select_java_inputs(target, services, manifest)
+            )
+            self.assertEqual(partial.http_calls[0].receiver, HttpReceiverKind.UNKNOWN)
+            manifest = self.manifest(target, {"orders": [library, self.framework]}, release=21)
+            facts = await extract_java(
+                target, services, select_java_inputs(target, services, manifest)
+            )
+            self.assertEqual(facts.http_calls[0].receiver, HttpReceiverKind.SUPPORTED)
+            self.assertEqual(facts.responses[0].type, "external.Token")
             self.assertFalse(any(dto.name == "external.Token" for dto in facts.dtos))
 
     async def test_pinned_spring_artifact_and_public_preparation_cli(self):
