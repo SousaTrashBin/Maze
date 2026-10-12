@@ -25,11 +25,21 @@ _GENERATED = re.compile(r"^(.+)[_-](?:openapi|swagger)\.(?:json|ya?ml)$", re.IGN
 _IGNORED = {".git", ".github", "node_modules", ".venv", "tests", "test"}
 
 
+class _OpenApiLoader(yaml.SafeLoader):
+    """OpenAPI date examples are JSON strings, not Python datetime objects."""
+
+    def timestamp(self, node: yaml.ScalarNode) -> str:
+        return self.construct_scalar(node)
+
+
+_OpenApiLoader.add_constructor("tag:yaml.org,2002:timestamp", _OpenApiLoader.timestamp)
+
+
 def _document(path: Path, root: Path) -> dict[str, Any]:
     data = (
         json.loads(path.read_text())
         if path.suffix.lower() == ".json"
-        else yaml.safe_load(path.read_text())
+        else yaml.load(path.read_text(), Loader=_OpenApiLoader)
     )
     relative = path.relative_to(root)
     if not isinstance(data, dict) or not isinstance(data.get("paths"), dict):

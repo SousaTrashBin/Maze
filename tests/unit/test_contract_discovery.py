@@ -7,11 +7,40 @@ from pathlib import Path
 
 import yaml
 
+from orchestrator.core.application import ContractDocument
 from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageReason
 
 
 class ContractDiscoveryTests(unittest.TestCase):
+    def test_yaml_date_examples_remain_json_strings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "pom.xml").write_text("<project><artifactId>example</artifactId></project>")
+            (root / "openapi.yaml").write_text(
+                "openapi: 3.0.3\npaths: {}\ncomponents:\n  examples:\n"
+                "    date: {value: 2022-03-10}\n"
+                "    timestamp: {value: 2022-03-10T16:15:50Z}\n"
+                "    offset: {value: 2022-03-10T16:15:50+02:00}\n"
+                "    quoted: {value: '2022-03-10'}\n"
+                "    number: {value: 42}\n"
+                "    boolean: {value: true}\n"
+                "    absent: {value: null}\n"
+            )
+            schema = OpenApiSpecRepository().load(root)["."]
+            expected = {
+                "date": {"value": "2022-03-10"},
+                "timestamp": {"value": "2022-03-10T16:15:50Z"},
+                "offset": {"value": "2022-03-10T16:15:50+02:00"},
+                "quoted": {"value": "2022-03-10"},
+                "number": {"value": 42},
+                "boolean": {"value": True},
+                "absent": {"value": None},
+            }
+            self.assertEqual(schema["components"]["examples"], expected)
+            self.assertEqual(ContractDocument.from_schema(".", schema).decode(), schema)
+            self.assertNotIsInstance(yaml.safe_load("value: 2022-03-10")["value"], str)
+
     def test_generated_aliases_manifest_and_ambiguity_are_conservative(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
