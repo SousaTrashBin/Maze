@@ -24,7 +24,7 @@ adapter protocol. JSON object member order is not part of that protocol.
 | `maze.facts.HttpCallExtractor`, `HttpReceiverResolver` | Loop calls, HTTP calls and receiver provenance |
 | `maze.facts.RequestExtractor` | Request-body and validation facts |
 | `maze.facts.MessagingExtractor` | Messaging bindings and explicit unsupported patterns |
-| `maze.facts.DtoExtractor` | Flat DTO/record fields and unsupported-shape limits |
+| `maze.facts.DtoExtractor` | Public DTO/record wire fields, concrete element types and unsupported-shape limits |
 | `maze.openapi.OpenApiInputs` | Framework selection and ordered application/dependency inputs |
 | `maze.openapi.ClassIndexer` | Directory/JAR indexing, duplicate detection and application ownership |
 | `maze.openapi.OpenApiGenerator` | Tooling-only SmallRye scanner configuration and JSON output |
@@ -51,3 +51,10 @@ For maintenance:
 Use explicit imports and Google Java Format style for Java sources. Existing
 integration fixtures exercise the actual pinned analyzers; integrity regressions
 also reject changed, missing or additional helper modules and compiled classes.
+
+DTO wire facts include qualified Jackson property names, ignore/access direction,
+recursive concrete object/array/List/Set types and explicit unknown elements.
+Beans, inheritance, maps and arbitrary generic DTOs retain limits. Python binds
+those facts to service-owned serializer dependency/customization evidence; the
+Java helper does not establish runtime converter selection. Preparation schema 22
+requires the new fields and rejects incompatible older bundles.

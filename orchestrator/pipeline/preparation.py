@@ -82,6 +82,7 @@ def rules_fingerprint() -> str:
             "databases.py",
             "maven.py",
             "java_inputs.py",
+            "serialization.py",
             "contracts.py",
             "openapi_generation.py",
             "autooas.py",
@@ -223,6 +224,10 @@ class PreparedAnalysis:
         return cache
 
     def verify(self) -> None:
+        from orchestrator.core.java_facts import verify_serializers
+
+        with extraction_scope(self.cache):
+            verify_serializers(self.cache.target, self.model.rest.dtos, self.services)
         verify_resilience(self.cache.target, self.services, self.model.rest, self.model.resilience)
         if self.cache.deployment_context is not None:
             self.cache.deployment_context.verify()

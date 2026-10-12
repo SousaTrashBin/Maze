@@ -47,6 +47,7 @@ from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.protobuf import bundle_from_dict, bundle_to_dict
 from orchestrator.core.rest import HttpClientBinding, RestExtraction, RestOperation
 from orchestrator.core.scanner import SemgrepFinding, SemgrepScan
+from orchestrator.core.serialization import SerializerKind
 from orchestrator.core.services import Service, owner
 from orchestrator.core.toolchain import tool_versions
 from orchestrator.core.topology import (
@@ -59,7 +60,7 @@ from orchestrator.core.topology import (
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation import PreparedAnalysis
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {
@@ -377,8 +378,10 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         JavaDto(
             **{
                 **dto,
-                "fields": tuple(JavaField(**f) for f in dto["fields"]),
+                "fields": tuple(JavaField.parse(f) for f in dto["fields"]),
                 "limits": tuple(dto["limits"]),
+                "serializer": SerializerKind(dto["serializer"]),
+                "serializer_evidence": tuple(dto["serializer_evidence"]),
             }
         )
         for dto in data["java_dtos"]

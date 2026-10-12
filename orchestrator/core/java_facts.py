@@ -1,6 +1,9 @@
 """JavaParser DTO facts, scoped per service and immutable across analysis jobs."""
 
+from __future__ import annotations
+
 import json
+import re
 import tempfile
 from dataclasses import dataclass
 from enum import StrEnum
@@ -17,8 +20,71 @@ from orchestrator.core.java_inputs import (
     verify_inputs,
 )
 from orchestrator.core.scanner import ScanError
+from orchestrator.core.serialization import SerializerKind, serializer_context
 from orchestrator.core.services import Service, owner
 from orchestrator.core.toolchain import run_tool
+
+
+@dataclass(frozen=True, slots=True)
+class JavaType:
+    kind: str
+    name: str
+    element: JavaType | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            self.kind not in {"named", "array", "unknown"}
+            or not isinstance(self.name, str)
+            or not self.name
+            or (self.kind == "array") != isinstance(self.element, JavaType)
+        ):
+            raise ValueError("Invalid Java wire type")
+
+    @classmethod
+    def parse(cls, value: Any, depth: int = 0) -> JavaType:
+        if depth > 64 or not isinstance(value, dict) or set(value) != {"kind", "name", "element"}:
+            raise ValueError("Malformed Java wire type")
+        return cls(
+            value["kind"],
+            value["name"],
+            cls.parse(value["element"], depth + 1) if value["element"] is not None else None,
+        )
+
+
+def wire_type(name: str, depth: int = 0) -> JavaType:
+    """Normalize only resolved concrete names and supported array/List/Set spellings."""
+    name = name.strip()
+    if depth >= 64 or name.startswith("?") or not name:
+        return JavaType("unknown", name or "unresolved")
+    if name.endswith("[]"):
+        return JavaType("array", name, wire_type(name[:-2], depth + 1))
+    collection = re.fullmatch(r"java\.util\.(?:List|Set)<(.+)>", name)
+    if collection:
+        nesting = 0
+        for character in collection[1]:
+            if character == "," and nesting == 0:
+                break
+            nesting += (character == "<") - (character == ">")
+            if nesting < 0:
+                break
+        else:
+            if nesting == 0:
+                return JavaType("array", name, wire_type(collection[1], depth + 1))
+    if not re.fullmatch(r"[\w.$]+", name) or name in {"java.util.List", "java.util.Set"}:
+        return JavaType("unknown", name)
+    return JavaType("named", name)
+
+
+def shape_agrees(actual: JavaType, expected: JavaType) -> bool:
+    if actual.name != expected.name:
+        return False
+    if actual.kind == "unknown":
+        return True
+    if actual.kind != expected.kind:
+        return False
+    return actual.element is None or (
+        expected.element is not None and shape_agrees(actual.element, expected.element)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +92,65 @@ class JavaField:
     name: str
     type: str
     line: int
+    wire_name: str = ""
+    serialize: bool | None = True
+    deserialize: bool | None = True
+    jackson: bool = False
+    shape: JavaType | None = None
+    limits: tuple[str, ...] = ()
+
+    @property
+    def property_name(self) -> str:
+        return self.wire_name or self.name
+
+    @classmethod
+    def parse(cls, value: Any) -> JavaField:
+        if (
+            not isinstance(value, dict)
+            or set(value)
+            != {
+                "name",
+                "type",
+                "line",
+                "wire_name",
+                "serialize",
+                "deserialize",
+                "jackson",
+                "shape",
+                "limits",
+            }
+            or not all(
+                isinstance(value[k], str) and value[k] for k in ("name", "type", "wire_name")
+            )
+            or type(value["line"]) is not int
+            or value["line"] < 1
+            or any(
+                value[k] is not None and type(value[k]) is not bool
+                for k in ("serialize", "deserialize")
+            )
+            or type(value["jackson"]) is not bool
+            or not isinstance(value["limits"], list)
+            or not all(isinstance(v, str) and v for v in value["limits"])
+        ):
+            raise ValueError("Malformed Java wire field")
+        shape = JavaType.parse(value["shape"])
+        if (
+            not shape_agrees(shape, wire_type(value["type"]))
+            or (
+                not value["jackson"]
+                and not value["limits"]
+                and (
+                    value["wire_name"] != value["name"]
+                    or value["serialize"] is not True
+                    or value["deserialize"] is not True
+                )
+            )
+            or (
+                not value["limits"] and (value["serialize"] is None or value["deserialize"] is None)
+            )
+        ):
+            raise ValueError("Wire field metadata disagrees with its type/annotation evidence")
+        return cls(**{**value, "shape": shape, "limits": tuple(value["limits"])})
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +161,27 @@ class JavaDto:
     name: str
     fields: tuple[JavaField, ...]
     limits: tuple[str, ...] = ()
+    serializer: SerializerKind = SerializerKind.UNKNOWN
+    serializer_evidence: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.serializer, SerializerKind)
+            or not all(isinstance(v, str) and v for v in self.serializer_evidence)
+            or not all(isinstance(v, str) and v for v in self.limits)
+        ):
+            raise ValueError("Invalid DTO serialization evidence")
+
+
+def verify_serializers(
+    root: Path, dtos: tuple[JavaDto, ...], services: tuple[Service, ...]
+) -> None:
+    """Bind saved model selection to the dependency evidence rather than trusting a label."""
+    contexts = {s.name: serializer_context(root, s, services) for s in services}
+    for dto in dtos:
+        kind, evidence = contexts[dto.service]
+        if dto.serializer_evidence != evidence or dto.serializer is not kind:
+            raise ValueError("Prepared serializer selection disagrees with its source evidence")
 
 
 class JavaResponseKind(StrEnum):
@@ -231,6 +377,7 @@ async def _extract_java(
     payloads: list[JavaPayload] = []
     for service, analysis_inputs in zip(services, inputs, strict=True):
         directory = (target / service.root).resolve()
+        serializer, serializer_evidence = serializer_context(target, service, services)
         validate_dependencies(target, analysis_inputs)
         coverage.extend(dependency_coverage(analysis_inputs))
         # Target JARs are solver inputs, never entries on the analyzer's runtime classpath.
@@ -583,14 +730,22 @@ async def _extract_java(
                     CoverageIssue(CoverageReason.UNSUPPORTED, relative, line, str(row["problem"]))
                 )
                 continue
-            fields = tuple(
-                JavaField(str(f["name"]), str(f["type"]), int(f["line"])) for f in row["fields"]
-            )
+            try:
+                fields = tuple(JavaField.parse(f) for f in row["fields"])
+            except (ValueError, TypeError, KeyError) as exc:
+                raise ScanError("JavaParser returned malformed wire fields") from exc
             if len({f.name for f in fields}) != len(fields) or any(f.line < 1 for f in fields):
                 raise ScanError("JavaParser returned invalid DTO fields")
             dtos.append(
                 JavaDto(
-                    service.name, relative, line, str(row["name"]), fields, tuple(row["limits"])
+                    service.name,
+                    relative,
+                    line,
+                    str(row["name"]),
+                    fields,
+                    tuple(row["limits"]),
+                    serializer,
+                    serializer_evidence,
                 )
             )
     verify_inputs(target, inputs, services)

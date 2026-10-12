@@ -83,74 +83,13 @@ def _compare(
             *scalar_gaps,
             "Request value nullability and numeric representation are not established.",
         )
-    candidates = [d for d in dtos if d.service == call.source and d.name == name]
-    if len(candidates) != 1:
-        return (), ("Consumer request DTO declaration is missing, generic or ambiguous.",)
-    dto = candidates[0]
-    if dto.limits:
-        return (), dto.limits
-    if schema.get("type") != "object" or _COMPOSITION.intersection(schema):
-        return (), ("Request DTO comparison requires a plain object schema.",)
-    properties = schema.get("properties", {})
-    required = schema.get("required", [])
-    if (
-        not isinstance(properties, dict)
-        or not isinstance(required, list)
-        or not all(isinstance(n, str) for n in required)
-    ):
-        return (), ("Producer request object properties or required fields are malformed.",)
-    issues: list[RequestIssue] = []
-    gaps: list[str] = []
-    fields = {f.name for f in dto.fields}
-    for field_name in required:
-        value = _resolve(properties.get(field_name), spec)
-        if value is None or value.get("readOnly") or _COMPOSITION.intersection(value):
-            gaps.append(
-                f"Required request field {field_name} schema or serialization direction is unresolved."
-            )
-        elif field_name not in fields:
-            issues.append(
-                RequestIssue(
-                    f"{call.destination} requires request field {field_name}, absent from consumer DTO {dto.name}."
-                )
-            )
-    for field in dto.fields:
-        value = _resolve(properties.get(field.name), spec)
-        if value is None:
-            if schema.get("additionalProperties") is False:
-                gaps.append(
-                    f"Producer rejects undeclared request field {field.name}; whether it is serialized is unknown."
-                )
-            continue
-        if value.get("readOnly"):
-            gaps.append(
-                f"Request field {field.name} is read-only in the producer schema; serialization is unknown."
-            )
-            continue
-        compatible, limits = _shape(field.type, value)
-        gaps.extend(f"Request field {field.name}: {g}" for g in limits)
-        if compatible is False:
-            issues.append(
-                _type_issue(
-                    (
-                        ReportFragment(f"{call.destination} request field "),
-                        ReportFragment(field.name, emphasis=True),
-                        ReportFragment(" ("),
-                        ReportFragment(value["type"], emphasis=True),
-                        ReportFragment(") is incompatible with consumer "),
-                        ReportFragment(f"{dto.name}.{field.name}", emphasis=True),
-                        ReportFragment(" ("),
-                        ReportFragment(field.type, emphasis=True),
-                        ReportFragment(")."),
-                    ),
-                    file=dto.file,
-                    line=field.line,
-                )
-            )
-    gaps.append(
-        "Request DTO field presence, nullability, value constraints and custom serializer behavior are not established."
+    from orchestrator.logical_analysis.contract_analysis.openapi_compatibility import (
+        SchemaDirection,
     )
-    return tuple(issues), tuple(dict.fromkeys(gaps))
+    from orchestrator.logical_analysis.contract_analysis.wire_compatibility import compare_wire
+
+    issues, gaps = compare_wire(call, dtos, schema, spec, SchemaDirection.REQUEST)
+    return tuple(RequestIssue(i.message, i.fragments, i.file, i.line) for i in issues), gaps
 
 
 def compare_request(
