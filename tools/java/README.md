@@ -1,12 +1,12 @@
 # MAZE Java helpers
 
-This Java 17 helper run as isolated analyzer processes. They parse source or
+These Java 17 helpers run as isolated analyzer processes. They parse source or
 index supplied bytecode without loading target application classes. Dependency
 versions and checksums remain in the repository's `toolchain.lock.json`;
-`make setup-tools` compiles the helper with annotation processing disabled.
+`make setup-tools` compiles both helpers with annotation processing disabled.
 No Maven or Gradle project is needed to build the helpers.
 
-`MazeJavaFacts` remains the process entry point. Their arguments,
+`MazeJavaFacts` and `MazeOpenApi` remain the process entry points. Their arguments,
 JSON keys, array ordering, explicit nulls and failure behavior form the Python
 adapter protocol. JSON object member order is not part of that protocol.
 
@@ -22,6 +22,9 @@ adapter protocol. JSON object member order is not part of that protocol.
 | `maze.facts.RequestExtractor` | Request-body and validation facts |
 | `maze.facts.MessagingExtractor` | Messaging bindings and explicit unsupported patterns |
 | `maze.facts.DtoExtractor` | Flat DTO/record fields and unsupported-shape limits |
+| `maze.openapi.OpenApiInputs` | Framework selection and ordered application/dependency inputs |
+| `maze.openapi.ClassIndexer` | Directory/JAR indexing, duplicate detection and application ownership |
+| `maze.openapi.OpenApiGenerator` | Tooling-only SmallRye scanner configuration and JSON output |
 
 Implementation classes are package-private; only the analyzer facades are public.
 Immutable rule sets, media mappings and defaults live beside their owning logic.
