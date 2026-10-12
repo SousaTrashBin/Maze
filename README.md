@@ -307,6 +307,8 @@ serializers, streaming shapes and complete response behavior remain unknown.
 Provider/spec drift checks supported positive operation inventories; schema/serialization drift and security/energy pillars remain unimplemented.
 The fork preserves the upstream Apache-2.0 license and academic attribution.
 
+Use `prepare`/`run --deployment-context` to select reviewed profiles, configuration, environment values, and routing. Native and research engines retain context identities and explicit uncertainty; runtime configuration is not proven. See the [deployment guide](examples/deployment/README.md).
+
 ## Scope and limitations
 
 MAZE uses static source evidence and existing contracts. In particular:
