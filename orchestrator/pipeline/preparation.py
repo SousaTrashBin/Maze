@@ -38,7 +38,7 @@ from orchestrator.core.resilience import extract_resilience, verify_resilience
 from orchestrator.core.rest import extract_rest, with_java_facts
 from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.services import Service, discover_services, owner
-from orchestrator.core.source import rule_path
+from orchestrator.core.source import rule_path, source_excerpt
 from orchestrator.core.topology import (
     UnresolvedCall,
     architecture_call_coverage,
@@ -71,6 +71,9 @@ def rules_fingerprint() -> str:
         core / name
         for name in (
             "scanner.py",
+            "source.py",
+            "presentation.py",
+            "rules.py",
             "services.py",
             "config.py",
             "deployment.py",
@@ -230,6 +233,16 @@ class PreparedAnalysis:
                 raise ValueError("Prepared deployment coverage is incomplete")
         if fingerprint(self.cache.target) != self.source_fingerprint:
             raise ValueError("Prepared source changed; rerun preparation")
+        for operation in self.model.rest.operations:
+            for source in operation.routing_sources:
+                if source.line < operation.line or source_excerpt(
+                    self.cache.target,
+                    operation.file,
+                    source.line,
+                    operation.source,
+                    end_line=source.line + len(source.content.splitlines()) - 1,
+                ) != (source,):
+                    raise ValueError("Prepared REST routing excerpt disagrees with its source")
         if rules_fingerprint() != self.rule_fingerprint:
             raise ValueError("Prepared rules changed; rerun preparation")
         if self.baseline is not None and fingerprint(self.baseline) != self.baseline_fingerprint:
