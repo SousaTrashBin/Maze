@@ -128,7 +128,9 @@ class StructuralTopologyTests(unittest.IsolatedAsyncioTestCase):
             extraction = await rest_facts(target)
             calls = [op for op in extraction.operations if op.source == "orders"]
             self.assertEqual(len(calls), 1)
-            self.assertEqual((calls[0].path, calls[0].response_type), ("/items", "Integer"))
+            self.assertEqual(
+                (calls[0].path, calls[0].response_type), ("/items", "java.lang.Integer")
+            )
             result = await RestCompatibilityValidator().validate(target)
             self.assertTrue(
                 any(
