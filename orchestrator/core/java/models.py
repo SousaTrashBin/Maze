@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Any
 
 from orchestrator.core.coverage import CoverageIssue
-from orchestrator.core.serialization import SerializerKind
+from orchestrator.core.java.serialization import SerializerKind
 
 
 @dataclass(frozen=True, slots=True)

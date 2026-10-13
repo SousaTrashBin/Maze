@@ -120,7 +120,10 @@ class MicroFreshenerTests(unittest.IsolatedAsyncioTestCase):
                     return await run_tool(*args, **kwargs)
 
                 with (
-                    patch("orchestrator.core.microfreshener.run_tool", side_effect=capture),
+                    patch(
+                        "orchestrator.core.integrations.microfreshener.adapter.run_tool",
+                        side_effect=capture,
+                    ),
                     patch(
                         "orchestrator.core.tooling.semgrep._scan", new_callable=AsyncMock
                     ) as scanner,
@@ -186,7 +189,10 @@ class MicroFreshenerTests(unittest.IsolatedAsyncioTestCase):
                 (ScanError("Engine unavailable"), TimeoutError("Timed out"))
             ):
                 output = root / f"failure-{index}"
-                with patch("orchestrator.core.microfreshener.run_tool", side_effect=error):
+                with patch(
+                    "orchestrator.core.integrations.microfreshener.adapter.run_tool",
+                    side_effect=error,
+                ):
                     self.assertEqual(await run_pilot(prepared, output), 1)
                 data = json.loads((output / "microfreshener.json").read_text())
                 self.assertEqual(data["results"][0]["status"], "INCOMPLETE")
@@ -194,7 +200,8 @@ class MicroFreshenerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(data["evidence_fingerprint"])
                 self.assertEqual(data["refactoring_suggestions"], [])
             with patch(
-                "orchestrator.core.microfreshener.run_tool", side_effect=asyncio.CancelledError
+                "orchestrator.core.integrations.microfreshener.adapter.run_tool",
+                side_effect=asyncio.CancelledError,
             ):
                 with self.assertRaises(asyncio.CancelledError):
                     await run_pilot(prepared, root / "cancelled")

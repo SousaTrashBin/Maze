@@ -9,11 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
-from orchestrator.core.config import read_config
-from orchestrator.core.deployment import DestinationKind, GatewayRoute, load_context
-from orchestrator.core.resolution import ServiceResolver, expand
-from orchestrator.core.rest import _client_url
-from orchestrator.core.services import Service
+from orchestrator.core.communication.http import _client_url
+from orchestrator.core.discovery.config import read_config
+from orchestrator.core.discovery.deployment import DestinationKind, GatewayRoute, load_context
+from orchestrator.core.discovery.resolution import ServiceResolver, expand
+from orchestrator.core.discovery.services import Service
 
 
 def manifest(root: Path, *, framework="quarkus", environment=None, routes=None):

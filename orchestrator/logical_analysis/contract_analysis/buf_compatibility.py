@@ -5,7 +5,7 @@ from pathlib import Path
 
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.buf_contracts import compare_buf
+from orchestrator.core.contracts.buf import compare_buf
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.results import ValidationResult
 from orchestrator.core.source import source_excerpt

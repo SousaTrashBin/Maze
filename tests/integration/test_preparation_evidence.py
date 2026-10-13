@@ -141,7 +141,9 @@ class PreparationEvidenceTests(unittest.IsolatedAsyncioTestCase):
             artifact = target.parent / "fingerprint.json"
             prepared.save(artifact)
             read_bytes = Path.read_bytes
-            resolver = Path(__file__).resolve().parents[2] / "orchestrator/core/resolution.py"
+            resolver = (
+                Path(__file__).resolve().parents[2] / "orchestrator/core/discovery/resolution.py"
+            )
 
             def changed(path):
                 data = read_bytes(path)

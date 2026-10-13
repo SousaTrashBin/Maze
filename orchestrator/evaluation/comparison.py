@@ -11,13 +11,13 @@ from time import perf_counter
 from typing import Any
 
 from orchestrator.core.analysis.runner import run_validators
-from orchestrator.core.openapi_generation import (
+from orchestrator.core.contracts.generation import (
     ContractSource,
     GenerationEngine,
     generation_requests,
 )
+from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.results import ValidationResult
-from orchestrator.core.services import discover_services
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import tool_versions
 from orchestrator.evaluation.engine import detector_fingerprint, detector_for

@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.core.contracts import OpenApiSpecRepository
-from orchestrator.core.resolution import ServiceResolver, service_alias_key
+from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
+from orchestrator.core.discovery.resolution import ServiceResolver, service_alias_key
 
 
 class ServiceNamingTests(unittest.TestCase):

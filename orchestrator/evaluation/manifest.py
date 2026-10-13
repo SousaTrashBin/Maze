@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.core.coverage import CoverageReason
+from orchestrator.core.discovery.services import discover_services, owner
 from orchestrator.core.results import Severity
 from orchestrator.core.rules import is_rule_id
-from orchestrator.core.services import discover_services, owner
 
 
 class Detector(StrEnum):

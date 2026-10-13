@@ -5,10 +5,10 @@ import unittest
 from dataclasses import replace
 
 from orchestrator.cli.groups import issue_groups
-from orchestrator.core.buf_contracts import compare_buf, extract_buf
-from orchestrator.core.java_facts import extract_java
+from orchestrator.core.contracts.buf import compare_buf, extract_buf
+from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult
-from orchestrator.core.services import discover_services
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,

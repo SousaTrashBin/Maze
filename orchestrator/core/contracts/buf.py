@@ -9,10 +9,10 @@ from typing import Any
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.diagnostics import buf_message
+from orchestrator.core.discovery.services import IGNORED, Service, discover_services, owner
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId, external_rule_id
-from orchestrator.core.services import IGNORED, Service, discover_services, owner
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import run_tool
 

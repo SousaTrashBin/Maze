@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 import yaml
 
-from orchestrator.core.rest import rest_facts
-from orchestrator.core.topology import extract_topology
+from orchestrator.core.communication.http import rest_facts
+from orchestrator.core.communication.topology import extract_topology
 from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contract_analysis.controller_layering import (
     ControllerLayeringValidator,

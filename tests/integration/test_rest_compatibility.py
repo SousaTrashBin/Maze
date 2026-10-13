@@ -11,11 +11,11 @@ from orchestrator.cli.groups import ReportView
 from orchestrator.cli.markdown import MarkdownReporter
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.analysis.cache import extraction_scope
-from orchestrator.core.java_facts import extract_java
-from orchestrator.core.java_types import JavaResponseKind
-from orchestrator.core.rest import rest_facts
+from orchestrator.core.communication.http import rest_facts
+from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.extraction import extract_java
+from orchestrator.core.java.models import JavaResponseKind
 from orchestrator.core.results import AnalysisReport
-from orchestrator.core.services import discover_services
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )

@@ -6,13 +6,13 @@ from pathlib import Path
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.application import ContractDocument
-from orchestrator.core.java_types import JavaEndpoint
-from orchestrator.core.openapi_generation import (
+from orchestrator.core.communication.http import RestExtraction
+from orchestrator.core.contracts.generation import (
     GeneratedContract,
     GenerationEngine,
     GenerationInput,
 )
-from orchestrator.core.rest import RestExtraction
+from orchestrator.core.java.models import JavaEndpoint
 from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
     ProviderSpecDriftValidator,
 )

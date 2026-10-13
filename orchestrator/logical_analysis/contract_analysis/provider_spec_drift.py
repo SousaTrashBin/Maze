@@ -7,11 +7,11 @@ from typing import Any
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.contracts.generation import GenerationEngine, generation_coverage
+from orchestrator.core.contracts.openapi_schema import effective_operation_paths
+from orchestrator.core.contracts.openapi_schema import resolve_schema as _resolve
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.java_types import JavaEndpoint
-from orchestrator.core.openapi import effective_operation_paths
-from orchestrator.core.openapi import resolve_schema as _resolve
-from orchestrator.core.openapi_generation import GenerationEngine, generation_coverage
+from orchestrator.core.java.models import JavaEndpoint
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId

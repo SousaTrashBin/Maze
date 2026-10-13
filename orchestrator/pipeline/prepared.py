@@ -9,19 +9,19 @@ from typing import Any
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.application import ApplicationModel, ContractDocument, MavenModule
-from orchestrator.core.buf_contracts import BufFacts
-from orchestrator.core.code2dfd import verify_architecture, verify_binding_agreement
-from orchestrator.core.deployment import context_coverage
-from orchestrator.core.java_inputs import dependency_coverage
-from orchestrator.core.openapi_generation import (
+from orchestrator.core.communication.resilience import verify_resilience
+from orchestrator.core.communication.topology import architecture_call_coverage, architecture_calls
+from orchestrator.core.contracts.buf import BufFacts
+from orchestrator.core.contracts.generation import (
     ContractSource,
     generation_coverage,
     verify_generated,
 )
-from orchestrator.core.resilience import verify_resilience
-from orchestrator.core.services import Service
+from orchestrator.core.discovery.deployment import context_coverage
+from orchestrator.core.discovery.services import Service
+from orchestrator.core.integrations.code2dfd import verify_architecture, verify_binding_agreement
+from orchestrator.core.java.inputs import dependency_coverage
 from orchestrator.core.source import source_excerpt
-from orchestrator.core.topology import architecture_call_coverage, architecture_calls
 from orchestrator.pipeline.identity import fingerprint, rules_fingerprint
 from orchestrator.pipeline.java_dependencies import verify_java_inputs
 
@@ -65,7 +65,7 @@ class PreparedAnalysis:
         return self.analysis_context().legacy_cache()
 
     def verify(self) -> None:
-        from orchestrator.core.java_facts import verify_serializers
+        from orchestrator.core.java.extraction import verify_serializers
 
         verify_serializers(self.cache.target, self.model.rest.dtos, self.services, cache=self.cache)
         verify_resilience(self.cache.target, self.services, self.model.rest, self.model.resilience)

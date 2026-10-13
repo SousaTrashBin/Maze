@@ -5,17 +5,27 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from orchestrator.core.buf_contracts import BufFacts, ProtoImage, proto_source_path
 from orchestrator.core.capabilities import CapabilityStatus, ExtractionCapability
+from orchestrator.core.communication.http import HttpClientBinding, RestExtraction, RestOperation
+from orchestrator.core.communication.resilience import ClientResilience
+from orchestrator.core.contracts.buf import BufFacts, ProtoImage, proto_source_path
+from orchestrator.core.contracts.generation import (
+    GeneratedContract,
+    GenerationEngine,
+    GenerationInput,
+)
+from orchestrator.core.contracts.protobuf import ProtoBundle
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.java_inputs import (
+from orchestrator.core.discovery.maven import MavenDependency, MavenPlugin, MavenProject
+from orchestrator.core.discovery.services import Service, owner
+from orchestrator.core.java.inputs import (
     JavaAnalysisInputs,
     JavaDependencyArtifact,
     JavaInputIdentity,
     JavaResolutionContext,
     JavaResolutionState,
 )
-from orchestrator.core.java_types import (
+from orchestrator.core.java.models import (
     JavaController,
     JavaDto,
     JavaEndpoint,
@@ -24,18 +34,8 @@ from orchestrator.core.java_types import (
     JavaPayload,
     JavaResponseKind,
 )
-from orchestrator.core.maven import MavenDependency, MavenPlugin, MavenProject
-from orchestrator.core.openapi_generation import (
-    GeneratedContract,
-    GenerationEngine,
-    GenerationInput,
-)
+from orchestrator.core.java.serialization import SerializerKind
 from orchestrator.core.presentation import SourceExcerpt
-from orchestrator.core.protobuf import ProtoBundle
-from orchestrator.core.resilience import ClientResilience
-from orchestrator.core.rest import HttpClientBinding, RestExtraction, RestOperation
-from orchestrator.core.serialization import SerializerKind
-from orchestrator.core.services import Service, owner
 from orchestrator.core.source import contained
 
 
@@ -107,13 +107,13 @@ def decode_http(
         )
         for dto in data["java_dtos"]
     )
-    from orchestrator.core.deployment import DestinationKind
+    from orchestrator.core.discovery.deployment import DestinationKind
 
     clients = tuple(
         HttpClientBinding(**{**row, "destination_kind": DestinationKind(row["destination_kind"])})
         for row in data["http_clients"]
     )
-    from orchestrator.core.resilience import ClientResilience, ProtectionEvidence
+    from orchestrator.core.communication.resilience import ClientResilience, ProtectionEvidence
 
     resilience = tuple(
         ClientResilience(
@@ -372,7 +372,7 @@ def verify_protobuf(
     if buf.baseline_images and baseline is None:
         raise ValueError("Prepared baseline protobuf descriptors lack a baseline")
     if baseline is not None:
-        from orchestrator.core.services import discover_services
+        from orchestrator.core.discovery.services import discover_services
 
         baseline_services = discover_services(baseline)
         for image in buf.baseline_images:

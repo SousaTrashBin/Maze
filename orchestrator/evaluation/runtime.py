@@ -15,7 +15,7 @@ from xml.etree import ElementTree as ET
 
 import yaml
 
-from orchestrator.core.oasdiff import require_internal_refs
+from orchestrator.core.contracts.oasdiff import require_internal_refs
 from orchestrator.evaluation.traces import read_traces
 from orchestrator.pipeline.identity import fingerprint, rules_fingerprint
 

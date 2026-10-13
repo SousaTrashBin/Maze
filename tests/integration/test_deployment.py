@@ -10,9 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
-from orchestrator.core.deployment import DestinationKind, load_context
-from orchestrator.core.openapi_generation import ContractSource
-from orchestrator.core.rest import rest_facts
+from orchestrator.core.communication.http import rest_facts
+from orchestrator.core.contracts.generation import ContractSource
+from orchestrator.core.discovery.deployment import DestinationKind, load_context
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.models import Pillar
@@ -250,7 +250,7 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
             loaded = PreparedAnalysis.load(base / "external", base / "relocated")
             self.assertEqual(loaded.preparation_fingerprint, external.preparation_fingerprint)
             with patch(
-                "orchestrator.core.topology.extract_code2dfd",
+                "orchestrator.core.communication.topology.extract_code2dfd",
                 side_effect=AssertionError("No rerun"),
             ):
                 report = await analyze(loaded, Pillar.LOGICAL)

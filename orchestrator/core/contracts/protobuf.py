@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.services import IGNORED, Service, discover_services, owner
+from orchestrator.core.discovery.services import IGNORED, Service, discover_services, owner
 
 TOKEN = re.compile(r'\s+|//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|[A-Za-z_][\w.]*|\d+|[{}();=]', re.S)
 SCALARS = frozenset(

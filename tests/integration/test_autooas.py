@@ -10,13 +10,13 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.autooas import generate_autooas
-from orchestrator.core.openapi_generation import (
+from orchestrator.core.contracts.generation import (
     ContractSource,
     GenerationEngine,
     generate_contracts,
 )
-from orchestrator.core.services import discover_services
+from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.integrations.autooas import generate_autooas
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import TOOLS, tool_command
 from orchestrator.pipeline.analysis import analyze
@@ -188,7 +188,7 @@ class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(loaded.model.generated_contracts, generated)
             self.assertEqual(loaded.preparation_fingerprint, prepared.preparation_fingerprint)
             with patch(
-                "orchestrator.core.openapi_generation.generate_autooas",
+                "orchestrator.core.contracts.generation.generate_autooas",
                 side_effect=AssertionError("Analysis must reuse prepared evidence"),
             ):
                 report = await analyze(loaded, Pillar.LOGICAL)

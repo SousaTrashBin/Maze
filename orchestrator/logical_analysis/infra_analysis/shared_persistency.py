@@ -2,7 +2,7 @@ from collections import defaultdict
 
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.databases import DatabaseExtraction, normalize_database
+from orchestrator.core.persistence.databases import DatabaseExtraction, normalize_database
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId

@@ -7,9 +7,10 @@ from typing import Any
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.communication.http import RestOperation
+from orchestrator.core.contracts.openapi_schema import effective_operation_paths
+from orchestrator.core.contracts.openapi_schema import resolve_schema as _resolve
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.openapi import effective_operation_paths
-from orchestrator.core.openapi import resolve_schema as _resolve
 from orchestrator.core.presentation import (
     FindingPresentation,
     ReportEntity,
@@ -17,7 +18,6 @@ from orchestrator.core.presentation import (
     ResponseComparison,
     SourceExcerpt,
 )
-from orchestrator.core.rest import RestOperation
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt

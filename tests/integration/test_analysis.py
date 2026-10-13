@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock, patch
 import yaml
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.communication.http import rest_facts
+from orchestrator.core.contracts.protobuf import extract_protobuf
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.protobuf import extract_protobuf
-from orchestrator.core.rest import rest_facts
 from orchestrator.core.results import AnalysisStatus, Severity
 from orchestrator.core.tooling.semgrep import run_semgrep
 from orchestrator.evaluation.engine import evaluate
@@ -80,7 +80,7 @@ class GraphIntegrationTests(unittest.IsolatedAsyncioTestCase):
             extraction_scope(ExtractionCache(target)),
             patch.dict(os.environ, tool_environment()),
             patch(
-                "orchestrator.core.topology.run_semgrep",
+                "orchestrator.core.communication.topology.run_semgrep",
                 new=AsyncMock(wraps=run_semgrep),
             ) as scan,
         ):

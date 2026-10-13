@@ -7,11 +7,11 @@ import networkx as nx
 
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.communication.topology import ServiceCall
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
-from orchestrator.core.topology import ServiceCall
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 
 

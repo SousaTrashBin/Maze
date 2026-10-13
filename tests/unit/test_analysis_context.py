@@ -14,8 +14,8 @@ from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.analysis.context_validator import ContextValidator
 from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.application import ApplicationModel, MavenModule
-from orchestrator.core.protobuf import ProtoBundle
-from orchestrator.core.rest import RestExtraction
+from orchestrator.core.communication.http import RestExtraction
+from orchestrator.core.contracts.protobuf import ProtoBundle
 from orchestrator.core.tooling.semgrep import SemgrepScan
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 from orchestrator.logical_analysis.graph_analysis.message_chains import MessageChainsValidator

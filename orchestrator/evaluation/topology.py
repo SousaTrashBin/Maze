@@ -6,8 +6,8 @@ from typing import Any
 
 import networkx as nx
 
-from orchestrator.core.code2dfd import FlowKind
-from orchestrator.core.deployment import DestinationKind
+from orchestrator.core.discovery.deployment import DestinationKind
+from orchestrator.core.integrations.code2dfd import FlowKind
 from orchestrator.core.results import ValidationResult
 from orchestrator.evaluation.manifest import ExpectedDependency, ExpectedUnresolved, LabeledCase
 from orchestrator.evaluation.results import relative_location

@@ -3,10 +3,10 @@
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
-from orchestrator.core.compose import read_compose
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.discovery.compose import read_compose
+from orchestrator.core.discovery.services import Service, owner
 from orchestrator.core.presentation import SourceExcerpt
-from orchestrator.core.services import Service, owner
 
 
 @dataclass(frozen=True, slots=True)

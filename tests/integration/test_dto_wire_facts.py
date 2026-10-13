@@ -5,9 +5,9 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from orchestrator.core.java_facts import extract_java, verify_serializers
-from orchestrator.core.serialization import SerializerKind, serializer_context
-from orchestrator.core.services import discover_services
+from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.extraction import extract_java, verify_serializers
+from orchestrator.core.java.serialization import SerializerKind, serializer_context
 
 
 class DtoWireFactsTests(unittest.IsolatedAsyncioTestCase):

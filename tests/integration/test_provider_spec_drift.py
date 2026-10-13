@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.analysis.cache import extraction_scope
-from orchestrator.core.openapi_generation import ContractSource
+from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.evaluation.engine import evaluate
 from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
     ProviderSpecDriftValidator,
@@ -70,7 +70,8 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     PreparedAnalysis.load(root / "prepared", target)
                 with patch(
-                    "orchestrator.core.autooas.run_tool", side_effect=asyncio.CancelledError
+                    "orchestrator.core.integrations.autooas.run_tool",
+                    side_effect=asyncio.CancelledError,
                 ):
                     with self.assertRaises(asyncio.CancelledError):
                         await prepare(

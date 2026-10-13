@@ -9,15 +9,15 @@ from typing import Any
 
 from orchestrator.core.analysis.cache import ExtractionCache, current_cache
 from orchestrator.core.coverage import CoverageIssue
-from orchestrator.core.java_inputs import (
+from orchestrator.core.discovery.services import Service
+from orchestrator.core.java.inputs import (
     JavaAnalysisInputs,
     dependency_coverage,
     source_inputs,
     validate_dependencies,
     verify_inputs,
 )
-from orchestrator.core.java_protocol import decode_java
-from orchestrator.core.java_types import (
+from orchestrator.core.java.models import (
     JavaClient,
     JavaClientMethod,
     JavaController,
@@ -31,8 +31,8 @@ from orchestrator.core.java_types import (
     JavaRequest,
     JavaResponse,
 )
-from orchestrator.core.serialization import serializer_context
-from orchestrator.core.services import Service
+from orchestrator.core.java.protocol import decode_java
+from orchestrator.core.java.serialization import serializer_context
 from orchestrator.core.tooling.toolchain import run_tool
 
 

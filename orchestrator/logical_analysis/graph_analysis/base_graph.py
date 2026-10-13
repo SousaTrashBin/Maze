@@ -10,9 +10,9 @@ from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.cache import current_cache, extraction_scope
 from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.communication.topology import CommunicationKind, extract_topology
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.results import ValidationResult, Violation
-from orchestrator.core.topology import CommunicationKind, extract_topology
 
 
 class GraphAnalysisValidator(ContextValidator):

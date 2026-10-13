@@ -10,20 +10,20 @@ import networkx as nx
 from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.cache import ExtractionCache, current_cache
 from orchestrator.core.application import ApplicationModel, ContractDocument
-from orchestrator.core.buf_contracts import BufFacts, extract_buf
-from orchestrator.core.config import read_config
-from orchestrator.core.contracts import OpenApiSpecRepository
+from orchestrator.core.communication.http import RestExtraction, rest_facts
+from orchestrator.core.communication.topology import UnresolvedCall, extract_topology
+from orchestrator.core.contracts.buf import BufFacts, extract_buf
+from orchestrator.core.contracts.generation import GeneratedContract
+from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageIssue
-from orchestrator.core.databases import DatabaseExtraction, extract_databases
-from orchestrator.core.deployment import DeploymentContext
-from orchestrator.core.java_types import JavaEndpoint
-from orchestrator.core.maven import MavenProject, projects
-from orchestrator.core.openapi_generation import GeneratedContract
-from orchestrator.core.rest import RestExtraction, rest_facts
-from orchestrator.core.services import Service, discover_services
+from orchestrator.core.discovery.config import read_config
+from orchestrator.core.discovery.deployment import DeploymentContext
+from orchestrator.core.discovery.maven import MavenProject, projects
+from orchestrator.core.discovery.services import Service, discover_services
+from orchestrator.core.java.models import JavaEndpoint
+from orchestrator.core.persistence.databases import DatabaseExtraction, extract_databases
 from orchestrator.core.source import contained, rule_path
 from orchestrator.core.tooling.semgrep import SemgrepScan, run_semgrep
-from orchestrator.core.topology import UnresolvedCall, extract_topology
 
 
 @dataclass(frozen=True, slots=True)

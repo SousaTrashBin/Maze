@@ -11,20 +11,20 @@ import networkx as nx
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.capabilities import EXTRACTION_CHECK_IDS
-from orchestrator.core.code2dfd import architecture_from_dict
-from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.openapi_generation import ContractSource
-from orchestrator.core.protobuf import bundle_from_dict, bundle_to_dict
-from orchestrator.core.results import Severity
-from orchestrator.core.services import Service, owner
-from orchestrator.core.tooling.semgrep import SemgrepFinding, SemgrepScan
-from orchestrator.core.tooling.toolchain import tool_versions
-from orchestrator.core.topology import (
+from orchestrator.core.communication.topology import (
     CommunicationKind,
     ExecutionCondition,
     ServiceCall,
     UnresolvedCall,
 )
+from orchestrator.core.contracts.generation import ContractSource
+from orchestrator.core.contracts.protobuf import bundle_from_dict, bundle_to_dict
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.discovery.services import Service, owner
+from orchestrator.core.integrations.code2dfd import architecture_from_dict
+from orchestrator.core.results import Severity
+from orchestrator.core.tooling.semgrep import SemgrepFinding, SemgrepScan
+from orchestrator.core.tooling.toolchain import tool_versions
 
 if TYPE_CHECKING:
     from orchestrator.pipeline.prepared import PreparedAnalysis
@@ -271,7 +271,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         raise ValueError("Supply the same baseline used during preparation")
     cache = ExtractionCache(target)
     if data["deployment_context"] is not None:
-        from orchestrator.core.deployment import load_context
+        from orchestrator.core.discovery.deployment import load_context
 
         cache.deployment_context = load_context(
             target, target / data["deployment_context"]["manifest"]

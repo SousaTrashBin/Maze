@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.java_types import (
+from orchestrator.core.discovery.services import Service, owner
+from orchestrator.core.java.models import (
     HttpReceiverKind,
     JavaAnnotation,
     JavaClient,
@@ -24,8 +25,7 @@ from orchestrator.core.java_types import (
     JavaResponse,
     JavaResponseKind,
 )
-from orchestrator.core.serialization import SerializerKind
-from orchestrator.core.services import Service, owner
+from orchestrator.core.java.serialization import SerializerKind
 from orchestrator.core.tooling.errors import ScanError
 
 

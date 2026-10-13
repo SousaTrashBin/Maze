@@ -9,7 +9,11 @@ import yaml
 
 from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.cache import ExtractionCache
-from orchestrator.core.deployment import DeploymentContext, ServiceContext, current_context
+from orchestrator.core.discovery.deployment import (
+    DeploymentContext,
+    ServiceContext,
+    current_context,
+)
 
 CONFIG_NAMES = frozenset(
     {

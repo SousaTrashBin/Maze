@@ -4,20 +4,20 @@ import json
 import tempfile
 from pathlib import Path
 
+from orchestrator.core.communication.resilience import ClientResilience
+from orchestrator.core.communication.topology import ServiceCall
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.databases import DatabaseExtraction
-from orchestrator.core.microfreshener_protocol import build_evidence, decode_result
-from orchestrator.core.microfreshener_types import (
+from orchestrator.core.discovery.services import Service
+from orchestrator.core.integrations.microfreshener.models import (
     CHECK_ID,
     DETECTOR,
     MicroFreshenerAnalysis,
 )
-from orchestrator.core.resilience import ClientResilience
+from orchestrator.core.integrations.microfreshener.protocol import build_evidence, decode_result
+from orchestrator.core.persistence.databases import DatabaseExtraction
 from orchestrator.core.results import ValidationResult
-from orchestrator.core.services import Service
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import TOOLS, run_tool, source_tool_identity, tool_versions
-from orchestrator.core.topology import ServiceCall
 
 
 async def analyze_microfreshener(

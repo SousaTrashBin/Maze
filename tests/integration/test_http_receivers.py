@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.capabilities import CapabilityStatus, extraction_capabilities
+from orchestrator.core.communication.http import extract_rest, rest_facts, with_java_facts
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.java_facts import extract_java
-from orchestrator.core.rest import extract_rest, rest_facts, with_java_facts
-from orchestrator.core.services import discover_services
+from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.extraction import extract_java
 from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,

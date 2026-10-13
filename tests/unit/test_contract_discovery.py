@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 from orchestrator.core.application import ContractDocument
-from orchestrator.core.contracts import OpenApiSpecRepository
+from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageReason
 
 

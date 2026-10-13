@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from orchestrator.core.openapi import SchemaDirection
+from orchestrator.core.contracts.openapi_schema import SchemaDirection
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId
 

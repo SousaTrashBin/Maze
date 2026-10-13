@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from orchestrator.core.analysis.cache import ExtractionCache
-from orchestrator.core.config import ABSENT_VALUE
-from orchestrator.core.deployment import DestinationKind, current_context
+from orchestrator.core.discovery.config import ABSENT_VALUE
+from orchestrator.core.discovery.deployment import DestinationKind, current_context
 
 PROPERTY_PLACEHOLDER = re.compile(r"\$\{([^{}:]+)(?::([^{}]*))?\}")
 SERVICE_SUFFIX = re.compile(r"(?<=[a-z0-9])(?:api|service|client)$")

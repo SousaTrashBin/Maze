@@ -8,8 +8,8 @@ from orchestrator.core.analysis.base_validator import ValidationScope
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
+from orchestrator.core.discovery.services import owner
 from orchestrator.core.results import AnalysisReport, AnalysisStatus, LogicalScope, ValidationResult
-from orchestrator.core.services import owner
 from orchestrator.core.tooling.toolchain import tool_versions
 from orchestrator.logical_analysis.registry import build_validators
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus

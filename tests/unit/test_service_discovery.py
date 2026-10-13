@@ -4,9 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.core.compose import read_compose
-from orchestrator.core.config import read_config
-from orchestrator.core.services import discover_services, service_aliases
+from orchestrator.core.discovery.compose import read_compose
+from orchestrator.core.discovery.config import read_config
+from orchestrator.core.discovery.services import discover_services, service_aliases
 
 
 class ServiceDiscoveryTests(unittest.TestCase):

@@ -6,7 +6,7 @@ from pathlib import Path
 from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.oasdiff import compare_openapi
+from orchestrator.core.contracts.oasdiff import compare_openapi
 from orchestrator.core.results import ValidationResult
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 

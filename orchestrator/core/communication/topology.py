@@ -12,16 +12,20 @@ import networkx as nx
 
 from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.cache import ExtractionCache, current_cache
-from orchestrator.core.code2dfd import ArchitectureExtraction, FlowKind, extract_code2dfd
-from orchestrator.core.compose import read_compose
-from orchestrator.core.config import read_config
+from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
+from orchestrator.core.communication.messaging import bind_messages
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.java_facts import extract_java
-from orchestrator.core.java_types import JavaFacts, JavaResponseKind
-from orchestrator.core.messaging import bind_messages
-from orchestrator.core.resolution import ServiceResolver
-from orchestrator.core.rest import RestExtraction, extract_rest, with_java_facts
-from orchestrator.core.services import Service, discover_services, owner, service_aliases
+from orchestrator.core.discovery.compose import read_compose
+from orchestrator.core.discovery.config import read_config
+from orchestrator.core.discovery.resolution import ServiceResolver
+from orchestrator.core.discovery.services import Service, discover_services, owner, service_aliases
+from orchestrator.core.integrations.code2dfd import (
+    ArchitectureExtraction,
+    FlowKind,
+    extract_code2dfd,
+)
+from orchestrator.core.java.extraction import extract_java
+from orchestrator.core.java.models import JavaFacts, JavaResponseKind
 from orchestrator.core.source import rule_path
 from orchestrator.core.tooling.semgrep import run_semgrep
 

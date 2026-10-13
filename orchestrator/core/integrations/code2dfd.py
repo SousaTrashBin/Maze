@@ -10,14 +10,14 @@ from typing import TYPE_CHECKING, Any
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.deployment import DestinationKind
-from orchestrator.core.services import Service, owner
+from orchestrator.core.discovery.deployment import DestinationKind
+from orchestrator.core.discovery.services import Service, owner
 from orchestrator.core.source import SNAPSHOT_IGNORED, source_identity
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import run_tool, tool_versions
 
 if TYPE_CHECKING:
-    from orchestrator.core.rest import HttpClientBinding
+    from orchestrator.core.communication.http import HttpClientBinding
 
 
 class FlowKind(StrEnum):

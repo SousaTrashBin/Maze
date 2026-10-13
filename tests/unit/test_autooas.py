@@ -3,7 +3,7 @@
 import copy
 import unittest
 
-from orchestrator.core.autooas import parse_output
+from orchestrator.core.integrations.autooas import parse_output
 
 
 class AutoOasBoundaryTests(unittest.TestCase):

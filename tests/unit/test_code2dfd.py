@@ -6,10 +6,14 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from orchestrator.core.code2dfd import FlowKind, parse_engine_output, verify_architecture
-from orchestrator.core.rest import HttpClientBinding, RestExtraction
-from orchestrator.core.services import Service
-from orchestrator.core.topology import architecture_call_coverage, architecture_calls
+from orchestrator.core.communication.http import HttpClientBinding, RestExtraction
+from orchestrator.core.communication.topology import architecture_call_coverage, architecture_calls
+from orchestrator.core.discovery.services import Service
+from orchestrator.core.integrations.code2dfd import (
+    FlowKind,
+    parse_engine_output,
+    verify_architecture,
+)
 
 
 class ArchitectureEvidenceTests(unittest.TestCase):

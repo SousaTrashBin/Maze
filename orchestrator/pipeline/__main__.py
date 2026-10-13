@@ -11,7 +11,7 @@ from orchestrator.cli.arguments import DiagnosticArgumentParser
 from orchestrator.cli.groups import ReportView
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
-from orchestrator.core.openapi_generation import ContractSource
+from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.results import LogicalScope, Severity
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.pipeline.analysis import analyze

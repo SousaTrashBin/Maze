@@ -8,7 +8,7 @@ from pathlib import Path
 from orchestrator.core.analysis.base_validator import BaseValidator, TargetPath
 from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.resolution import ServiceResolver
+from orchestrator.core.discovery.resolution import ServiceResolver
 from orchestrator.core.results import (
     AnalysisReport,
     AnalysisStatus,

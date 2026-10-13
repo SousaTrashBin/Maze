@@ -8,12 +8,20 @@ from urllib.parse import parse_qsl, urlsplit
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.capabilities import ExtractionCapability, extraction_capabilities
-from orchestrator.core.compose import read_compose
-from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.deployment import DestinationKind, current_context
-from orchestrator.core.java_facts import extract_java
-from orchestrator.core.java_types import (
+from orchestrator.core.discovery.compose import read_compose
+from orchestrator.core.discovery.config import read_config
+from orchestrator.core.discovery.deployment import DestinationKind, current_context
+from orchestrator.core.discovery.resolution import ServiceResolver, expand
+from orchestrator.core.discovery.services import (
+    IGNORED,
+    Service,
+    discover_services,
+    owner,
+    service_aliases,
+)
+from orchestrator.core.java.extraction import extract_java
+from orchestrator.core.java.models import (
     HttpReceiverKind,
     JavaClient,
     JavaController,
@@ -27,8 +35,6 @@ from orchestrator.core.java_types import (
     JavaResponseKind,
 )
 from orchestrator.core.presentation import SourceExcerpt
-from orchestrator.core.resolution import ServiceResolver, expand
-from orchestrator.core.services import IGNORED, Service, discover_services, owner, service_aliases
 from orchestrator.core.source import source_excerpt
 
 

@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.core.serialization import SerializerKind, serializer_context
-from orchestrator.core.services import discover_services
+from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.serialization import SerializerKind, serializer_context
 
 
 class SerializationContextTests(unittest.TestCase):

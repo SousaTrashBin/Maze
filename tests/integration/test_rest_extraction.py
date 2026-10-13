@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from orchestrator.core.communication.http import rest_facts
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.rest import rest_facts
 from tests.support import microservices
 
 

@@ -8,7 +8,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.services import IGNORED, Service, owner
+from orchestrator.core.discovery.services import IGNORED, Service, owner
 from orchestrator.core.tooling.toolchain import java_runtime_version, tool_versions
 
 

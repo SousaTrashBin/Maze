@@ -4,8 +4,8 @@ import re
 from dataclasses import dataclass
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.java_types import JavaMessage
-from orchestrator.core.resolution import expand
+from orchestrator.core.discovery.resolution import expand
+from orchestrator.core.java.models import JavaMessage
 
 
 @dataclass(frozen=True, slots=True)

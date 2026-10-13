@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.databases import DatabaseExtraction, DatabaseReference
-from orchestrator.core.microfreshener import analyze_microfreshener
-from orchestrator.core.services import Service
+from orchestrator.core.discovery.services import Service
+from orchestrator.core.integrations.microfreshener.adapter import analyze_microfreshener
+from orchestrator.core.persistence.databases import DatabaseExtraction, DatabaseReference
 from orchestrator.core.tooling.errors import ScanError
 
 
@@ -64,8 +64,13 @@ class MicroFreshenerBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
             with (
                 tempfile.TemporaryDirectory() as temporary,
-                patch("orchestrator.core.microfreshener.TOOLS", Path(temporary)),
-                patch("orchestrator.core.microfreshener.run_tool", side_effect=output),
+                patch(
+                    "orchestrator.core.integrations.microfreshener.adapter.TOOLS", Path(temporary)
+                ),
+                patch(
+                    "orchestrator.core.integrations.microfreshener.adapter.run_tool",
+                    side_effect=output,
+                ),
             ):
                 with self.subTest(mutation=mutation), self.assertRaises(ScanError):
                     await analyze_microfreshener(
@@ -75,14 +80,17 @@ class MicroFreshenerBoundaryTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancelled_engine_is_not_converted_to_a_clean_result(self):
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("orchestrator.core.microfreshener.TOOLS", Path(temporary)),
-            patch("orchestrator.core.microfreshener.run_tool", side_effect=asyncio.CancelledError),
+            patch("orchestrator.core.integrations.microfreshener.adapter.TOOLS", Path(temporary)),
+            patch(
+                "orchestrator.core.integrations.microfreshener.adapter.run_tool",
+                side_effect=asyncio.CancelledError,
+            ),
         ):
             with self.assertRaises(asyncio.CancelledError):
                 await analyze_microfreshener(DatabaseExtraction((), ()), (), (), "a" * 64)
 
     async def test_wobbly_findings_cannot_invent_operation_evidence(self):
-        from orchestrator.core.resilience import ClientResilience
+        from orchestrator.core.communication.resilience import ClientResilience
 
         fact = ClientResilience(
             "a", "b", "a/Peer.java", 10, 20, 4, "sample.Peer", "get", "spring", True, False, (), ()
@@ -123,8 +131,13 @@ class MicroFreshenerBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
             with (
                 tempfile.TemporaryDirectory() as temporary,
-                patch("orchestrator.core.microfreshener.TOOLS", Path(temporary)),
-                patch("orchestrator.core.microfreshener.run_tool", side_effect=output),
+                patch(
+                    "orchestrator.core.integrations.microfreshener.adapter.TOOLS", Path(temporary)
+                ),
+                patch(
+                    "orchestrator.core.integrations.microfreshener.adapter.run_tool",
+                    side_effect=output,
+                ),
             ):
                 with self.subTest(mutation=mutation), self.assertRaises(ScanError):
                     await analyze_microfreshener(

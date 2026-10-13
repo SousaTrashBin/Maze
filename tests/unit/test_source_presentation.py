@@ -12,6 +12,8 @@ from orchestrator.cli.groups import ReportView
 from orchestrator.cli.markdown import MarkdownReporter
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.cli.snippets import finding_message
+from orchestrator.core.discovery.services import Service
+from orchestrator.core.persistence.sqlite import sqlite_references
 from orchestrator.core.presentation import (
     FindingPresentation,
     ReportFragment,
@@ -19,9 +21,7 @@ from orchestrator.core.presentation import (
     SourceExcerpt,
 )
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
-from orchestrator.core.services import Service
 from orchestrator.core.source import source_excerpt
-from orchestrator.core.storage import sqlite_references
 
 
 class SourcePresentationTests(unittest.TestCase):

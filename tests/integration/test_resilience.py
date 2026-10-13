@@ -10,11 +10,11 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
-from orchestrator.core.deployment import load_context
-from orchestrator.core.java_facts import extract_java
-from orchestrator.core.resilience import extract_resilience
-from orchestrator.core.rest import extract_rest
-from orchestrator.core.services import discover_services
+from orchestrator.core.communication.http import extract_rest
+from orchestrator.core.communication.resilience import extract_resilience
+from orchestrator.core.discovery.deployment import load_context
+from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.extraction import extract_java
 from orchestrator.evaluation.engine import evaluate
 from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.microfreshener import run_pilot

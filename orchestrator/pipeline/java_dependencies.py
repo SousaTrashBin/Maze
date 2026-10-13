@@ -5,7 +5,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.java_inputs import (
+from orchestrator.core.discovery.services import Service
+from orchestrator.core.java.inputs import (
     JavaAnalysisInputs,
     JavaDependencyArtifact,
     JavaResolutionContext,
@@ -15,7 +16,6 @@ from orchestrator.core.java_inputs import (
     validate_dependencies,
     verify_inputs,
 )
-from orchestrator.core.services import Service
 
 
 def strings(value: Any, label: str) -> tuple[str, ...]:

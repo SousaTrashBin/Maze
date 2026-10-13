@@ -10,8 +10,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.code2dfd import extract_code2dfd
-from orchestrator.core.services import Service, discover_services
+from orchestrator.core.discovery.services import Service, discover_services
+from orchestrator.core.integrations.code2dfd import extract_code2dfd
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.identity import fingerprint
@@ -85,7 +85,7 @@ class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(loaded.model.architecture, facts)
             self.assertEqual(loaded.preparation_fingerprint, prepared.preparation_fingerprint)
             with patch(
-                "orchestrator.core.topology.extract_code2dfd",
+                "orchestrator.core.communication.topology.extract_code2dfd",
                 side_effect=AssertionError("Saved facts must not rerun the engine"),
             ):
                 report = await analyze(loaded, Pillar.LOGICAL)

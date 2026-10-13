@@ -8,11 +8,11 @@ from urllib.parse import urlsplit
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.deployment import current_context
+from orchestrator.core.discovery.deployment import current_context
+from orchestrator.core.discovery.services import Service, owner
+from orchestrator.core.persistence.sqlite import sqlite_references
 from orchestrator.core.presentation import SourceExcerpt
-from orchestrator.core.services import Service, owner
 from orchestrator.core.source import read_source_line, rule_path
-from orchestrator.core.storage import sqlite_references
 from orchestrator.core.tooling.semgrep import run_semgrep
 
 DEFAULT_DATABASE_PORTS = {

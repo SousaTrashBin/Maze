@@ -10,9 +10,9 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.java_types import JavaField
-from orchestrator.core.openapi_generation import ContractSource
-from orchestrator.core.serialization import SerializerKind
+from orchestrator.core.contracts.generation import ContractSource
+from orchestrator.core.java.models import JavaField
+from orchestrator.core.java.serialization import SerializerKind
 from orchestrator.evaluation.comparison import Variant, compare
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.identity import fingerprint
@@ -61,11 +61,11 @@ class WireContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(loaded.model.rest.dtos, prepared.model.rest.dtos)
             with (
                 patch(
-                    "orchestrator.core.java_facts.run_tool",
+                    "orchestrator.core.java.extraction.run_tool",
                     side_effect=AssertionError("Reuse saved Java facts"),
                 ),
                 patch(
-                    "orchestrator.core.openapi_generation.generate_autooas",
+                    "orchestrator.core.contracts.generation.generate_autooas",
                     side_effect=AssertionError("Reuse saved provider facts"),
                 ),
             ):
@@ -90,6 +90,8 @@ class WireContractTests(unittest.IsolatedAsyncioTestCase):
                     wire["shape"]["name"] = "forged.Type"
                 with self.assertRaises(ValueError):
                     JavaField.parse(wire)
-            with patch("orchestrator.core.java_facts.run_tool", side_effect=asyncio.CancelledError):
+            with patch(
+                "orchestrator.core.java.extraction.run_tool", side_effect=asyncio.CancelledError
+            ):
                 with self.assertRaises(asyncio.CancelledError):
                     await prepare(source, generation_manifest=source / "generation.json")

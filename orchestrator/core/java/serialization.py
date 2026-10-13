@@ -7,9 +7,9 @@ from pathlib import Path
 import xmltodict
 
 from orchestrator.core.analysis.cache import ExtractionCache
-from orchestrator.core.config import read_config
-from orchestrator.core.maven import load_project
-from orchestrator.core.services import IGNORED, Service, discover_services, owner
+from orchestrator.core.discovery.config import read_config
+from orchestrator.core.discovery.maven import load_project
+from orchestrator.core.discovery.services import IGNORED, Service, discover_services, owner
 
 
 class SerializerKind(StrEnum):
@@ -38,7 +38,7 @@ JACKSON_DEPENDENCIES = {
 def source_customizations(
     root: Path, service: Service, services: tuple[Service, ...]
 ) -> tuple[str, ...]:
-    from orchestrator.core.rest import _COMMENTS
+    from orchestrator.core.communication.http import _COMMENTS
 
     evidence = []
     pattern = re.compile(

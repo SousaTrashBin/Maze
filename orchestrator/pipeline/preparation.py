@@ -7,26 +7,26 @@ from pathlib import Path
 import networkx as nx
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
-from orchestrator.core.buf_contracts import extract_buf
-from orchestrator.core.config import read_config
-from orchestrator.core.contracts import OpenApiSpecRepository
-from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.deployment import context_coverage, load_context
-from orchestrator.core.java_facts import extract_java
-from orchestrator.core.maven import projects
-from orchestrator.core.openapi_generation import (
+from orchestrator.core.communication.http import extract_rest, with_java_facts
+from orchestrator.core.communication.resilience import extract_resilience
+from orchestrator.core.communication.topology import extract_topology
+from orchestrator.core.contracts.buf import extract_buf
+from orchestrator.core.contracts.generation import (
     ContractSource,
     generate_contracts,
     generation_coverage,
     generation_requests,
 )
-from orchestrator.core.protobuf import extract_protobuf
-from orchestrator.core.resilience import extract_resilience
-from orchestrator.core.rest import extract_rest, with_java_facts
-from orchestrator.core.services import discover_services, owner
+from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
+from orchestrator.core.contracts.protobuf import extract_protobuf
+from orchestrator.core.coverage import CoverageReason
+from orchestrator.core.discovery.config import read_config
+from orchestrator.core.discovery.deployment import context_coverage, load_context
+from orchestrator.core.discovery.maven import projects
+from orchestrator.core.discovery.services import discover_services, owner
+from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.source import rule_path
 from orchestrator.core.tooling.semgrep import run_semgrep
-from orchestrator.core.topology import extract_topology
 from orchestrator.pipeline.identity import RULES, fingerprint, rules_fingerprint
 from orchestrator.pipeline.java_dependencies import select_java_inputs
 from orchestrator.pipeline.prepared import PreparedAnalysis, application_model

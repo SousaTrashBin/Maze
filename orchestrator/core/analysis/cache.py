@@ -15,18 +15,18 @@ if TYPE_CHECKING:
     import networkx as nx
 
     from orchestrator.core.application import ContractDocument
-    from orchestrator.core.buf_contracts import BufFacts
-    from orchestrator.core.code2dfd import ArchitectureExtraction
+    from orchestrator.core.communication.http import RestExtraction
+    from orchestrator.core.communication.resilience import ClientResilience
+    from orchestrator.core.contracts.buf import BufFacts
+    from orchestrator.core.contracts.generation import GeneratedContract
+    from orchestrator.core.contracts.protobuf import ProtoBundle
     from orchestrator.core.coverage import CoverageIssue
-    from orchestrator.core.deployment import DeploymentContext
-    from orchestrator.core.java_inputs import JavaAnalysisInputs
-    from orchestrator.core.java_types import JavaFacts
-    from orchestrator.core.maven import MavenProject
-    from orchestrator.core.openapi_generation import GeneratedContract
-    from orchestrator.core.protobuf import ProtoBundle
-    from orchestrator.core.resilience import ClientResilience
-    from orchestrator.core.rest import RestExtraction
-    from orchestrator.core.services import Service
+    from orchestrator.core.discovery.deployment import DeploymentContext
+    from orchestrator.core.discovery.maven import MavenProject
+    from orchestrator.core.discovery.services import Service
+    from orchestrator.core.integrations.code2dfd import ArchitectureExtraction
+    from orchestrator.core.java.inputs import JavaAnalysisInputs
+    from orchestrator.core.java.models import JavaFacts
     from orchestrator.core.tooling.semgrep import SemgrepScan
 
 
@@ -60,7 +60,7 @@ class ExtractionCache:
     def verify_java_context(self) -> None:
         """Cached derived facts must not hide changed dependency or source inputs."""
         if self.java_inputs is not None:
-            from orchestrator.core.java_inputs import verify_inputs
+            from orchestrator.core.java.inputs import verify_inputs
 
             verify_inputs(self.target, self.java_inputs, self.java_services)
             if self.java_fingerprint and self.java_fingerprint != tuple(

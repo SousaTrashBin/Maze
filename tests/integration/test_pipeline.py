@@ -7,8 +7,8 @@ import shutil
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from orchestrator.core.java_types import JavaResponseKind
-from orchestrator.core.services import discover_services
+from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.models import JavaResponseKind
 from orchestrator.core.tooling.semgrep import _scan
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import Pillar

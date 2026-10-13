@@ -4,12 +4,12 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from orchestrator.core.java_types import JavaDto, JavaField, JavaType, wire_type
-from orchestrator.core.openapi import SchemaDirection
-from orchestrator.core.openapi import resolve_schema as _resolve
+from orchestrator.core.communication.http import RestOperation
+from orchestrator.core.contracts.openapi_schema import SchemaDirection
+from orchestrator.core.contracts.openapi_schema import resolve_schema as _resolve
+from orchestrator.core.java.models import JavaDto, JavaField, JavaType, wire_type
+from orchestrator.core.java.serialization import SerializerKind
 from orchestrator.core.presentation import ReportFragment
-from orchestrator.core.rest import RestOperation
-from orchestrator.core.serialization import SerializerKind
 
 SCALARS = {
     **{name: "string" for name in ("String", "java.lang.String")},

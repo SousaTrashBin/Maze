@@ -13,8 +13,8 @@ from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.analysis.runner import run_validators
-from orchestrator.core.databases import DatabaseExtraction
-from orchestrator.core.microfreshener import analyze_microfreshener
+from orchestrator.core.integrations.microfreshener.adapter import analyze_microfreshener
+from orchestrator.core.persistence.databases import DatabaseExtraction
 from orchestrator.core.results import ValidationResult
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.java_helpers import JAVA_HELPERS

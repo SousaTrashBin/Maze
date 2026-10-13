@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestrator.core.analysis.cache import ExtractionCache
-from orchestrator.core.config import ABSENT_VALUE, environment_spellings, read_config
-from orchestrator.core.deployment import ServiceContext, current_context
-from orchestrator.core.java_types import JavaAnnotation, JavaClient, JavaClientMethod, JavaFacts
-from orchestrator.core.maven import MavenProject, projects
-from orchestrator.core.resolution import expand
-from orchestrator.core.rest import RestExtraction
-from orchestrator.core.services import Service, owner
+from orchestrator.core.communication.http import RestExtraction
+from orchestrator.core.discovery.config import ABSENT_VALUE, environment_spellings, read_config
+from orchestrator.core.discovery.deployment import ServiceContext, current_context
+from orchestrator.core.discovery.maven import MavenProject, projects
+from orchestrator.core.discovery.resolution import expand
+from orchestrator.core.discovery.services import Service, owner
+from orchestrator.core.java.models import JavaAnnotation, JavaClient, JavaClientMethod, JavaFacts
 
 MP = "org.eclipse.microprofile.faulttolerance."
 

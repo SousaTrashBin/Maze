@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.analysis.cache import extraction_scope
-from orchestrator.core.rest import rest_facts
+from orchestrator.core.communication.http import rest_facts
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
@@ -43,7 +43,7 @@ class RequestExtractionTests(unittest.IsolatedAsyncioTestCase):
             with (
                 extraction_scope(restored.validator_cache()),
                 patch(
-                    "orchestrator.core.java_facts.run_tool",
+                    "orchestrator.core.java.extraction.run_tool",
                     side_effect=ScanError("Must reuse prepared facts"),
                 ),
             ):

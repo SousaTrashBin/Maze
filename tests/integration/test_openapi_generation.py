@@ -10,8 +10,8 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.openapi_generation import ContractSource, generate_contracts
-from orchestrator.core.services import discover_services
+from orchestrator.core.contracts.generation import ContractSource, generate_contracts
+from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import TOOLS, tool_command
 from orchestrator.pipeline.analysis import analyze
@@ -241,7 +241,7 @@ class OpenApiGenerationTests(unittest.IsolatedAsyncioTestCase):
             relocated = target.parent / "relocated"
             shutil.copytree(target, relocated)
             with patch(
-                "orchestrator.core.openapi_generation.run_tool",
+                "orchestrator.core.contracts.generation.run_tool",
                 side_effect=AssertionError("regenerated"),
             ):
                 restored = PreparedAnalysis.load(bundle, relocated)

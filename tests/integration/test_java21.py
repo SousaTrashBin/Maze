@@ -7,9 +7,9 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.java_facts import extract_java
-from orchestrator.core.java_types import HttpReceiverKind
-from orchestrator.core.services import discover_services
+from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.extraction import extract_java
+from orchestrator.core.java.models import HttpReceiverKind
 from orchestrator.core.tooling.java_helpers import JavaHelper
 from orchestrator.core.tooling.toolchain import ROOT, run_tool
 from orchestrator.pipeline.analysis import analyze
@@ -172,7 +172,7 @@ class Java21Tests(unittest.IsolatedAsyncioTestCase):
                         new=AsyncMock(side_effect=AssertionError("rescanned")),
                     ),
                     patch(
-                        "orchestrator.core.java_facts.run_tool",
+                        "orchestrator.core.java.extraction.run_tool",
                         new=AsyncMock(side_effect=AssertionError("reran extractor")),
                     ),
                 ):

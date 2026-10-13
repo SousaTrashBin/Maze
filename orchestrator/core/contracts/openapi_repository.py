@@ -9,12 +9,12 @@ import yaml
 
 from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.cache import ExtractionCache, current_cache
-from orchestrator.core.compose import read_compose
-from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.deployment import current_context
-from orchestrator.core.resolution import ServiceResolver
-from orchestrator.core.services import Service, discover_services, owner, service_aliases
+from orchestrator.core.discovery.compose import read_compose
+from orchestrator.core.discovery.config import read_config
+from orchestrator.core.discovery.deployment import current_context
+from orchestrator.core.discovery.resolution import ServiceResolver
+from orchestrator.core.discovery.services import Service, discover_services, owner, service_aliases
 
 NAMES = {
     f"{name}.{extension}"
