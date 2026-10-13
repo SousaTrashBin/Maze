@@ -5,7 +5,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from orchestrator.core.buf_contracts import BufFacts, ProtoImage
+from orchestrator.core.buf_contracts import BufFacts, ProtoImage, proto_source_path
 from orchestrator.core.capabilities import (
     CapabilityStatus,
     ExtractionCapability,
@@ -34,6 +34,7 @@ from orchestrator.core.openapi_generation import (
     GenerationInput,
 )
 from orchestrator.core.presentation import SourceExcerpt
+from orchestrator.core.protobuf import ProtoBundle
 from orchestrator.core.resilience import ClientResilience
 from orchestrator.core.rest import HttpClientBinding, RestExtraction, RestOperation
 from orchestrator.core.serialization import SerializerKind
@@ -272,3 +273,116 @@ def decode_java(
         for row in data["java_inputs"]
     )
     return generated, inputs
+
+
+def verify_http(target: Path, services: tuple[Service, ...], rest: RestExtraction) -> None:
+    names = {service.name for service in services}
+    for operation in rest.operations:
+        if any(
+            source.file != operation.file or source.line < operation.line
+            for source in operation.routing_sources
+        ):
+            raise ValueError("Prepared REST routing source provenance is inconsistent")
+        if (
+            type(operation.column) is not int
+            or operation.column < 0
+            or operation.request_present is not None
+            and type(operation.request_present) is not bool
+            or operation.request_type is not None
+            and not isinstance(operation.request_type, str)
+            or operation.request_media is not None
+            and not all(isinstance(m, str) for m in operation.request_media)
+            or type(operation.request_body_known) is not bool
+            or operation.request_body_known != (operation.request_present is not None)
+        ):
+            raise ValueError("Invalid prepared REST request fact")
+    structural: tuple[
+        HttpClientBinding | JavaController | JavaEndpoint | JavaLoopCall | JavaPayload, ...
+    ] = (
+        *rest.clients,
+        *rest.controllers,
+        *rest.endpoints,
+        *rest.loops,
+        *rest.payloads,
+    )
+    for fact in structural:
+        if isinstance(fact, JavaLoopCall) and (
+            type(fact.column) is not int or fact.column < 1 or not isinstance(fact.name, str)
+        ):
+            raise ValueError("Invalid prepared loop call identity")
+        if isinstance(fact, JavaPayload) and (
+            not isinstance(fact.parameter, str)
+            or not isinstance(fact.type, str)
+            or type(fact.validated) is not bool
+            or fact.json is not None
+            and type(fact.json) is not bool
+        ):
+            raise ValueError("Invalid prepared payload fact")
+        contained(target, fact.file)
+        fact_service = fact.source if isinstance(fact, HttpClientBinding) else fact.service
+        if (
+            Path(fact.file).is_absolute()
+            or type(fact.line) is not int
+            or fact.line < 1
+            or owner(fact.file, services) != fact_service
+        ):
+            raise ValueError("Prepared Java/HTTP provenance is inconsistent")
+        if (
+            isinstance(fact, HttpClientBinding)
+            and fact.destination is not None
+            and fact.destination not in names
+        ):
+            raise ValueError("Prepared HTTP client destination is unknown")
+        if isinstance(fact, HttpClientBinding) and fact.check_id not in {
+            "annotated-http-client",
+            "rest-exchange",
+        }:
+            raise ValueError("Invalid prepared HTTP provenance kind")
+        if isinstance(fact, JavaEndpoint) and (
+            type(fact.versioned) is not bool
+            or type(fact.uncertain) is not bool
+            or any(not isinstance(route, str) for route in fact.paths)
+        ):
+            raise ValueError("Invalid prepared Java endpoint")
+    for operation in rest.operations:
+        if (
+            Path(operation.file).is_absolute()
+            or owner(operation.file, services) != operation.source
+        ):
+            raise ValueError("Prepared REST ownership is inconsistent")
+        if operation.destination is not None and operation.destination not in names:
+            raise ValueError("Prepared REST destination is unknown")
+
+
+def verify_protobuf(
+    target: Path,
+    baseline: Path | None,
+    services: tuple[Service, ...],
+    buf: BufFacts,
+    bundle: ProtoBundle,
+) -> None:
+    names = {service.name for service in services}
+    for image in buf.images:
+        if image.service not in names:
+            raise ValueError("Prepared Buf service is unknown")
+        service_root = next(service.root for service in services if service.name == image.service)
+        for file, source_name in zip(image.files, image.source_names, strict=True):
+            contained(target, file)
+            if proto_source_path(Path(file).relative_to(service_root)).as_posix() != source_name:
+                raise ValueError("Prepared Buf source mapping is inconsistent")
+            if owner(file, services) != image.service:
+                raise ValueError("Prepared Buf ownership is inconsistent")
+    if buf.baseline_images and baseline is None:
+        raise ValueError("Prepared baseline protobuf descriptors lack a baseline")
+    if baseline is not None:
+        from orchestrator.core.services import discover_services
+
+        baseline_services = discover_services(baseline)
+        for image in buf.baseline_images:
+            for file in image.files:
+                contained(baseline, file)
+                if owner(file, baseline_services) != image.service:
+                    raise ValueError("Prepared baseline Buf ownership is inconsistent")
+    for contract in bundle.contracts:
+        if Path(contract.file).is_absolute() or owner(contract.file, services) != contract.owner:
+            raise ValueError("Prepared protobuf ownership is inconsistent")
