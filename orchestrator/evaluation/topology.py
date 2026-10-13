@@ -11,7 +11,7 @@ from orchestrator.core.integrations.code2dfd import FlowKind
 from orchestrator.core.results import ValidationResult
 from orchestrator.evaluation.manifest import ExpectedDependency, ExpectedUnresolved, LabeledCase
 from orchestrator.evaluation.results import relative_location
-from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import cyclic_groups
+from orchestrator.logical_analysis.graph.cyclic_dependency import cyclic_groups
 from orchestrator.pipeline.prepared import PreparedAnalysis
 
 

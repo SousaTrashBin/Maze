@@ -5,7 +5,7 @@ from typing import Any
 from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.contracts.openapi_schema import SchemaDirection
 from orchestrator.core.java.models import JavaDto
-from orchestrator.logical_analysis.contract_analysis.wire_compatibility import compare_wire
+from orchestrator.logical_analysis.contracts.wire_compatibility import compare_wire
 
 
 def dto_response(

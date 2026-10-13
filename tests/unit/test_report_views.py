@@ -9,14 +9,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from orchestrator.cli.arguments import parse_options
-from orchestrator.cli.groups import ReportView, issue_groups
-from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
 from orchestrator.pipeline.__main__ import parser
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.reporting import write_pillar
+from orchestrator.reporting.grouping import ReportView, issue_groups
+from orchestrator.reporting.terminal import TextReporter
 
 
 def finding(

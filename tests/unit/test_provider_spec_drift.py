@@ -13,7 +13,7 @@ from orchestrator.core.contracts.generation import (
     GenerationInput,
 )
 from orchestrator.core.java.models import JavaEndpoint
-from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
+from orchestrator.logical_analysis.contracts.provider_spec_drift import (
     ProviderSpecDriftValidator,
 )
 
@@ -84,7 +84,7 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(result.failure_reason)
 
     async def test_equivalent_parameters_local_refs_and_server_bases(self):
-        from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import _inventory
+        from orchestrator.logical_analysis.contracts.provider_spec_drift import _inventory
 
         for path in ("/items/{id}", "/items/{key}"):
             spec = {

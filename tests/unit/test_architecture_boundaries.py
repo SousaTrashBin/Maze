@@ -27,5 +27,5 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                     }:
                         self.assertNotEqual(
                             node.module,
-                            "orchestrator.logical_analysis.contract_analysis.rest_compatibility",
+                            "orchestrator.logical_analysis.contracts.rest_compatibility",
                         )

@@ -11,7 +11,7 @@ from unittest.mock import patch
 from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.core.communication.http import rest_facts
 from orchestrator.core.tooling.errors import ScanError
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
+from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
 from orchestrator.pipeline.preparation import prepare

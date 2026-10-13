@@ -4,34 +4,34 @@ from enum import StrEnum
 from pathlib import Path
 
 from orchestrator.core.analysis.base_validator import BaseValidator
-from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVersioningValidator
-from orchestrator.logical_analysis.contract_analysis.buf_compatibility import (
+from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
+from orchestrator.logical_analysis.contracts.buf_compatibility import (
     BufCompatibilityValidator,
 )
-from orchestrator.logical_analysis.contract_analysis.controller_layering import (
+from orchestrator.logical_analysis.contracts.controller_layering import (
     ControllerLayeringValidator,
 )
-from orchestrator.logical_analysis.contract_analysis.grpc_schema import GrpcSchemaValidator
-from orchestrator.logical_analysis.contract_analysis.json_schema import JsonSchemaValidator
-from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
-from orchestrator.logical_analysis.contract_analysis.openapi_schema import OpenApiSchemaValidator
-from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
+from orchestrator.logical_analysis.contracts.json_validation import JsonSchemaValidator
+from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
+from orchestrator.logical_analysis.contracts.openapi_tooling import OpenApiSchemaValidator
+from orchestrator.logical_analysis.contracts.protobuf_declarations import GrpcSchemaValidator
+from orchestrator.logical_analysis.contracts.provider_spec_drift import (
     ProviderSpecDriftValidator,
 )
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
+from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.logical_analysis.graph_analysis.chatty_calls import ChattyCallsValidator
-from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import CyclicDependencyValidator
-from orchestrator.logical_analysis.graph_analysis.hublike_dependency import (
+from orchestrator.logical_analysis.graph.chatty_calls import ChattyCallsValidator
+from orchestrator.logical_analysis.graph.cyclic_dependency import CyclicDependencyValidator
+from orchestrator.logical_analysis.graph.hublike_dependency import (
     HublikeDependencyValidator,
 )
-from orchestrator.logical_analysis.graph_analysis.message_chains import MessageChainsValidator
-from orchestrator.logical_analysis.infra_analysis.hardcoded_endpoints import (
+from orchestrator.logical_analysis.graph.message_chains import MessageChainsValidator
+from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
     HardcodedEndpointsValidator,
 )
-from orchestrator.logical_analysis.infra_analysis.shared_libraries import SharedLibrariesValidator
-from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
+from orchestrator.logical_analysis.infrastructure.shared_libraries import SharedLibrariesValidator
+from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
 

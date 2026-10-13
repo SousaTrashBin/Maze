@@ -6,8 +6,8 @@ from dataclasses import asdict, replace
 from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.java.models import JavaDto, JavaField, JavaType
 from orchestrator.core.java.serialization import SerializerKind
-from orchestrator.logical_analysis.contract_analysis.dto_compatibility import dto_response
-from orchestrator.logical_analysis.contract_analysis.request_compatibility import compare_request
+from orchestrator.logical_analysis.contracts.dto_compatibility import dto_response
+from orchestrator.logical_analysis.contracts.request_compatibility import compare_request
 
 
 class WireCompatibilityTests(unittest.TestCase):

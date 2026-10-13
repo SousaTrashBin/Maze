@@ -21,17 +21,17 @@ from orchestrator.core.tooling.java_helpers import JAVA_HELPERS
 from orchestrator.core.tooling.toolchain import ROOT, tool_versions
 from orchestrator.evaluation.manifest import Detector, LabeledCase, load_manifest
 from orchestrator.evaluation.results import CaseResult, Counts, count_case
-from orchestrator.logical_analysis.contract_analysis.buf_compatibility import (
+from orchestrator.logical_analysis.contracts.buf_compatibility import (
     BufCompatibilityValidator,
 )
-from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
+from orchestrator.logical_analysis.contracts.provider_spec_drift import (
     ProviderSpecDriftValidator,
 )
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
+from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import CyclicDependencyValidator
-from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
+from orchestrator.logical_analysis.graph.cyclic_dependency import CyclicDependencyValidator
+from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
 from orchestrator.pipeline.identity import fingerprint

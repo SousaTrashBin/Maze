@@ -6,7 +6,7 @@ from orchestrator.core.persistence.databases import DatabaseExtraction, normaliz
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
-from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
+from orchestrator.logical_analysis.infrastructure.base import InfraAnalysisValidator
 
 
 class SharedPersistencyValidator(InfraAnalysisValidator):

@@ -3,7 +3,7 @@ from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
-from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
+from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
 
 
 class HublikeDependencyValidator(GraphAnalysisValidator):

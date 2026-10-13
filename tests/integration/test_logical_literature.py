@@ -8,15 +8,15 @@ import yaml
 
 from orchestrator.core.communication.http import rest_facts
 from orchestrator.core.communication.topology import extract_topology
-from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVersioningValidator
-from orchestrator.logical_analysis.contract_analysis.controller_layering import (
+from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
+from orchestrator.logical_analysis.contracts.controller_layering import (
     ControllerLayeringValidator,
 )
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
+from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.logical_analysis.graph_analysis.chatty_calls import ChattyCallsValidator
-from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
+from orchestrator.logical_analysis.graph.chatty_calls import ChattyCallsValidator
+from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
 from tests.support import microservices, tool_environment

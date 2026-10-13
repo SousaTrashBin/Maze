@@ -10,12 +10,12 @@ from orchestrator.core.communication.http import extract_rest, rest_facts, with_
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java
-from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVersioningValidator
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
+from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
+from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
-from orchestrator.logical_analysis.graph_analysis.chatty_calls import ChattyCallsValidator
+from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
+from orchestrator.logical_analysis.graph.chatty_calls import ChattyCallsValidator
 from orchestrator.pipeline.preparation import prepare
 from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import microservices, tool_environment

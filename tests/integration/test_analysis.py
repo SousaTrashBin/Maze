@@ -14,11 +14,11 @@ from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.results import AnalysisStatus, Severity
 from orchestrator.core.tooling.semgrep import run_semgrep
 from orchestrator.evaluation.engine import evaluate
-from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
+from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
+from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
+from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
 from tests.support import BASELINE, PROJECT_ROOT, microservices, require_semgrep, tool_environment
 
 

@@ -8,10 +8,6 @@ from tempfile import TemporaryDirectory
 
 from rich.text import Text
 
-from orchestrator.cli.groups import ReportView
-from orchestrator.cli.markdown import MarkdownReporter
-from orchestrator.cli.reporting import TextReporter
-from orchestrator.cli.snippets import finding_message
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.persistence.sqlite import sqlite_references
 from orchestrator.core.presentation import (
@@ -22,6 +18,10 @@ from orchestrator.core.presentation import (
 )
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
 from orchestrator.core.source import source_excerpt
+from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.markdown import MarkdownReporter
+from orchestrator.reporting.snippets import finding_message
+from orchestrator.reporting.terminal import TextReporter
 
 
 class SourcePresentationTests(unittest.TestCase):

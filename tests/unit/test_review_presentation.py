@@ -13,10 +13,6 @@ from unittest.mock import patch
 from rich.cells import cell_len
 from rich.text import Text
 
-from orchestrator.cli.explanations import explain
-from orchestrator.cli.groups import ReportView, issue_groups
-from orchestrator.cli.markdown import MarkdownReporter, SourceLinks
-from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.analysis.checks import required_check_ids
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -31,6 +27,10 @@ from orchestrator.core.results import (
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
 from orchestrator.pipeline.reporting import write_pillar
+from orchestrator.reporting.explanations import explain
+from orchestrator.reporting.grouping import ReportView, issue_groups
+from orchestrator.reporting.markdown import MarkdownReporter, SourceLinks
+from orchestrator.reporting.terminal import TextReporter
 
 
 def report(check: str, category: str, *entities: ReportEntity) -> AnalysisReport:

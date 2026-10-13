@@ -16,7 +16,7 @@ from orchestrator.core.results import (
     ValidationResult,
     Violation,
 )
-from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
+from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
 

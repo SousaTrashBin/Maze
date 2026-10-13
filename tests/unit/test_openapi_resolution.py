@@ -3,7 +3,7 @@
 import unittest
 
 from orchestrator.core.contracts.openapi_schema import resolve_schema
-from orchestrator.logical_analysis.contract_analysis.openapi_compatibility import (
+from orchestrator.logical_analysis.contracts.openapi_compatibility import (
     OpenApiCompatibility,
 )
 

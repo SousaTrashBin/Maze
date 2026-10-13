@@ -10,7 +10,7 @@ from orchestrator.core.application import ContractDocument
 from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.contracts.oasdiff import require_internal_refs
 from orchestrator.core.java.models import JavaDto, JavaField
-from orchestrator.logical_analysis.contract_analysis.dto_compatibility import dto_response
+from orchestrator.logical_analysis.contracts.dto_compatibility import dto_response
 
 JSON_VALUE = st.recursive(
     st.none() | st.booleans() | st.integers() | st.text(),

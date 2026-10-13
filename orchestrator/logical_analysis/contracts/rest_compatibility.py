@@ -21,8 +21,8 @@ from orchestrator.core.presentation import (
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
-from orchestrator.logical_analysis.contract_analysis.dto_compatibility import dto_response
-from orchestrator.logical_analysis.contract_analysis.request_compatibility import compare_request
+from orchestrator.logical_analysis.contracts.dto_compatibility import dto_response
+from orchestrator.logical_analysis.contracts.request_compatibility import compare_request
 
 _SCALARS = {
     "String": "string",

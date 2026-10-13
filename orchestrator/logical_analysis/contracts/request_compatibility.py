@@ -8,7 +8,7 @@ from orchestrator.core.contracts.openapi_schema import SchemaDirection
 from orchestrator.core.contracts.openapi_schema import resolve_schema as _resolve
 from orchestrator.core.java.models import JavaDto
 from orchestrator.core.presentation import ReportFragment
-from orchestrator.logical_analysis.contract_analysis.wire_compatibility import SCALARS, compare_wire
+from orchestrator.logical_analysis.contracts.wire_compatibility import SCALARS, compare_wire
 
 _COMPOSITION = {"allOf", "oneOf", "anyOf", "not", "if", "then", "else"}
 _CONSTRAINTS = {

@@ -9,7 +9,7 @@ from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
-from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
+from orchestrator.logical_analysis.contracts.base import ContractAnalysisValidator
 
 VERSION_PATH_PROPERTIES = (
     "server.servlet.context-path",

@@ -17,9 +17,9 @@ from orchestrator.core.application import ApplicationModel, MavenModule
 from orchestrator.core.communication.http import RestExtraction
 from orchestrator.core.contracts.protobuf import ProtoBundle
 from orchestrator.core.tooling.semgrep import SemgrepScan
-from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
-from orchestrator.logical_analysis.graph_analysis.message_chains import MessageChainsValidator
-from orchestrator.logical_analysis.infra_analysis.hardcoded_endpoints import (
+from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
+from orchestrator.logical_analysis.graph.message_chains import MessageChainsValidator
+from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
     HardcodedEndpointsValidator,
 )
 

@@ -4,11 +4,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
-from orchestrator.cli.groups import ReportView
 from orchestrator.cli.options import AnalysisOptions
-from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.results import Severity
 from orchestrator.logical_analysis.registry import AnalysisGroup
+from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.terminal import TextReporter
 
 
 class DiagnosticArgumentParser(argparse.ArgumentParser):

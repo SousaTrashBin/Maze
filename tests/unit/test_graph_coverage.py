@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock, patch
 import networkx as nx
 
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import cyclic_groups
-from orchestrator.logical_analysis.graph_analysis.message_chains import MessageChainsValidator
+from orchestrator.logical_analysis.graph.cyclic_dependency import cyclic_groups
+from orchestrator.logical_analysis.graph.message_chains import MessageChainsValidator
 
 
 class GraphCoverageTests(unittest.IsolatedAsyncioTestCase):

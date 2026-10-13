@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.java.models import JavaDto, JavaField
-from orchestrator.logical_analysis.contract_analysis.request_compatibility import (
+from orchestrator.logical_analysis.contracts.request_compatibility import (
     compare_request,
     request_compatibility,
 )

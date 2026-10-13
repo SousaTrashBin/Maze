@@ -9,14 +9,14 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.results import AnalysisReport, ValidationResult
-from orchestrator.logical_analysis.infra_analysis.hardcoded_endpoints import (
+from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
     HardcodedEndpointsValidator,
 )
-from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
+from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
+from orchestrator.reporting.terminal import TextReporter
 from tests.support import require_semgrep, tool_environment
 
 

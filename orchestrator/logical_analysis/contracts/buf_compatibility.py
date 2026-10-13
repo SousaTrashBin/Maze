@@ -9,7 +9,7 @@ from orchestrator.core.contracts.buf import compare_buf
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.results import ValidationResult
 from orchestrator.core.source import source_excerpt
-from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
+from orchestrator.logical_analysis.contracts.base import ContractAnalysisValidator
 
 
 class BufCompatibilityValidator(ContractAnalysisValidator):

@@ -2,11 +2,16 @@
 
 from dataclasses import dataclass, replace
 
-from orchestrator.cli.explanations import review_observations
-from orchestrator.cli.groups import IssueGroup
-from orchestrator.cli.snippets import SourceFrame, finding_message, finding_sources, source_frames
 from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.results import Violation
+from orchestrator.reporting.explanations import review_observations
+from orchestrator.reporting.grouping import IssueGroup
+from orchestrator.reporting.snippets import (
+    SourceFrame,
+    finding_message,
+    finding_sources,
+    source_frames,
+)
 
 
 @dataclass(frozen=True, slots=True)

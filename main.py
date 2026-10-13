@@ -7,12 +7,12 @@ from dataclasses import replace
 
 from orchestrator.cli.arguments import parse_options
 from orchestrator.cli.registry import build_validators
-from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.results import LogicalScope, Severity
 from orchestrator.core.tooling.errors import ScanError
+from orchestrator.reporting.terminal import TextReporter
 
 
 async def main(argv: Sequence[str] | None = None) -> int:

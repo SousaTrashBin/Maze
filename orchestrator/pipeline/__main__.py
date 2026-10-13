@@ -8,8 +8,6 @@ from dataclasses import replace
 from pathlib import Path
 
 from orchestrator.cli.arguments import DiagnosticArgumentParser
-from orchestrator.cli.groups import ReportView
-from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.results import LogicalScope, Severity
@@ -20,6 +18,8 @@ from orchestrator.pipeline.policy import DecisionPolicy
 from orchestrator.pipeline.preparation import prepare
 from orchestrator.pipeline.prepared import PreparedAnalysis
 from orchestrator.pipeline.reporting import render_pillar, write_decision, write_pillar
+from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.terminal import TextReporter
 
 
 def parser() -> argparse.ArgumentParser:

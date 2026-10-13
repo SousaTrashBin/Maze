@@ -13,8 +13,8 @@ import yaml
 from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.results import AnalysisReport, LogicalScope
-from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
-from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import CyclicDependencyValidator
+from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
+from orchestrator.logical_analysis.graph.cyclic_dependency import CyclicDependencyValidator
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.identity import rules_fingerprint
 from orchestrator.pipeline.models import Pillar

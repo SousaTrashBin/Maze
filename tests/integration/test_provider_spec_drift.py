@@ -11,7 +11,7 @@ from unittest.mock import patch
 from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.evaluation.engine import evaluate
-from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
+from orchestrator.logical_analysis.contracts.provider_spec_drift import (
     ProviderSpecDriftValidator,
 )
 from orchestrator.pipeline.identity import fingerprint

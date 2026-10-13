@@ -2,19 +2,19 @@
 
 from dataclasses import dataclass
 
-from orchestrator.cli.evidence import ReviewEvidence, review_evidence
-from orchestrator.cli.explanations import (
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.presentation import ReportEntity, ReportFragment
+from orchestrator.core.results import AnalysisReport, Severity, ValidationResult
+from orchestrator.reporting.evidence import ReviewEvidence, review_evidence
+from orchestrator.reporting.explanations import (
     ReportSummary,
     ReviewExplanation,
     explain,
     report_summary,
     review_entities,
 )
-from orchestrator.cli.groups import IssueGroup, ReportView, issue_groups
-from orchestrator.cli.snippets import finding_message
-from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.presentation import ReportEntity, ReportFragment
-from orchestrator.core.results import AnalysisReport, Severity, ValidationResult
+from orchestrator.reporting.grouping import IssueGroup, ReportView, issue_groups
+from orchestrator.reporting.snippets import finding_message
 
 SEVERITY_HEADINGS = {
     Severity.ERROR: "Errors — affect the exit outcome",
