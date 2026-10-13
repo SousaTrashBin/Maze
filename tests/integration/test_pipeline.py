@@ -33,7 +33,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 prepared = await prepare(
                     target, BASELINE, ("payments/src/main/java/InventoryClient.java",)
                 )
-                self.assertEqual(scanner.await_count, 6)
+                self.assertEqual(scanner.await_count, 3)
             self.assertEqual(prepared.affected, ("orders", "payments"))
             self.assertEqual([s.name for s in discover_services(target / "orders")], ["."])
             artifact = target.parent / "prepared.json"

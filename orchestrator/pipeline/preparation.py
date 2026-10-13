@@ -50,9 +50,6 @@ from orchestrator.pipeline.java_dependencies import select_java_inputs, verify_j
 RULES = (
     "infra-rules.yml",
     "persistency-rules.yml",
-    "contract-rules.yml",
-    "json-schema-rules.yml",
-    "crudy-service-rules.yml",
     "graph-rules.yml",
 )
 
@@ -320,7 +317,7 @@ class PreparedAnalysis:
 def application_model(
     cache: ExtractionCache, services: tuple[Service, ...], baseline: Path | None
 ) -> ApplicationModel:
-    """Snapshot extraction facts; mutable scanner caches stay in the legacy adapter."""
+    """Snapshot extraction facts; mutable scanner caches stay in the invocation-scoped adapter."""
     if cache.graph is None or cache.protobuf is None or cache.rest is None:
         raise ValueError("Preparation is missing shared extraction facts")
     return ApplicationModel(

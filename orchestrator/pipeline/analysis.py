@@ -131,7 +131,7 @@ async def _analyze_logical(
         hub_degree=settings.hub_degree,
         include_supporting_checks=settings.scope is LogicalScope.CORE_AND_SUPPORTING_CHECKS,
     )
-    # Legacy validators still read source through invocation-scoped adapters.
+    # Validators read source through invocation-scoped adapters.
     # This bridge is confined to logical analysis; future pillars receive the model
     # explicitly and must not depend on the scanner cache or context variables.
     with extraction_scope(prepared.validator_cache()):
