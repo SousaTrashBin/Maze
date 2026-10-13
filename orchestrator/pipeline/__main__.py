@@ -72,9 +72,6 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument(
                 "--view", type=ReportView, choices=list(ReportView), default=ReportView.OVERVIEW
             )
-            command.add_argument(
-                "--debug", action="store_true", help="Alias for --view debug; overrides --view"
-            )
             command.add_argument("--chain-length", type=int, default=4)
             command.add_argument("--hub-degree", type=int, default=5)
             command.add_argument(
@@ -189,12 +186,12 @@ async def execute(args: argparse.Namespace) -> int:
             report,
             args.output,
             source_root=prepared.cache.target,
-            view=ReportView.DEBUG if args.debug else args.view,
+            view=args.view,
         )
         render_pillar(
             report,
             source_root=prepared.cache.target,
-            view=ReportView.DEBUG if args.debug else args.view,
+            view=args.view,
             use_color=sys.stdout.isatty() and not args.no_color,
         )
         return int(report.status in {PillarStatus.FAILED, PillarStatus.INCOMPLETE})
@@ -239,13 +236,13 @@ async def execute(args: argparse.Namespace) -> int:
             pillar_report,
             args.output / pillar_report.pillar.value,
             source_root=prepared.cache.target,
-            view=ReportView.DEBUG if args.debug else args.view,
+            view=args.view,
         )
     for pillar_report in pillar_reports:
         render_pillar(
             pillar_report,
             source_root=prepared.cache.target,
-            view=ReportView.DEBUG if args.debug else args.view,
+            view=args.view,
             use_color=sys.stdout.isatty() and not args.no_color,
         )
     serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]

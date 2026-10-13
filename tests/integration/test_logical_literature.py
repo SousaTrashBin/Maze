@@ -9,7 +9,9 @@ import yaml
 from orchestrator.core.rest import extract_rest
 from orchestrator.core.topology import extract_topology
 from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVersioningValidator
-from orchestrator.logical_analysis.contract_analysis.crudy_service import CrudyServiceValidator
+from orchestrator.logical_analysis.contract_analysis.controller_layering import (
+    ControllerLayeringValidator,
+)
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
@@ -148,7 +150,7 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
             (target / "orders/src/main/java/Controllers.java").write_text(
                 '@RestController class Direct { ItemRepository repository; } @RestController class Layered { ItemRepository repository; ItemService service; } @jakarta.ws.rs.Path("/items") class Quarkus { ItemRepository repository; }'
             )
-            result = await CrudyServiceValidator().validate(target)
+            result = await ControllerLayeringValidator().validate(target)
             self.assertEqual(len(result.violations), 2)
             self.assertTrue(any("'Direct'" in v.issue for v in result.violations))
             self.assertTrue(any("'Quarkus'" in v.issue for v in result.violations))

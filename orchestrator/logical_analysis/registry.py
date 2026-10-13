@@ -8,7 +8,9 @@ from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVe
 from orchestrator.logical_analysis.contract_analysis.buf_compatibility import (
     BufCompatibilityValidator,
 )
-from orchestrator.logical_analysis.contract_analysis.crudy_service import CrudyServiceValidator
+from orchestrator.logical_analysis.contract_analysis.controller_layering import (
+    ControllerLayeringValidator,
+)
 from orchestrator.logical_analysis.contract_analysis.grpc_schema import GrpcSchemaValidator
 from orchestrator.logical_analysis.contract_analysis.json_schema import JsonSchemaValidator
 from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
@@ -77,7 +79,7 @@ def build_validators(
                     OpenApiSchemaValidator(),
                     GrpcSchemaValidator(),
                     JsonSchemaValidator(),
-                    CrudyServiceValidator(),
+                    ControllerLayeringValidator(),
                 )
             )
     if AnalysisGroup.GRAPH in groups:

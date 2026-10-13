@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from contextlib import redirect_stderr
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
@@ -198,7 +199,7 @@ class ReportViewTests(unittest.TestCase):
         self.assertEqual(original, replace(original, presentation=None))
         self.assertEqual(hash(original), hash(replace(original, presentation=None)))
 
-    def test_both_clis_choose_views_and_debug_alias_takes_precedence(self) -> None:
+    def test_both_clis_choose_views_and_reject_retired_debug_alias(self) -> None:
         with TemporaryDirectory() as directory:
             for view in ReportView:
                 options = parse_options(["--target", directory, "--all", "--view", view.value])
@@ -207,7 +208,14 @@ class ReportViewTests(unittest.TestCase):
                     ["run", "--target", directory, "--output", "/tmp/report", "--view", view.value]
                 )
                 self.assertIs(args.view, view)
-            options = parse_options(
-                ["--target", directory, "--all", "--view", "detailed", "--debug"]
-            )
-            self.assertIs(options.view, ReportView.DEBUG)
+            for parse, arguments in (
+                (parse_options, ["--target", directory, "--all", "--debug"]),
+                (
+                    parser().parse_args,
+                    ["run", "--target", directory, "--output", "/tmp/report", "--debug"],
+                ),
+            ):
+                with self.subTest(arguments=arguments), redirect_stderr(StringIO()):
+                    with self.assertRaises(SystemExit) as error:
+                        parse(arguments)
+                    self.assertEqual(error.exception.code, 2)

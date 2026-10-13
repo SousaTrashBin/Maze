@@ -47,7 +47,6 @@ from orchestrator.core.topology import (
 )
 from orchestrator.pipeline.java_dependencies import select_java_inputs, verify_java_inputs
 
-FINGERPRINT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
 RULES = (
     "infra-rules.yml",
     "persistency-rules.yml",

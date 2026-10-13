@@ -5,10 +5,10 @@ from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.models import ValidationResult
 from orchestrator.core.oasdiff import compare_openapi
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
-from orchestrator.logical_analysis.contract_analysis.openapi_specs import OpenApiSpecRepository
 
 
 class OpenApiDiffValidator(ContractAnalysisValidator):

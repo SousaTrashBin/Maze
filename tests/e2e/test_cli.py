@@ -67,7 +67,7 @@ class CliTests(unittest.TestCase):
                 "--baseline",
                 str(BASELINE),
                 "--no-color",
-                *(["--debug"] if debug else []),
+                *(["--view", "debug"] if debug else []),
             ],
             # Running elsewhere checks that rules/imports don't depend on the shell's CWD.
             cwd=target,

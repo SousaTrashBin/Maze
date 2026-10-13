@@ -66,7 +66,7 @@ uv run python -m orchestrator.pipeline run --target tests/fixtures/microservices
 ```
 
 `analyze --target … --prepared … --pillar logical --output …` accepts the same
-`--view` options. `--debug` overrides any `--view` choice. Markdown always starts
+`--view` options. Markdown always starts
 with overview and includes expandable detailed/debug evidence. Each saved report
 view has the same complete JSON and therefore the same policy inputs.
 

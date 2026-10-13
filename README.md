@@ -64,7 +64,7 @@ Compare against a baseline, or inspect coverage details:
 
 ```bash
 uv run python main.py --target /path/to/services --all --baseline /path/to/baseline
-uv run python main.py --target /path/to/services --all --debug
+uv run python main.py --target /path/to/services --all --view debug
 ```
 
 <details>
@@ -80,7 +80,6 @@ uv run python main.py --target /path/to/services --all --debug
 | `--chain-length` | Suspicious dependency path length in services; default `4` |
 | `--hub-degree` | Suspicious incoming/outgoing degree; default `5` |
 | `--view overview\|detailed\|debug` | Select presentation; default `overview` |
-| `--debug` | Alias for `--view debug`; overrides `--view` |
 | `--no-color` | Disable terminal colors; `NO_COLOR` is also respected |
 
 Select `--all` or at least one group. Run `uv run python main.py --help` for usage.

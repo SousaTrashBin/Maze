@@ -31,7 +31,6 @@ from orchestrator.core.rules import rule_definition
 @dataclass(frozen=True, slots=True)
 class TextReporter:
     use_color: bool = False
-    debug: bool = False
     source_root: Path | None = None
     view: ReportView = ReportView.OVERVIEW
     width: int | None = None
@@ -40,7 +39,7 @@ class TextReporter:
 
     @property
     def is_debug(self) -> bool:
-        return self.debug or self.view is ReportView.DEBUG
+        return self.view is ReportView.DEBUG
 
     def _console(self, stream: TextIO) -> Console:
         color = (
@@ -513,6 +512,6 @@ class TextReporter:
                         self._detail(f"Tool message: {finding.tool_message}", stream)
             print(file=stream)
         self._line(
-            "Full findings: --view detailed; analyzer diagnostics: --view debug (or --debug). JSON preserves all findings.",
+            "Full findings: --view detailed; analyzer diagnostics: --view debug. JSON preserves all findings.",
             stream,
         )
