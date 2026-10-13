@@ -66,8 +66,8 @@ async def prepare(
     )
     cache.use_code2dfd = use_code2dfd
     with extraction_scope(cache):
-        tuple(projects(target))
-        services = discover_services(target)
+        tuple(projects(target, cache=cache))
+        services = discover_services(target, cache=cache)
         cache.java_services = services
         if cache.deployment_context is not None:
             selected = cache.deployment_context
@@ -79,7 +79,7 @@ async def prepare(
                     for p in selected_service.config_files
                 ):
                     raise ValueError("Selected configuration belongs to another service")
-                read_config(target / selected_service.root)
+                read_config(target / selected_service.root, cache=cache)
             if generation_manifest:
                 _, requests = generation_requests(target, services, generation_manifest)
                 roots = {s.name: target / s.root for s in services}
@@ -92,7 +92,7 @@ async def prepare(
                         raise ValueError(
                             "Generated provider and deployment profile selections disagree"
                         )
-                    config = read_config(roots[request.service])
+                    config = read_config(roots[request.service], cache=cache)
                     prefix = config.get(
                         "quarkus.http.root-path"
                         if selection.framework == "quarkus"
@@ -103,18 +103,18 @@ async def prepare(
                         raise ValueError(
                             "Generated provider and selected HTTP context paths disagree"
                         )
-        await asyncio.gather(*(run_semgrep(target, rule_path(rule)) for rule in RULES))
+        await asyncio.gather(*(run_semgrep(target, rule_path(rule), cache=cache) for rule in RULES))
         cache.java_inputs = select_java_inputs(target, services, java_dependency_manifest)
         generated = (
             await generate_contracts(target, services, generation_manifest)
             if generation_manifest
             else ()
         )
-        java = await extract_java(target, services)
-        rest = extract_rest(target, services, java)
+        java = await extract_java(target, services, cache=cache)
+        rest = extract_rest(target, services, java, cache=cache)
         cache.rest = with_java_facts(rest, java)
-        cache.resilience = extract_resilience(target, services, java, cache.rest)
-        cache.graph = await extract_topology(target, services, cache.rest, java)
+        cache.resilience = extract_resilience(target, services, java, cache.rest, cache=cache)
+        cache.graph = await extract_topology(target, services, cache.rest, java, cache=cache)
         if cache.deployment_context is not None:
             cache.graph.graph["coverage"] = (
                 *cache.graph.graph["coverage"],
@@ -129,7 +129,7 @@ async def prepare(
                 baseline_images=baseline_buf.images,
                 coverage=(*cache.buf.coverage, *baseline_buf.coverage),
             )
-        repository = OpenApiSpecRepository()
+        repository = OpenApiSpecRepository(cache=cache)
         repository.load(target)
         if baseline is not None:
             repository.load(baseline)

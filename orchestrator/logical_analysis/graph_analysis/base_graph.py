@@ -6,8 +6,10 @@ from pathlib import Path
 
 import networkx as nx
 
-from orchestrator.core.base_validator import BaseValidator, TargetPath
-from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.cache import current_cache, extraction_scope
+from orchestrator.core.context import AnalysisContext
+from orchestrator.core.context_validator import ContextValidator
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.models import ValidationResult, Violation
 from orchestrator.core.topology import (
@@ -22,7 +24,7 @@ from orchestrator.core.topology import (
 )
 
 
-class GraphAnalysisValidator(BaseValidator):
+class GraphAnalysisValidator(ContextValidator):
     @property
     def name(self) -> str:
         return f"Graph Analysis: {self.specificity_name}"
@@ -35,7 +37,7 @@ class GraphAnalysisValidator(BaseValidator):
     @classmethod
     async def get_graph(cls, target_dir: TargetPath) -> nx.DiGraph:
         target = Path(target_dir).resolve()
-        cache = CURRENT_EXTRACTION.get()
+        cache = current_cache()
         if cache is not None and cache.target == target:
             async with cache.graph_lock:
                 cache.verify_java_context()
@@ -47,6 +49,17 @@ class GraphAnalysisValidator(BaseValidator):
     @staticmethod
     async def _build_graph(target: Path) -> nx.DiGraph:
         return await extract_topology(target)
+
+    async def context_graph(self, context: AnalysisContext) -> nx.DiGraph:
+        """Retain overridden graph loaders for existing validator extensions."""
+        if (
+            getattr(self.get_graph, "__func__", None)
+            is not getattr(GraphAnalysisValidator.get_graph, "__func__", None)
+            or type(self)._build_graph is not GraphAnalysisValidator._build_graph
+        ):
+            with extraction_scope(context.legacy_cache()):
+                return await self.get_graph(context.target)
+        return await context.graph()
 
     def graph_result(
         self,

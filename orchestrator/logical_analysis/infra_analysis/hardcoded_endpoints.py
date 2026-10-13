@@ -1,12 +1,11 @@
 from dataclasses import replace
 from pathlib import Path
 
-from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.base_validator import ValidationScope
 from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.models import ValidationResult
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
-from orchestrator.core.scanner import run_semgrep
-from orchestrator.core.source import rule_path
 from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 
 
@@ -23,8 +22,9 @@ class HardcodedEndpointsValidator(InfraAnalysisValidator):
     def description(self) -> str:
         return "Scans source and configuration for hardcoded IP addresses or localhost."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        scan = await run_semgrep(target_dir, rule_path("infra-rules.yml"))
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target_dir = context.target
+        scan = await context.scan("infra-rules.yml")
         target = Path(target_dir).resolve()
         findings = []
         for finding in scan.findings:

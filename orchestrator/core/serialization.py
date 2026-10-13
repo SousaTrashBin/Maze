@@ -6,6 +6,7 @@ from pathlib import Path
 
 import xmltodict
 
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.config import read_config
 from orchestrator.core.maven import load_project
 from orchestrator.core.services import IGNORED, Service, discover_services, owner
@@ -65,11 +66,15 @@ def source_customizations(
 
 
 def serializer_context(
-    root: Path, service: Service, services: tuple[Service, ...] | None = None
+    root: Path,
+    service: Service,
+    services: tuple[Service, ...] | None = None,
+    *,
+    cache: ExtractionCache | None = None,
 ) -> tuple[SerializerKind, tuple[str, ...]]:
     pom = root / service.root / "pom.xml"
     selection_limits = list(
-        source_customizations(root, service, services or discover_services(root))
+        source_customizations(root, service, services or discover_services(root, cache=cache))
     )
     if not pom.is_file():
         return (SerializerKind.UNSUPPORTED if selection_limits else SerializerKind.UNKNOWN), (
@@ -93,7 +98,7 @@ def serializer_context(
         selected = (selected.parent / relative).resolve()
         if selected.is_dir():
             selected /= "pom.xml"
-    for key in read_config(root / service.root):
+    for key in read_config(root / service.root, cache=cache):
         if "jackson" in key.lower() or "preferred-json-mapper" in key.lower():
             selection_limits.append(
                 f"{service.root}: serializer configuration {key} requires a separate model"

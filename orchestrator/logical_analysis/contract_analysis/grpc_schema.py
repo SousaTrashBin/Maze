@@ -4,12 +4,13 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.base_validator import ValidationScope
 from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rules import RuleId
-from orchestrator.core.services import discover_services, owner
+from orchestrator.core.services import owner
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 COMMENTS_OR_STRINGS = re.compile(
@@ -58,14 +59,17 @@ class GrpcSchemaValidator(ContractAnalysisValidator):
         return "Checks protobuf syntax/edition and namespace declarations."
 
     @staticmethod
-    def _java_service(target: Path, relative: Path) -> bool:
-        services = discover_services(target)
+    def _java_service(
+        target: Path, relative: Path, *, context: AnalysisContext | None = None
+    ) -> bool:
+        context = context if context is not None else AnalysisContext.for_target(target)
+        services = context.services()
         name = owner(relative.as_posix(), services)
         root = next((target / s.root for s in services if s.name == name), target)
         return (root / "pom.xml").is_file() or (root / "src/main/java").is_dir()
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        target = Path(target_dir).resolve()
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target = context.target
         violations = []
         for path in sorted(target.rglob("*.proto")):
             relative = path.relative_to(target)
@@ -89,7 +93,8 @@ class GrpcSchemaValidator(ContractAnalysisValidator):
                     "Protobuf file has no package declaration; review namespace collisions.",
                 ),
                 (
-                    self._java_service(target, relative) and not declarations.has_java_package,
+                    self._java_service(target, relative, context=context)
+                    and not declarations.has_java_package,
                     "Missing java_package option",
                     RuleId.PROTO_JAVA_PACKAGE,
                     "Consider an explicit java_package namespace for Java generation.",
@@ -112,7 +117,7 @@ class GrpcSchemaValidator(ContractAnalysisValidator):
                                     ReportEntity("Contract", relative.as_posix()),
                                     ReportEntity(
                                         "Service",
-                                        owner(relative.as_posix(), discover_services(target))
+                                        owner(relative.as_posix(), context.services())
                                         or "owner unresolved",
                                     ),
                                 ),

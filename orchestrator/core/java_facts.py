@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.cache import ExtractionCache, current_cache
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.java_inputs import (
     JavaAnalysisInputs,
@@ -42,10 +42,14 @@ from orchestrator.core.toolchain import run_tool
 
 
 def verify_serializers(
-    root: Path, dtos: tuple[JavaDto, ...], services: tuple[Service, ...]
+    root: Path,
+    dtos: tuple[JavaDto, ...],
+    services: tuple[Service, ...],
+    *,
+    cache: ExtractionCache | None = None,
 ) -> None:
     """Bind saved model selection to the dependency evidence rather than trusting a label."""
-    contexts = {s.name: serializer_context(root, s, services) for s in services}
+    contexts = {s.name: serializer_context(root, s, services, cache=cache) for s in services}
     for dto in dtos:
         kind, evidence = contexts[dto.service]
         if dto.serializer_evidence != evidence or dto.serializer is not kind:
@@ -56,9 +60,11 @@ async def extract_java(
     target: Path,
     services: tuple[Service, ...],
     inputs: tuple[JavaAnalysisInputs, ...] | None = None,
+    *,
+    cache: ExtractionCache | None = None,
 ) -> JavaFacts:
     target = target.resolve()
-    cache = CURRENT_EXTRACTION.get()
+    cache = current_cache(cache)
     if inputs is None and cache is not None and cache.target == target:
         inputs = cache.java_inputs
     inputs = inputs if inputs is not None else source_inputs(target, services)
@@ -77,17 +83,21 @@ async def extract_java(
                 cache.java_inputs = inputs
                 cache.java_fingerprint = ()
                 verify_inputs(target, inputs, services)
-                cache.java = await _extract_java(target, services, inputs)
+                cache.java = await _extract_java(target, services, inputs, cache=cache)
                 cache.java_fingerprint = identity
             else:
                 verify_inputs(target, inputs, services)
             return cache.java
     verify_inputs(target, inputs, services)
-    return await _extract_java(target, services, inputs)
+    return await _extract_java(target, services, inputs, cache=cache)
 
 
 async def _extract_java(
-    target: Path, services: tuple[Service, ...], inputs: tuple[JavaAnalysisInputs, ...]
+    target: Path,
+    services: tuple[Service, ...],
+    inputs: tuple[JavaAnalysisInputs, ...],
+    *,
+    cache: ExtractionCache | None = None,
 ) -> JavaFacts:
     dtos: list[JavaDto] = []
     responses: list[JavaResponse] = []
@@ -104,7 +114,7 @@ async def _extract_java(
     payloads: list[JavaPayload] = []
     for service, analysis_inputs in zip(services, inputs, strict=True):
         directory = (target / service.root).resolve()
-        serializer, serializer_evidence = serializer_context(target, service, services)
+        serializer, serializer_evidence = serializer_context(target, service, services, cache=cache)
         validate_dependencies(target, analysis_inputs)
         coverage.extend(dependency_coverage(analysis_inputs))
         # Target JARs are solver inputs, never entries on the analyzer's runtime classpath.

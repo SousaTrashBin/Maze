@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 
 
@@ -290,10 +291,12 @@ def load_context(root: Path, manifest: Path) -> DeploymentContext:
     )
 
 
-def current_context(directory: Path) -> DeploymentContext | None:
-    from orchestrator.core.cache import CURRENT_EXTRACTION
+def current_context(
+    directory: Path, *, cache: ExtractionCache | None = None
+) -> DeploymentContext | None:
+    from orchestrator.core.cache import current_cache
 
-    cache = CURRENT_EXTRACTION.get()
+    cache = current_cache(cache)
     if cache is not None and directory.resolve().is_relative_to(cache.target):
         return cache.deployment_context
     return None

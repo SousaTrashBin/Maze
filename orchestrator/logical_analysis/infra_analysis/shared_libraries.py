@@ -1,9 +1,8 @@
 from collections import defaultdict
 from pathlib import Path
 
-from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.maven import projects
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rules import RuleId
@@ -21,8 +20,9 @@ class SharedLibrariesValidator(InfraAnalysisValidator):
     def description(self) -> str:
         return "Finds repository-local Maven artifacts used by multiple modules."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        loaded = list(projects(target_dir))
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target_dir = context.target
+        loaded = list(context.modules())
         internal = {(p.group_id, p.artifact_id) for _, p in loaded if p.packaging != "pom"}
         users = defaultdict(set)
         for path, project in loaded:

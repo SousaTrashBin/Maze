@@ -4,21 +4,18 @@ import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any
-
-import networkx as nx
 
 from orchestrator.core.application import ApplicationModel, ContractDocument, MavenModule
 from orchestrator.core.buf_contracts import BufFacts
-from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.code2dfd import (
     verify_architecture,
     verify_binding_agreement,
 )
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.deployment import context_coverage
 from orchestrator.core.java_inputs import dependency_coverage
-from orchestrator.core.maven import MavenProject
 from orchestrator.core.openapi_generation import (
     ContractSource,
     generation_coverage,
@@ -28,11 +25,10 @@ from orchestrator.core.resilience import verify_resilience
 from orchestrator.core.services import Service
 from orchestrator.core.source import source_excerpt
 from orchestrator.core.topology import (
-    UnresolvedCall,
     architecture_call_coverage,
     architecture_calls,
 )
-from orchestrator.pipeline.identity import contained, fingerprint, rules_fingerprint
+from orchestrator.pipeline.identity import fingerprint, rules_fingerprint
 from orchestrator.pipeline.java_dependencies import verify_java_inputs
 
 
@@ -60,72 +56,24 @@ class PreparedAnalysis:
         canonical = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()
 
-    def validator_cache(self) -> ExtractionCache:
-        """Adapt immutable model facts to existing validators without sharing mutable views."""
-        cache = ExtractionCache(self.cache.target)
-        cache.deployment_context = self.cache.deployment_context
+    def analysis_context(self) -> AnalysisContext:
+        cache = ExtractionCache(self.cache.target, deployment_context=self.cache.deployment_context)
         cache.scans.update(self.cache.scans)
         cache.java_inputs = self.model.java_inputs
-        cache.architecture = self.model.architecture
-        cache.resilience = self.model.resilience
-        cache.declared_contracts = self.model.contracts
-        cache.generated_contracts = self.model.generated_contracts
-        cache.use_code2dfd = self.model.architecture is not None
-        cache.java_services = self.services
+        cache.java_services = self.model.services
         cache.java_fingerprint = tuple(i.fingerprint for i in self.model.java_inputs)
-        cache.rest = self.model.rest
-        cache.protobuf = self.model.protobuf
-        cache.buf = self.model.buf
-        cache.spec_coverage[cache.target] = self.model.contract_coverage
-        graph: nx.DiGraph = nx.DiGraph()
-        graph.add_nodes_from(s.name for s in self.model.services)
-        graph.add_edges_from(self.model.edges)
-        graph.graph["coverage"] = self.model.coverage
-        graph.graph["capabilities"] = self.model.rest.capabilities
-        graph.graph["calls"] = self.model.calls
-        graph.graph["unresolved_calls"] = tuple(
-            UnresolvedCall(c.file, c.line) for c in self.model.calls if c.destination is None
+        return AnalysisContext(
+            cache, self.model, self.baseline, self.contract_source is ContractSource.GENERATED
         )
-        cache.graph = graph
-        cache.specs[cache.target] = {c.service: c.decode() for c in self.model.contracts}
-        cache.spec_paths[cache.target] = {c.service: c.paths for c in self.model.contracts}
-        for contract in self.model.generated_contracts:
-            if (
-                self.contract_source is ContractSource.GENERATED
-                or contract.service not in cache.specs[cache.target]
-            ):
-                cache.specs[cache.target][contract.service] = contract.decode()
-                # Generated schemas are in-memory documents, with no source contract path.
-                cache.spec_paths[cache.target][contract.service] = ()
-        if self.baseline is not None:
-            cache.spec_coverage[self.baseline] = self.model.baseline_contract_coverage
-            cache.spec_paths[self.baseline] = {
-                c.service: c.paths for c in self.model.baseline_contracts
-            }
-            cache.specs[self.baseline] = {
-                c.service: c.decode() for c in self.model.baseline_contracts
-            }
-        cache.maven[cache.target] = tuple(
-            (
-                contained(cache.target, m.path),
-                MavenProject(
-                    group_id=m.group_id,
-                    artifact_id=m.artifact_id,
-                    packaging=m.packaging,
-                    properties=MappingProxyType({}),
-                    dependencies=m.dependencies,
-                    plugins=m.plugins,
-                ),
-            )
-            for m in self.model.modules
-        )
-        return cache
+
+    def validator_cache(self) -> ExtractionCache:
+        """Compatibility entrypoint for existing path-based consumers."""
+        return self.analysis_context().legacy_cache()
 
     def verify(self) -> None:
         from orchestrator.core.java_facts import verify_serializers
 
-        with extraction_scope(self.cache):
-            verify_serializers(self.cache.target, self.model.rest.dtos, self.services)
+        verify_serializers(self.cache.target, self.model.rest.dtos, self.services, cache=self.cache)
         verify_resilience(self.cache.target, self.services, self.model.rest, self.model.resilience)
         if self.cache.deployment_context is not None:
             self.cache.deployment_context.verify()

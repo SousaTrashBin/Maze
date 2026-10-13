@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.capabilities import ExtractionCapability, extraction_capabilities
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
@@ -274,10 +275,10 @@ def _route_uri(value: str | None) -> tuple[str | None, tuple[str, ...], bool]:
 
 def _bind_contract(call: RestOperation, resolver: ServiceResolver, value: str) -> RestOperation:
     """Keep deployed destinations separate from reviewed contract ownership."""
-    from orchestrator.core.cache import CURRENT_EXTRACTION
+    from orchestrator.core.cache import current_cache
 
-    cache = CURRENT_EXTRACTION.get()
-    context = current_context(cache.target) if cache else None
+    cache = current_cache(resolver.cache)
+    context = current_context(cache.target, cache=cache) if cache else None
     if (
         context is None
         or "maze.selected-context" not in resolver.configs[call.source]
@@ -547,14 +548,21 @@ def _resolution_detail(config: dict[str, str], value: str, status: DestinationKi
     return "Literal client destination has no unique local owner or explicit external route."
 
 
-def extract_rest(target: Path, services: tuple[Service, ...], java: JavaFacts) -> RestExtraction:
+def extract_rest(
+    target: Path,
+    services: tuple[Service, ...],
+    java: JavaFacts,
+    *,
+    cache: ExtractionCache | None = None,
+) -> RestExtraction:
     """Extract supported literals without resolving Java dataflow or executing code."""
     target = target.resolve()
     inventory = services
     resolver = ServiceResolver(
-        {s.name: read_config(target / s.root) for s in inventory},
+        {s.name: read_config(target / s.root, cache=cache) for s in inventory},
         aliases=service_aliases(target, inventory),
         blocked_aliases=frozenset(s.name for s in read_compose(target).services if s.root is None),
+        cache=cache,
     )
     operations: list[RestOperation] = []
     coverage: list[CoverageIssue] = []
@@ -854,19 +862,21 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
     )
 
 
-async def rest_facts(target: Path) -> RestExtraction:
+async def rest_facts(target: Path, *, cache: ExtractionCache | None = None) -> RestExtraction:
     """Reuse normalized Java/HTTP facts in prepared jobs, otherwise parse source."""
-    from orchestrator.core.cache import CURRENT_EXTRACTION
+    from orchestrator.core.cache import current_cache
 
-    cache = CURRENT_EXTRACTION.get()
+    cache = current_cache(cache)
     if cache is not None and cache.target == target:
         async with cache.rest_lock:
             cache.verify_java_context()
             if cache.rest is None:
-                services = discover_services(target)
-                java = await extract_java(target, services)
-                cache.rest = with_java_facts(extract_rest(target, services, java), java)
+                services = discover_services(target, cache=cache)
+                java = await extract_java(target, services, cache=cache)
+                cache.rest = with_java_facts(
+                    extract_rest(target, services, java, cache=cache), java
+                )
             return cache.rest
-    services = discover_services(target)
-    java = await extract_java(target, services)
-    return with_java_facts(extract_rest(target, services, java), java)
+    services = discover_services(target, cache=cache)
+    java = await extract_java(target, services, cache=cache)
+    return with_java_facts(extract_rest(target, services, java, cache=cache), java)

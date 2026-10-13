@@ -9,6 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.deployment import DestinationKind
 from orchestrator.core.scanner import ScanError
@@ -282,10 +283,12 @@ def parse_engine_output(
     )
 
 
-async def extract_code2dfd(target: Path, services: tuple[Service, ...]) -> ArchitectureExtraction:
-    from orchestrator.core.cache import CURRENT_EXTRACTION
+async def extract_code2dfd(
+    target: Path, services: tuple[Service, ...], *, cache: ExtractionCache | None = None
+) -> ArchitectureExtraction:
+    from orchestrator.core.cache import current_cache
 
-    cache = CURRENT_EXTRACTION.get()
+    cache = current_cache(cache)
     context = cache.deployment_context if cache is not None and cache.target == target else None
     identity = source_identity(target)
     with tempfile.TemporaryDirectory(prefix="maze-code2dfd-") as temporary:

@@ -2,12 +2,11 @@
 
 import re
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import Any
 
-from orchestrator.core.base_validator import BaseValidator, TargetPath
 from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.contracts import OpenApiSpecRepository
+from orchestrator.core.context import AnalysisContext
+from orchestrator.core.context_validator import ContextValidator
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.openapi import effective_operation_paths as effective_operation_paths
@@ -19,7 +18,7 @@ from orchestrator.core.presentation import (
     ResponseComparison,
     SourceExcerpt,
 )
-from orchestrator.core.rest import RestOperation, rest_facts
+from orchestrator.core.rest import RestOperation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contract_analysis.dto_compatibility import (
@@ -77,18 +76,18 @@ def _routes(spec: dict[str, Any], call: RestOperation) -> tuple[tuple[_Route, ..
     return tuple(exact or matches), unresolved
 
 
-class RestCompatibilityValidator(BaseValidator):
+class RestCompatibilityValidator(ContextValidator):
     check_id = LogicalCheckId.REST_COMPATIBILITY
 
     name = "REST consumer compatibility"
     description = "Compare bounded static consumer REST operations to producer OpenAPI contracts."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        target = Path(target_dir).resolve()
-        repository = OpenApiSpecRepository()
-        specs = repository.load(target)
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target = context.target
+        repository = context.contracts(target)
+        specs = repository.specs
         findings: list[Violation] = []
-        extracted = await rest_facts(target)
+        extracted = await context.rest()
         coverage: list[CoverageIssue] = [*extracted.coverage, *repository.coverage]
         for call in extracted.operations:
             public_request = call

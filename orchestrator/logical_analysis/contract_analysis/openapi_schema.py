@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.base_validator import ValidationScope
 from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.maven import projects
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rules import RuleId
@@ -22,9 +22,10 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Checks web modules for OpenAPI tooling, including local parent inheritance."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target_dir = context.target
         violations = []
-        for path, project in projects(target_dir):
+        for path, project in context.modules():
             if project.packaging == "pom":
                 continue
             artifacts = [d.artifact_id for d in project.dependencies if d.scope != "test"]

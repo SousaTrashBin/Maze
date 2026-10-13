@@ -5,7 +5,7 @@ from pathlib import Path
 
 from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.contracts import OpenApiSpecRepository
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.models import ValidationResult
 from orchestrator.core.oasdiff import compare_openapi
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
@@ -25,7 +25,8 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Compare existing OpenAPI specifications without executing application builds."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target_dir = context.target
         if self.baseline_dir is None:
             return ValidationResult(
                 validator_name=self.name,
@@ -34,20 +35,21 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             )
         if not self.baseline_dir.is_dir():
             raise ValueError("OpenAPI baseline must be an existing directory.")
-        repository = OpenApiSpecRepository()
-        baseline = repository.load(self.baseline_dir)
-        baseline_paths = repository.paths
+        baseline_facts = context.contracts(self.baseline_dir)
+        baseline = baseline_facts.specs
+        baseline_paths = baseline_facts.paths
         baseline_coverage = tuple(
             replace(issue, detail="Baseline contract: " + issue.detail)
-            for issue in repository.coverage
+            for issue in baseline_facts.coverage
         )
-        current = repository.load(target_dir)
+        current_facts = context.contracts(target_dir)
+        current = current_facts.specs
         if not baseline and baseline_coverage:
             return ValidationResult(
                 validator_name=self.name,
                 check_id=self.check_id,
                 failure_reason="No owned baseline OpenAPI specifications could be compared.",
-                coverage=(*baseline_coverage, *repository.coverage),
+                coverage=(*baseline_coverage, *current_facts.coverage),
             )
         if not baseline:
             raise ValueError("No OpenAPI specifications found in baseline.")
@@ -55,9 +57,9 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             validator_name=self.name,
             check_id=self.check_id,
             violations=await compare_openapi(
-                baseline, current, baseline_paths=baseline_paths, current_paths=repository.paths
+                baseline, current, baseline_paths=baseline_paths, current_paths=current_facts.paths
             ),
-            coverage=(*baseline_coverage, *repository.coverage),
+            coverage=(*baseline_coverage, *current_facts.coverage),
             notes=(
                 "Compared existing local contracts with pinned oasdiff; consumer bindings remain a separate check.",
             ),

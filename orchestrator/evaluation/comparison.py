@@ -10,7 +10,6 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from orchestrator.core.cache import extraction_scope
 from orchestrator.core.models import ValidationResult
 from orchestrator.core.openapi_generation import (
     ContractSource,
@@ -136,8 +135,9 @@ async def compare(
                 if any(c.engine.value != "autooas" for c in prepared.model.generated_contracts):
                     raise ValueError("This comparison requires AutoOAS generation inputs")
                 started = perf_counter()
-                with extraction_scope(prepared.validator_cache()):
-                    report = await run_validators((detector_for(isolated),), target)
+                report = await run_validators(
+                    (detector_for(isolated),), target, context=prepared.analysis_context()
+                )
                 analysis_seconds = perf_counter() - started
                 result = report.results[0]
                 observed = evaluate_topology(prepared, isolated, result)

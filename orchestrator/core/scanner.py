@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.core.base_validator import TargetPath
-from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.cache import ExtractionCache, current_cache
 from orchestrator.core.models import Severity, Violation
 from orchestrator.core.presentation import FindingPresentation
 from orchestrator.core.rules import RuleId, external_rule_id
@@ -95,8 +95,10 @@ class SemgrepScan:
     findings: tuple[SemgrepFinding, ...]
 
 
-async def run_semgrep(target_dir: TargetPath, rules_path: TargetPath) -> SemgrepScan:
-    cache = CURRENT_EXTRACTION.get()
+async def run_semgrep(
+    target_dir: TargetPath, rules_path: TargetPath, *, cache: ExtractionCache | None = None
+) -> SemgrepScan:
+    cache = current_cache(cache)
     key = Path(rules_path).name
     if cache is not None and Path(target_dir).resolve() == cache.target:
         async with cache.scan_locks.setdefault(key, asyncio.Lock()):

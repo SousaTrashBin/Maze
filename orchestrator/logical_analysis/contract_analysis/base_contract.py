@@ -1,9 +1,9 @@
 from abc import abstractmethod
 
-from orchestrator.core.base_validator import BaseValidator
+from orchestrator.core.context_validator import ContextValidator
 
 
-class ContractAnalysisValidator(BaseValidator):
+class ContractAnalysisValidator(ContextValidator):
     """Base class for contract validations."""
 
     @property

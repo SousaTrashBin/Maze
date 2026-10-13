@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.config import ABSENT_VALUE
 from orchestrator.core.deployment import DestinationKind, current_context
 
@@ -52,6 +53,7 @@ class ServiceResolver:
     configs: dict[str, dict[str, str]]
     aliases: dict[str, set[str]] = field(default_factory=dict)
     blocked_aliases: frozenset[str] = frozenset()
+    cache: ExtractionCache | None = field(default=None, kw_only=True)
     _suffix_aliases: dict[str, set[str]] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
@@ -99,11 +101,13 @@ class ServiceResolver:
         value = expand(config, value)
         if "${" in value or "#{" in value:
             return None
-        from orchestrator.core.cache import CURRENT_EXTRACTION
+        from orchestrator.core.cache import current_cache
 
-        cache = CURRENT_EXTRACTION.get()
+        cache = current_cache(self.cache)
         context = (
-            current_context(cache.target) if cache and "maze.selected-context" in config else None
+            current_context(cache.target, cache=cache)
+            if cache and "maze.selected-context" in config
+            else None
         )
         if context is not None and "://" in value:
             parsed = urlsplit(value)
@@ -127,11 +131,11 @@ class ServiceResolver:
     def destination_kind(self, source: str, value: str, destination: str | None) -> DestinationKind:
         if destination is not None:
             return DestinationKind.INTERNAL
-        from orchestrator.core.cache import CURRENT_EXTRACTION
+        from orchestrator.core.cache import current_cache
 
-        cache = CURRENT_EXTRACTION.get()
+        cache = current_cache(self.cache)
         context = (
-            current_context(cache.target)
+            current_context(cache.target, cache=cache)
             if cache and "maze.selected-context" in self.configs[source]
             else None
         )

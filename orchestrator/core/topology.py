@@ -11,7 +11,7 @@ from pathlib import Path
 import networkx as nx
 
 from orchestrator.core.base_validator import TargetPath
-from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.cache import ExtractionCache, current_cache
 from orchestrator.core.code2dfd import ArchitectureExtraction, FlowKind, extract_code2dfd
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
@@ -102,25 +102,30 @@ async def extract_topology(
     inventory: tuple[Service, ...] | None = None,
     rest: RestExtraction | None = None,
     java: JavaFacts | None = None,
+    *,
+    cache: ExtractionCache | None = None,
 ) -> nx.DiGraph:
     """Extract one topology with provenance without executing target code."""
     target = Path(target_dir).resolve()
     if inventory is None:
-        inventory = discover_services(target)
+        inventory = discover_services(target, cache=cache)
     services = {service.name: target / service.root for service in inventory}
     resolver = ServiceResolver(
-        {name: read_config(path) for name, path in services.items()},
+        {name: read_config(path, cache=cache) for name, path in services.items()},
         aliases=service_aliases(target, inventory),
         blocked_aliases=frozenset(s.name for s in read_compose(target).services if s.root is None),
+        cache=cache,
     )
     graph: nx.DiGraph = nx.DiGraph()
     graph.add_nodes_from(services)
-    scan = await run_semgrep(target, rule_path("graph-rules.yml"))
+    scan = await run_semgrep(target, rule_path("graph-rules.yml"), cache=cache)
     calls: list[ServiceCall] = []
     unresolved: list[UnresolvedCall] = []
     coverage: list[CoverageIssue] = []
-    java = await extract_java(target, inventory) if java is None else java
-    rest = with_java_facts(extract_rest(target, inventory, java) if rest is None else rest, java)
+    java = await extract_java(target, inventory, cache=cache) if java is None else java
+    rest = with_java_facts(
+        extract_rest(target, inventory, java, cache=cache) if rest is None else rest, java
+    )
     graph.graph["capabilities"] = rest.capabilities
     coverage.extend(rest.coverage)
     for binding in rest.clients:
@@ -200,10 +205,10 @@ async def extract_topology(
         )
         for link in messaging.links
     )
-    cache = CURRENT_EXTRACTION.get()
+    cache = current_cache(cache)
     if cache is not None and cache.target == target and cache.use_code2dfd:
         if cache.architecture is None:
-            cache.architecture = await extract_code2dfd(target, inventory)
+            cache.architecture = await extract_code2dfd(target, inventory, cache=cache)
         calls.extend(architecture_calls(cache.architecture, inventory, rest))
         coverage.extend(architecture_call_coverage(cache.architecture, inventory, rest))
         coverage.extend(cache.architecture.coverage)

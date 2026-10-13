@@ -10,7 +10,8 @@ from time import perf_counter
 from typing import Any
 
 from orchestrator.core.base_validator import BaseValidator
-from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.cache import ExtractionCache
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.databases import DatabaseExtraction
 from orchestrator.core.java_tools import JAVA_HELPERS
 from orchestrator.core.microfreshener import analyze_microfreshener
@@ -126,8 +127,9 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
                     )
                     preparation_seconds = perf_counter() - started
                     started = perf_counter()
-                    with extraction_scope(prepared.validator_cache()):
-                        report = await run_validators((detector_for(isolated),), target)
+                    report = await run_validators(
+                        (detector_for(isolated),), target, context=prepared.analysis_context()
+                    )
                     prepared.verify()
                     result = report.results[0]
                 except (OSError, ScanError, TimeoutError) as exc:
@@ -136,8 +138,11 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
                         failure_reason=f"Preparation incomplete: {exc}",
                     )
             else:
-                with extraction_scope(ExtractionCache(target)):
-                    report = await run_validators((detector_for(isolated),), target)
+                report = await run_validators(
+                    (detector_for(isolated),),
+                    target,
+                    context=AnalysisContext(ExtractionCache(target)),
+                )
                 result = report.results[0]
             seconds = perf_counter() - started
             if (

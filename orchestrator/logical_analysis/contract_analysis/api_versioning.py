@@ -1,15 +1,13 @@
 import re
 from pathlib import Path
 
-from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.base_validator import ValidationScope
 from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.config import read_config
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
-from orchestrator.core.rest import rest_facts
 from orchestrator.core.rules import RuleId
-from orchestrator.core.services import discover_services
 from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
@@ -38,21 +36,22 @@ class ApiVersioningValidator(ContractAnalysisValidator):
         return "Checks REST endpoint paths and their service's default version prefix."
 
     @staticmethod
-    def _versioned_services(target: Path) -> set[Path]:
-        services = [target / service.root for service in discover_services(target)]
+    def _versioned_services(target: Path, *, context: AnalysisContext | None = None) -> set[Path]:
+        context = context if context is not None else AnalysisContext.for_target(target)
+        services = [target / service.root for service in context.services()]
         versioned = set()
         for service in services:
             resources = service / "src/main/resources"
-            config = read_config(resources) if resources.is_dir() else {}
+            config = context.config(resources) if resources.is_dir() else {}
             if any(VERSION_SEGMENT.search(config.get(key, "")) for key in VERSION_PATH_PROPERTIES):
                 versioned.add(service)
         return versioned
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        target = Path(target_dir).resolve()
-        versioned = self._versioned_services(target)
-        services = discover_services(target)
-        facts = await rest_facts(target)
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target = context.target
+        versioned = self._versioned_services(target, context=context)
+        services = context.services()
+        facts = await context.rest()
         coverage = [
             c
             for c in facts.coverage

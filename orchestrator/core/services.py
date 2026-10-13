@@ -4,6 +4,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.compose import read_compose
 from orchestrator.core.maven import projects
 
@@ -36,9 +37,11 @@ class Service:
     root: str
 
 
-def discover_services(target: Path) -> tuple[Service, ...]:
+def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> tuple[Service, ...]:
     target = target.resolve()
-    roots = {path.parent for path, project in projects(target) if project.packaging != "pom"}
+    roots = {
+        path.parent for path, project in projects(target, cache=cache) if project.packaging != "pom"
+    }
     roots.update(
         target / service.root
         for service in read_compose(target).services

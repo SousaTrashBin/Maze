@@ -3,10 +3,9 @@
 from dataclasses import replace
 from pathlib import Path
 
-from orchestrator.core.base_validator import TargetPath
-from orchestrator.core.buf_contracts import compare_buf, extract_buf
-from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.buf_contracts import compare_buf
 from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import ValidationResult
 from orchestrator.core.source import source_excerpt
@@ -27,19 +26,9 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Compare offline RPC payload descriptors with Buf WIRE_JSON rules."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        target = Path(target_dir).resolve()
-        cache = CURRENT_EXTRACTION.get()
-        facts = cache.buf if cache is not None and cache.target == target else None
-        if facts is None:
-            facts = await extract_buf(target)
-            if self.baseline is not None:
-                baseline = await extract_buf(self.baseline)
-                facts = replace(
-                    facts,
-                    baseline_images=baseline.images,
-                    coverage=(*facts.coverage, *baseline.coverage),
-                )
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target = context.target
+        facts = await context.buf(self.baseline)
         if not facts.images and not facts.baseline_images and not facts.coverage:
             return ValidationResult(
                 validator_name=self.name,

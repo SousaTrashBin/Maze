@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 
 from orchestrator.core.base_validator import TargetPath
-from orchestrator.core.cache import CURRENT_EXTRACTION
+from orchestrator.core.cache import ExtractionCache, current_cache
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -87,21 +87,26 @@ def _mapped_contracts(root: Path, services: tuple[Service, ...]) -> dict[Path, s
 
 
 class OpenApiSpecRepository:
-    def __init__(self) -> None:
+    def __init__(self, *, cache: ExtractionCache | None = None) -> None:
+        self.cache = cache
         self.coverage: tuple[CoverageIssue, ...] = ()
         self.paths: dict[str, tuple[str, ...]] = {}
 
     def load(self, directory: TargetPath) -> dict[str, dict[str, Any]]:
         directory = Path(directory).resolve()
-        cache = CURRENT_EXTRACTION.get()
+        cache = current_cache(self.cache)
         if cache is not None and directory in cache.specs:
             self.coverage = cache.spec_coverage.get(directory, ())
             self.paths = cache.spec_paths.get(directory, {})
             return cache.specs[directory]
-        services = discover_services(directory)
+        services = discover_services(directory, cache=cache)
         explicit = _mapped_contracts(directory, services)
         resolver = ServiceResolver(
-            {service.name: read_config(directory / service.root) for service in services},
+            cache=cache,
+            configs={
+                service.name: read_config(directory / service.root, cache=cache)
+                for service in services
+            },
             aliases=service_aliases(directory, services),
             blocked_aliases=frozenset(
                 s.name for s in read_compose(directory).services if s.root is None
@@ -111,7 +116,7 @@ class OpenApiSpecRepository:
         paths: dict[str, tuple[str, ...]] = {}
         coverage: list[CoverageIssue] = []
         candidates = set(explicit)
-        context = current_context(directory)
+        context = current_context(directory, cache=cache)
         external_files = (
             {
                 directory / route.contract_file

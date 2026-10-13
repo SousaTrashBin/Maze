@@ -9,8 +9,7 @@ from time import perf_counter
 from orchestrator.cli.groups import ReportView
 from orchestrator.cli.markdown import MarkdownReporter, code, prose
 from orchestrator.cli.reporting import TextReporter
-from orchestrator.core.cache import extraction_scope
-from orchestrator.core.databases import DatabaseExtraction, extract_databases
+from orchestrator.core.databases import DatabaseExtraction
 from orchestrator.core.microfreshener import CHECK_ID, SKIPPED_DETECTORS, analyze_microfreshener
 from orchestrator.core.models import AnalysisReport, ValidationResult
 from orchestrator.core.scanner import ScanError
@@ -44,22 +43,22 @@ async def run_pilot(
     engine = None
     native = None
     try:
-        with extraction_scope(prepared.validator_cache()):
-            databases = (
-                await extract_databases(prepared.cache.target, prepared.services)
-                if "shared-persistency" in detectors
-                else DatabaseExtraction((), ())
-            )
-            if "shared-persistency" in detectors:
-                native = SharedPersistencyValidator().validate_facts(databases)
-            engine = await analyze_microfreshener(
-                databases,
-                prepared.services,
-                prepared.model.calls,
-                prepared.preparation_fingerprint,
-                prepared.model.resilience,
-                detectors,
-            )
+        inputs = prepared.analysis_context()
+        databases = (
+            await inputs.databases()
+            if "shared-persistency" in detectors
+            else DatabaseExtraction((), ())
+        )
+        if "shared-persistency" in detectors:
+            native = SharedPersistencyValidator().validate_facts(databases)
+        engine = await analyze_microfreshener(
+            databases,
+            prepared.services,
+            prepared.model.calls,
+            prepared.preparation_fingerprint,
+            prepared.model.resilience,
+            detectors,
+        )
         selected = engine.results
     except (OSError, ScanError, TimeoutError) as exc:
         selected = tuple(

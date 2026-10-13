@@ -5,6 +5,7 @@ from pathlib import Path
 
 from orchestrator.core.code2dfd import source_identity
 from orchestrator.core.java_tools import JAVA_HELPERS
+from orchestrator.core.source import contained as contained
 from orchestrator.core.source import rule_path
 
 RULES = ("infra-rules.yml", "persistency-rules.yml", "graph-rules.yml")
@@ -21,16 +22,14 @@ def rules_fingerprint() -> str:
     sources.append(root / "toolchain.lock.json")
     for package in ("core", "logical_analysis", "pipeline"):
         sources.extend((root / "orchestrator" / package).rglob("*.py"))
-    sources.extend(path for helper in JAVA_HELPERS for path in helper.sources(root))
+    inputs = {path.relative_to(root): path for path in sources}
+    for helper in JAVA_HELPERS:
+        files = helper.sources(root)
+        inputs.update(
+            (Path("tools/java") / path.relative_to(files[0].parent), path) for path in files
+        )
     digest = hashlib.sha256()
-    for path in sorted(set(sources)):
-        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+    for name, path in sorted(inputs.items()):
+        digest.update(name.as_posix().encode() + b"\0")
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
-
-
-def contained(root: Path, relative: str) -> Path:
-    path = (root / relative).resolve()
-    if not path.is_relative_to(root):
-        raise ValueError("Artifact path escapes source directory")
-    return path
