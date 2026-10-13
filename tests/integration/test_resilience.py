@@ -9,15 +9,17 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.deployment import load_context
 from orchestrator.core.java_facts import extract_java
 from orchestrator.core.resilience import extract_resilience
 from orchestrator.core.rest import extract_rest
 from orchestrator.core.services import discover_services
-from orchestrator.evaluation.__main__ import evaluate
+from orchestrator.evaluation.engine import evaluate
+from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.microfreshener import run_pilot
-from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import PROJECT_ROOT, tool_environment
 
 CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/resilience"
@@ -68,7 +70,9 @@ class ResilienceTests(unittest.IsolatedAsyncioTestCase):
                 loaded = PreparedAnalysis.load(root / "prepared", target)
                 self.assertEqual(loaded.model.resilience, prepared.model.resilience)
                 self.assertNotIn("credentialSentinel", json.dumps(prepared.to_dict()))
-                with patch("orchestrator.core.scanner._scan", new_callable=AsyncMock) as scanner:
+                with patch(
+                    "orchestrator.core.tooling.semgrep._scan", new_callable=AsyncMock
+                ) as scanner:
                     self.assertEqual(await run_pilot(loaded, root / "pilot", ("wobbly",)), 0)
                     scanner.assert_not_awaited()
                 report = json.loads((root / "pilot/microfreshener.json").read_text())

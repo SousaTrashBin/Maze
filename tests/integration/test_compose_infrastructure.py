@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.cli.reporting import TextReporter
-from orchestrator.core.models import AnalysisReport, ValidationResult
+from orchestrator.core.results import AnalysisReport, ValidationResult
 from orchestrator.logical_analysis.infra_analysis.hardcoded_endpoints import (
     HardcodedEndpointsValidator,
 )

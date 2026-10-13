@@ -14,9 +14,9 @@ from tempfile import TemporaryDirectory
 from rich.console import Console
 from rich.text import Text
 
-from orchestrator.core.base_validator import BaseValidator
-from orchestrator.core.models import AnalysisReport, AnalysisStatus, ValidationResult
-from orchestrator.core.runner import run_validators
+from orchestrator.core.analysis.base_validator import BaseValidator
+from orchestrator.core.analysis.runner import run_validators
+from orchestrator.core.results import AnalysisReport, AnalysisStatus, ValidationResult
 from orchestrator.logical_analysis.contract_analysis.buf_compatibility import (
     BufCompatibilityValidator,
 )

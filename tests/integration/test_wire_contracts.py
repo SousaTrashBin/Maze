@@ -10,13 +10,15 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.java_facts import JavaField
+from orchestrator.core.java_types import JavaField
 from orchestrator.core.openapi_generation import ContractSource
 from orchestrator.core.serialization import SerializerKind
 from orchestrator.evaluation.comparison import Variant, compare
 from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import PROJECT_ROOT, tool_environment
 
 CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/wire-contracts"

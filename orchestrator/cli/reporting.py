@@ -12,16 +12,13 @@ from rich.rule import Rule
 from rich.syntax import Syntax
 from rich.text import Text
 
-from orchestrator.cli.explanations import (
-    COVERAGE_LABELS,
-    finding_scope,
-)
+from orchestrator.cli.explanations import COVERAGE_LABELS, finding_scope
 from orchestrator.cli.groups import ReportView
 from orchestrator.cli.snippets import SourceFrame, finding_message, finding_sources, source_frames
 from orchestrator.cli.view_model import SEVERITY_HEADINGS, report_view
 from orchestrator.core.diagnostics import normalize_message
-from orchestrator.core.models import AnalysisReport, Severity, Violation
 from orchestrator.core.presentation import SourceExcerpt
+from orchestrator.core.results import AnalysisReport, Severity, Violation
 from orchestrator.core.rules import rule_definition
 
 

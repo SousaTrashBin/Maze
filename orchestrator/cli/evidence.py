@@ -5,8 +5,8 @@ from dataclasses import dataclass, replace
 from orchestrator.cli.explanations import review_observations
 from orchestrator.cli.groups import IssueGroup
 from orchestrator.cli.snippets import SourceFrame, finding_message, finding_sources, source_frames
-from orchestrator.core.models import Violation
 from orchestrator.core.presentation import SourceExcerpt
+from orchestrator.core.results import Violation
 
 
 @dataclass(frozen=True, slots=True)

@@ -9,10 +9,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from orchestrator.core.scanner import ScanError
-from orchestrator.core.toolchain import TOOLS, run_tool, tool_command
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import TOOLS, run_tool, tool_command
+from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.microfreshener import run_pilot
-from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import PROJECT_ROOT, tool_environment
 
 CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/cross-service"
@@ -119,7 +121,9 @@ class MicroFreshenerTests(unittest.IsolatedAsyncioTestCase):
 
                 with (
                     patch("orchestrator.core.microfreshener.run_tool", side_effect=capture),
-                    patch("orchestrator.core.scanner._scan", new_callable=AsyncMock) as scanner,
+                    patch(
+                        "orchestrator.core.tooling.semgrep._scan", new_callable=AsyncMock
+                    ) as scanner,
                 ):
                     self.assertEqual(
                         await run_pilot(restored, root / "pilot", ("shared-persistency",)), 0
@@ -221,7 +225,7 @@ class MicroFreshenerInstallationTests(unittest.TestCase):
             tools = Path(temporary).resolve()
             shutil.copyfile(TOOLS / "installation.json", tools / "installation.json")
             shutil.copytree(TOOLS / "microfreshener", tools / "microfreshener", symlinks=True)
-            with patch("orchestrator.core.toolchain.TOOLS", tools):
+            with patch("orchestrator.core.tooling.toolchain.TOOLS", tools):
                 self.assertIn(str(tools / "microfreshener"), tool_command("microfreshener")[-1])
                 path = tools / "microfreshener/maze_headless.py"
                 path.write_text(path.read_text() + "\n# Changed engine\n")

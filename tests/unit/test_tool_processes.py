@@ -7,15 +7,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.scanner import ScanError
-from orchestrator.core.toolchain import run_tool, tool_command
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import run_tool, tool_command
 
 
 class ToolProcessTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_installation_fails_closed(self):
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch("orchestrator.core.toolchain.TOOLS", Path(directory)),
+            patch("orchestrator.core.tooling.toolchain.TOOLS", Path(directory)),
         ):
             with self.assertRaises(ScanError):
                 tool_command("oasdiff")
@@ -34,11 +34,14 @@ class ToolProcessTests(unittest.IsolatedAsyncioTestCase):
                 return child
 
             with (
-                patch("orchestrator.core.toolchain.tool_command", return_value=command),
+                patch("orchestrator.core.tooling.toolchain.tool_command", return_value=command),
                 patch(
-                    "orchestrator.core.toolchain.asyncio.create_subprocess_exec", side_effect=spawn
+                    "orchestrator.core.tooling.toolchain.asyncio.create_subprocess_exec",
+                    side_effect=spawn,
                 ),
-                patch("orchestrator.core.toolchain.TIMEOUT_SECONDS", 10 if cancel else 0.05),
+                patch(
+                    "orchestrator.core.tooling.toolchain.TIMEOUT_SECONDS", 10 if cancel else 0.05
+                ),
             ):
                 task = asyncio.create_task(run_tool("analyzer-probe"))
                 await started.wait()

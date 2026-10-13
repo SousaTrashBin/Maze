@@ -6,12 +6,16 @@ from types import MappingProxyType
 from typing import Any
 
 from orchestrator.core.buf_contracts import BufFacts, ProtoImage, proto_source_path
-from orchestrator.core.capabilities import (
-    CapabilityStatus,
-    ExtractionCapability,
-)
+from orchestrator.core.capabilities import CapabilityStatus, ExtractionCapability
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.java_facts import (
+from orchestrator.core.java_inputs import (
+    JavaAnalysisInputs,
+    JavaDependencyArtifact,
+    JavaInputIdentity,
+    JavaResolutionContext,
+    JavaResolutionState,
+)
+from orchestrator.core.java_types import (
     JavaController,
     JavaDto,
     JavaEndpoint,
@@ -19,13 +23,6 @@ from orchestrator.core.java_facts import (
     JavaLoopCall,
     JavaPayload,
     JavaResponseKind,
-)
-from orchestrator.core.java_inputs import (
-    JavaAnalysisInputs,
-    JavaDependencyArtifact,
-    JavaInputIdentity,
-    JavaResolutionContext,
-    JavaResolutionState,
 )
 from orchestrator.core.maven import MavenDependency, MavenPlugin, MavenProject
 from orchestrator.core.openapi_generation import (
@@ -39,7 +36,7 @@ from orchestrator.core.resilience import ClientResilience
 from orchestrator.core.rest import HttpClientBinding, RestExtraction, RestOperation
 from orchestrator.core.serialization import SerializerKind
 from orchestrator.core.services import Service, owner
-from orchestrator.pipeline.identity import contained
+from orchestrator.core.source import contained
 
 
 def decode_maven(data: dict[str, Any], target: Path) -> tuple[tuple[Path, MavenProject], ...]:

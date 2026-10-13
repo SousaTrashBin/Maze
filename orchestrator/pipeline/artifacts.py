@@ -9,20 +9,16 @@ from typing import TYPE_CHECKING, Any
 
 import networkx as nx
 
-from orchestrator.core.cache import ExtractionCache
-from orchestrator.core.capabilities import (
-    EXTRACTION_CHECK_IDS,
-)
+from orchestrator.core.analysis.cache import ExtractionCache
+from orchestrator.core.capabilities import EXTRACTION_CHECK_IDS
 from orchestrator.core.code2dfd import architecture_from_dict
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.models import Severity
-from orchestrator.core.openapi_generation import (
-    ContractSource,
-)
+from orchestrator.core.openapi_generation import ContractSource
 from orchestrator.core.protobuf import bundle_from_dict, bundle_to_dict
-from orchestrator.core.scanner import SemgrepFinding, SemgrepScan
+from orchestrator.core.results import Severity
 from orchestrator.core.services import Service, owner
-from orchestrator.core.toolchain import tool_versions
+from orchestrator.core.tooling.semgrep import SemgrepFinding, SemgrepScan
+from orchestrator.core.tooling.toolchain import tool_versions
 from orchestrator.core.topology import (
     CommunicationKind,
     ExecutionCondition,
@@ -252,6 +248,7 @@ def read_bundle(path: Path) -> dict[str, Any]:
 
 
 def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAnalysis":
+    from orchestrator.core.source import contained
     from orchestrator.pipeline.artifact_codecs import (
         decode_buf,
         decode_http,
@@ -260,7 +257,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         verify_http,
         verify_protobuf,
     )
-    from orchestrator.pipeline.identity import RULES, contained
+    from orchestrator.pipeline.identity import RULES
     from orchestrator.pipeline.prepared import PreparedAnalysis, application_model
 
     data = read_bundle(path)

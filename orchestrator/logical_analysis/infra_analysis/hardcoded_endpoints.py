@@ -1,11 +1,11 @@
 from dataclasses import replace
 from pathlib import Path
 
-from orchestrator.core.base_validator import ValidationScope
-from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.context import AnalysisContext
-from orchestrator.core.models import ValidationResult
+from orchestrator.core.analysis.base_validator import ValidationScope
+from orchestrator.core.analysis.checks import LogicalCheckId
+from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.results import ValidationResult
 from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 
 

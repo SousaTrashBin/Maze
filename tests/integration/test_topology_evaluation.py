@@ -9,11 +9,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.scanner import ScanError
-from orchestrator.evaluation.__main__ import evaluate
+from orchestrator.core.tooling.errors import ScanError
 from orchestrator.evaluation.comparison import Variant, compare
+from orchestrator.evaluation.engine import evaluate
 from orchestrator.evaluation.manifest import load_manifest
-from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint
+from orchestrator.pipeline.identity import fingerprint
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import PROJECT_ROOT, tool_environment
 
 CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/topology"

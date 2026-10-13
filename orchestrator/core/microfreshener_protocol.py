@@ -7,12 +7,12 @@ from typing import Any
 
 from orchestrator.core.databases import DatabaseExtraction
 from orchestrator.core.microfreshener_types import DETECTOR, RefactoringSuggestion
-from orchestrator.core.models import Severity, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.resilience import ClientResilience
+from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId
-from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import Service
+from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.topology import ServiceCall
 
 

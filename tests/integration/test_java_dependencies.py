@@ -13,17 +13,19 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.java_facts import HttpReceiverKind, extract_java
+from orchestrator.core.java_facts import extract_java
 from orchestrator.core.java_inputs import JavaResolutionState
+from orchestrator.core.java_types import HttpReceiverKind
 from orchestrator.core.rest import extract_rest, rest_facts, with_java_facts
-from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import discover_services
-from orchestrator.core.toolchain import ROOT, java_runtime_version, tool_command
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import ROOT, java_runtime_version, tool_command
 from orchestrator.core.topology import extract_topology
-from orchestrator.pipeline import PreparedAnalysis, prepare
 from orchestrator.pipeline.java_dependencies import select_java_inputs, verify_java_inputs
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import microservices, tool_environment
 
 

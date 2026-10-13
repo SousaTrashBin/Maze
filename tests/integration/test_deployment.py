@@ -9,13 +9,15 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.deployment import DestinationKind, load_context
 from orchestrator.core.openapi_generation import ContractSource
 from orchestrator.core.rest import rest_facts
 from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.integration.test_code2dfd import subject
 from tests.support import require_semgrep, tool_environment
 from tests.unit.test_deployment import manifest

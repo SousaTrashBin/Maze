@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from orchestrator.core.java_facts import JavaDto
+from orchestrator.core.java_types import JavaDto
 from orchestrator.core.openapi import SchemaDirection
 from orchestrator.core.openapi import resolve_schema as _resolve
 from orchestrator.core.presentation import ReportFragment

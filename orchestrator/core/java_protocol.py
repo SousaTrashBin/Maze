@@ -24,9 +24,9 @@ from orchestrator.core.java_types import (
     JavaResponse,
     JavaResponseKind,
 )
-from orchestrator.core.scanner import ScanError
 from orchestrator.core.serialization import SerializerKind
 from orchestrator.core.services import Service, owner
+from orchestrator.core.tooling.errors import ScanError
 
 
 def decode_java(

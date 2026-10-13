@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from orchestrator.core.databases import DatabaseExtraction, DatabaseReference
 from orchestrator.core.microfreshener import analyze_microfreshener
-from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import Service
+from orchestrator.core.tooling.errors import ScanError
 
 
 class MicroFreshenerBoundaryTests(unittest.IsolatedAsyncioTestCase):

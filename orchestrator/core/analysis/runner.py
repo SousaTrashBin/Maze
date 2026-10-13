@@ -5,11 +5,11 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from orchestrator.core.base_validator import BaseValidator, TargetPath
-from orchestrator.core.cache import extraction_scope
-from orchestrator.core.context import AnalysisContext
-from orchestrator.core.context_validator import ContextValidator
-from orchestrator.core.models import AnalysisReport, ValidationResult
+from orchestrator.core.analysis.base_validator import BaseValidator, TargetPath
+from orchestrator.core.analysis.cache import extraction_scope
+from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.results import AnalysisReport, ValidationResult
 
 
 async def _run_validator(

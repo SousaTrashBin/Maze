@@ -3,10 +3,8 @@
 import hashlib
 from pathlib import Path
 
-from orchestrator.core.code2dfd import source_identity
-from orchestrator.core.java_tools import JAVA_HELPERS
-from orchestrator.core.source import contained as contained
-from orchestrator.core.source import rule_path
+from orchestrator.core.source import rule_path, source_identity
+from orchestrator.core.tooling.java_helpers import JAVA_HELPERS
 
 RULES = ("infra-rules.yml", "persistency-rules.yml", "graph-rules.yml")
 

@@ -1,6 +1,6 @@
 from abc import abstractmethod
 
-from orchestrator.core.context_validator import ContextValidator
+from orchestrator.core.analysis.context_validator import ContextValidator
 
 
 class ContractAnalysisValidator(ContextValidator):

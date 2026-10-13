@@ -1,10 +1,10 @@
 from collections import defaultdict
 
-from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.context import AnalysisContext
+from orchestrator.core.analysis.checks import LogicalCheckId
+from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.databases import DatabaseExtraction, normalize_database
-from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
+from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.infra_analysis.base_infra import InfraAnalysisValidator
 

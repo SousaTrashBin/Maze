@@ -7,12 +7,16 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.java_facts import HttpReceiverKind, extract_java
-from orchestrator.core.java_tools import JavaHelper
+from orchestrator.core.java_facts import extract_java
+from orchestrator.core.java_types import HttpReceiverKind
 from orchestrator.core.services import discover_services
-from orchestrator.core.toolchain import ROOT, run_tool
-from orchestrator.pipeline import Pillar, PreparedAnalysis, analyze, prepare
-from orchestrator.pipeline.preparation import rules_fingerprint
+from orchestrator.core.tooling.java_helpers import JavaHelper
+from orchestrator.core.tooling.toolchain import ROOT, run_tool
+from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.identity import rules_fingerprint
+from orchestrator.pipeline.models import Pillar
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import microservices, require_semgrep
 
 
@@ -164,7 +168,7 @@ class Java21Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(restored.model, prepared.model)
                 with (
                     patch(
-                        "orchestrator.core.scanner._scan",
+                        "orchestrator.core.tooling.semgrep._scan",
                         new=AsyncMock(side_effect=AssertionError("rescanned")),
                     ),
                     patch(

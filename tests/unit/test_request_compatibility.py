@@ -3,7 +3,7 @@
 import unittest
 from dataclasses import replace
 
-from orchestrator.core.java_facts import JavaDto, JavaField
+from orchestrator.core.java_types import JavaDto, JavaField
 from orchestrator.core.rest import RestOperation
 from orchestrator.logical_analysis.contract_analysis.request_compatibility import (
     compare_request,

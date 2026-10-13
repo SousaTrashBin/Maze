@@ -1,7 +1,7 @@
-from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.context import AnalysisContext
-from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.analysis.checks import LogicalCheckId
+from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 

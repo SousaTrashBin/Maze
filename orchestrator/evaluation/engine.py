@@ -9,16 +9,16 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from orchestrator.core.base_validator import BaseValidator
-from orchestrator.core.cache import ExtractionCache
-from orchestrator.core.context import AnalysisContext
+from orchestrator.core.analysis.base_validator import BaseValidator
+from orchestrator.core.analysis.cache import ExtractionCache
+from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.databases import DatabaseExtraction
-from orchestrator.core.java_tools import JAVA_HELPERS
 from orchestrator.core.microfreshener import analyze_microfreshener
-from orchestrator.core.models import ValidationResult
-from orchestrator.core.runner import run_validators
-from orchestrator.core.scanner import ScanError
-from orchestrator.core.toolchain import ROOT, tool_versions
+from orchestrator.core.results import ValidationResult
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.java_helpers import JAVA_HELPERS
+from orchestrator.core.tooling.toolchain import ROOT, tool_versions
 from orchestrator.evaluation.manifest import Detector, LabeledCase, load_manifest
 from orchestrator.evaluation.results import CaseResult, Counts, count_case
 from orchestrator.logical_analysis.contract_analysis.buf_compatibility import (
@@ -34,7 +34,8 @@ from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import Cycli
 from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
     SharedPersistencyValidator,
 )
-from orchestrator.pipeline.preparation import fingerprint, prepare
+from orchestrator.pipeline.identity import fingerprint
+from orchestrator.pipeline.preparation import prepare
 
 
 def detector_for(case: LabeledCase) -> BaseValidator:

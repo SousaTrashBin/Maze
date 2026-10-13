@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from orchestrator.core.models import LogicalScope
+from orchestrator.core.results import LogicalScope
 
 ANALYSIS_SETTINGS_SCHEMA_VERSION = 1
 

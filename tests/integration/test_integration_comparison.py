@@ -9,7 +9,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.evaluation.comparison import compare
-from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint
+from orchestrator.pipeline.identity import fingerprint
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import PROJECT_ROOT, tool_environment
 
 

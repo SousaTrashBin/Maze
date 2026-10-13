@@ -13,8 +13,8 @@ from orchestrator.cli.explanations import (
 from orchestrator.cli.groups import IssueGroup, ReportView, issue_groups
 from orchestrator.cli.snippets import finding_message
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.models import AnalysisReport, Severity, ValidationResult
 from orchestrator.core.presentation import ReportEntity, ReportFragment
+from orchestrator.core.results import AnalysisReport, Severity, ValidationResult
 
 SEVERITY_HEADINGS = {
     Severity.ERROR: "Errors — affect the exit outcome",

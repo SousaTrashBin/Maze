@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.capabilities import CapabilityStatus, extraction_capabilities
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.java_facts import extract_java
@@ -16,7 +16,8 @@ from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
 )
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 from orchestrator.logical_analysis.graph_analysis.chatty_calls import ChattyCallsValidator
-from orchestrator.pipeline import PreparedAnalysis, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import microservices, tool_environment
 
 

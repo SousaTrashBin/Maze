@@ -10,16 +10,16 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from orchestrator.core.models import ValidationResult
+from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.openapi_generation import (
     ContractSource,
     GenerationEngine,
     generation_requests,
 )
-from orchestrator.core.runner import run_validators
-from orchestrator.core.scanner import ScanError
+from orchestrator.core.results import ValidationResult
 from orchestrator.core.services import discover_services
-from orchestrator.core.toolchain import tool_versions
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import tool_versions
 from orchestrator.evaluation.engine import detector_fingerprint, detector_for
 from orchestrator.evaluation.manifest import Detector, load_manifest
 from orchestrator.evaluation.results import CaseResult, Counts, count_case, relative_location
@@ -29,7 +29,8 @@ from orchestrator.evaluation.topology import (
     changes_from_native,
     evaluate_topology,
 )
-from orchestrator.pipeline.preparation import fingerprint, prepare
+from orchestrator.pipeline.identity import fingerprint
+from orchestrator.pipeline.preparation import prepare
 
 
 class Variant(StrEnum):

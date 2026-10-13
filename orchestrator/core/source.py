@@ -1,9 +1,12 @@
 """Small shared helpers for source locations and bundled rules."""
 
+import hashlib
 from pathlib import Path
 
-from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.presentation import SourceExcerpt
+
+SNAPSHOT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
 
 RULES_DIRECTORY = Path(__file__).resolve().parent.parent / "rules"
 
@@ -66,3 +69,18 @@ def source_excerpt(
     except (OSError, UnicodeError):
         pass
     return ()
+
+
+def source_identity(directory: Path) -> str:
+    """Use the same portable source identity for the original and isolated snapshot."""
+    digest = hashlib.sha256()
+    for path in sorted(directory.rglob("*")):
+        relative = path.relative_to(directory)
+        if any(part in SNAPSHOT_IGNORED for part in relative.parts):
+            continue
+        if path.is_symlink():
+            raise ValueError(f"Symbolic links are not supported in prepared source: {relative}")
+        if path.is_file():
+            digest.update(relative.as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()

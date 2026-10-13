@@ -19,15 +19,15 @@ if TYPE_CHECKING:
     from orchestrator.core.code2dfd import ArchitectureExtraction
     from orchestrator.core.coverage import CoverageIssue
     from orchestrator.core.deployment import DeploymentContext
-    from orchestrator.core.java_facts import JavaFacts
     from orchestrator.core.java_inputs import JavaAnalysisInputs
+    from orchestrator.core.java_types import JavaFacts
     from orchestrator.core.maven import MavenProject
     from orchestrator.core.openapi_generation import GeneratedContract
     from orchestrator.core.protobuf import ProtoBundle
     from orchestrator.core.resilience import ClientResilience
     from orchestrator.core.rest import RestExtraction
-    from orchestrator.core.scanner import SemgrepScan
     from orchestrator.core.services import Service
+    from orchestrator.core.tooling.semgrep import SemgrepScan
 
 
 @dataclass(slots=True)

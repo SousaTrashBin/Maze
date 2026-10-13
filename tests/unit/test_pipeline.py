@@ -3,15 +3,15 @@
 import unittest
 from copy import deepcopy
 
-from orchestrator.core.checks import LogicalCheckId, required_check_ids
-from orchestrator.core.models import (
+from orchestrator.core.analysis.checks import LogicalCheckId, required_check_ids
+from orchestrator.core.analysis.settings import LogicalAnalysisSettings
+from orchestrator.core.results import (
     AnalysisReport,
     LogicalScope,
     Severity,
     ValidationResult,
     Violation,
 )
-from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
 

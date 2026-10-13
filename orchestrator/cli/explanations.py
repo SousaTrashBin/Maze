@@ -7,10 +7,10 @@ fields, roles, source locations, or grouping identities. Nothing here affects po
 from dataclasses import dataclass
 
 from orchestrator.cli.groups import IssueGroup
-from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.models import AnalysisReport, Severity, Violation
 from orchestrator.core.presentation import ReportEntity
+from orchestrator.core.results import AnalysisReport, Severity, Violation
 
 
 @dataclass(frozen=True, slots=True)

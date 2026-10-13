@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.pipeline.preparation import PreparedAnalysis
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.integration.test_code2dfd import subject
 from tests.support import PROJECT_ROOT, tool_environment
 

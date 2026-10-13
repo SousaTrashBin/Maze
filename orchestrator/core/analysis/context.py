@@ -7,10 +7,10 @@ from typing import Any
 
 import networkx as nx
 
+from orchestrator.core.analysis.base_validator import TargetPath
+from orchestrator.core.analysis.cache import ExtractionCache, current_cache
 from orchestrator.core.application import ApplicationModel, ContractDocument
-from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.buf_contracts import BufFacts, extract_buf
-from orchestrator.core.cache import ExtractionCache, current_cache
 from orchestrator.core.config import read_config
 from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageIssue
@@ -20,9 +20,9 @@ from orchestrator.core.java_types import JavaEndpoint
 from orchestrator.core.maven import MavenProject, projects
 from orchestrator.core.openapi_generation import GeneratedContract
 from orchestrator.core.rest import RestExtraction, rest_facts
-from orchestrator.core.scanner import SemgrepScan, run_semgrep
 from orchestrator.core.services import Service, discover_services
 from orchestrator.core.source import contained, rule_path
+from orchestrator.core.tooling.semgrep import SemgrepScan, run_semgrep
 from orchestrator.core.topology import UnresolvedCall, extract_topology
 
 

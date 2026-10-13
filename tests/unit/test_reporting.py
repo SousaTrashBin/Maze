@@ -12,7 +12,7 @@ from orchestrator.cli.groups import ReportView
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.diagnostics import buf_message
-from orchestrator.core.models import AnalysisReport, Severity, ValidationResult, Violation
+from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.reporting import write_pillar
 

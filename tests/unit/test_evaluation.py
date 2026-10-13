@@ -9,8 +9,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.models import Severity, ValidationResult, Violation
-from orchestrator.core.scanner import ScanError
+from orchestrator.core.results import Severity, ValidationResult, Violation
+from orchestrator.core.tooling.errors import ScanError
 from orchestrator.evaluation.comparison import compare
 from orchestrator.evaluation.manifest import (
     Detector,

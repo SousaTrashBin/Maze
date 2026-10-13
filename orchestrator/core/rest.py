@@ -6,13 +6,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from orchestrator.core.cache import ExtractionCache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.capabilities import ExtractionCapability, extraction_capabilities
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.deployment import DestinationKind, current_context
-from orchestrator.core.java_facts import (
+from orchestrator.core.java_facts import extract_java
+from orchestrator.core.java_types import (
     HttpReceiverKind,
     JavaClient,
     JavaController,
@@ -24,7 +25,6 @@ from orchestrator.core.java_facts import (
     JavaRequest,
     JavaResponse,
     JavaResponseKind,
-    extract_java,
 )
 from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.resolution import ServiceResolver, expand
@@ -275,7 +275,7 @@ def _route_uri(value: str | None) -> tuple[str | None, tuple[str, ...], bool]:
 
 def _bind_contract(call: RestOperation, resolver: ServiceResolver, value: str) -> RestOperation:
     """Keep deployed destinations separate from reviewed contract ownership."""
-    from orchestrator.core.cache import current_cache
+    from orchestrator.core.analysis.cache import current_cache
 
     cache = current_cache(resolver.cache)
     context = current_context(cache.target, cache=cache) if cache else None
@@ -864,7 +864,7 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
 
 async def rest_facts(target: Path, *, cache: ExtractionCache | None = None) -> RestExtraction:
     """Reuse normalized Java/HTTP facts in prepared jobs, otherwise parse source."""
-    from orchestrator.core.cache import current_cache
+    from orchestrator.core.analysis.cache import current_cache
 
     cache = current_cache(cache)
     if cache is not None and cache.target == target:

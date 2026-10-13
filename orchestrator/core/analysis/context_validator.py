@@ -1,8 +1,8 @@
 """Explicit inputs for built-in checks, with the original path-based entrypoint."""
 
-from orchestrator.core.base_validator import BaseValidator, TargetPath
-from orchestrator.core.context import AnalysisContext
-from orchestrator.core.models import ValidationResult
+from orchestrator.core.analysis.base_validator import BaseValidator, TargetPath
+from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.results import ValidationResult
 
 
 class ContextValidator(BaseValidator):

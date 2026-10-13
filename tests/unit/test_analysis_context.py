@@ -8,15 +8,15 @@ from unittest.mock import AsyncMock, patch
 
 import networkx as nx
 
+from orchestrator.core.analysis.base_validator import BaseValidator
+from orchestrator.core.analysis.cache import CURRENT_EXTRACTION, ExtractionCache, extraction_scope
+from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.application import ApplicationModel, MavenModule
-from orchestrator.core.base_validator import BaseValidator
-from orchestrator.core.cache import CURRENT_EXTRACTION, ExtractionCache, extraction_scope
-from orchestrator.core.context import AnalysisContext
-from orchestrator.core.context_validator import ContextValidator
 from orchestrator.core.protobuf import ProtoBundle
 from orchestrator.core.rest import RestExtraction
-from orchestrator.core.runner import run_validators
-from orchestrator.core.scanner import SemgrepScan
+from orchestrator.core.tooling.semgrep import SemgrepScan
 from orchestrator.logical_analysis.graph_analysis.base_graph import GraphAnalysisValidator
 from orchestrator.logical_analysis.graph_analysis.message_chains import MessageChainsValidator
 from orchestrator.logical_analysis.infra_analysis.hardcoded_endpoints import (
@@ -63,7 +63,7 @@ class AnalysisContextTests(unittest.IsolatedAsyncioTestCase):
     async def test_selected_check_does_not_acquire_unrelated_facts(self):
         context = AnalysisContext(ExtractionCache(Path.cwd()))
         context.cache.scans["infra-rules.yml"] = SemgrepScan(())
-        with patch("orchestrator.core.scanner._scan", new=AsyncMock()) as scanner:
+        with patch("orchestrator.core.tooling.semgrep._scan", new=AsyncMock()) as scanner:
             report = await run_validators(
                 (HardcodedEndpointsValidator(),), context.target, context=context
             )

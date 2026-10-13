@@ -6,8 +6,8 @@ from pathlib import Path
 
 import networkx as nx
 
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.buf_contracts import extract_buf
-from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.config import read_config
 from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageReason
@@ -23,19 +23,13 @@ from orchestrator.core.openapi_generation import (
 from orchestrator.core.protobuf import extract_protobuf
 from orchestrator.core.resilience import extract_resilience
 from orchestrator.core.rest import extract_rest, with_java_facts
-from orchestrator.core.scanner import run_semgrep
 from orchestrator.core.services import discover_services, owner
 from orchestrator.core.source import rule_path
-from orchestrator.core.topology import (
-    extract_topology,
-)
-from orchestrator.pipeline.identity import RULES as RULES
-from orchestrator.pipeline.identity import contained as contained
-from orchestrator.pipeline.identity import fingerprint as fingerprint
-from orchestrator.pipeline.identity import rules_fingerprint as rules_fingerprint
+from orchestrator.core.tooling.semgrep import run_semgrep
+from orchestrator.core.topology import extract_topology
+from orchestrator.pipeline.identity import RULES, fingerprint, rules_fingerprint
 from orchestrator.pipeline.java_dependencies import select_java_inputs
-from orchestrator.pipeline.prepared import PreparedAnalysis as PreparedAnalysis
-from orchestrator.pipeline.prepared import application_model as application_model
+from orchestrator.pipeline.prepared import PreparedAnalysis, application_model
 
 
 async def prepare(

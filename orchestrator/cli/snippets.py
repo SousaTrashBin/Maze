@@ -3,8 +3,8 @@
 import re
 from dataclasses import dataclass
 
-from orchestrator.core.models import Violation
 from orchestrator.core.presentation import ReportFragment, SourceExcerpt
+from orchestrator.core.results import Violation
 
 _BUF_GUIDANCE = (
     " See https://developers.google.com/protocol-buffers/docs/proto3#updating"

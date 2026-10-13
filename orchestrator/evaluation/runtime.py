@@ -17,7 +17,7 @@ import yaml
 
 from orchestrator.core.oasdiff import require_internal_refs
 from orchestrator.evaluation.traces import read_traces
-from orchestrator.pipeline.preparation import fingerprint, rules_fingerprint
+from orchestrator.pipeline.identity import fingerprint, rules_fingerprint
 
 
 def _junit_outcome(report: Path, exit_code: int) -> tuple[str, str | None]:

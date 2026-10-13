@@ -7,13 +7,13 @@ from unittest.mock import AsyncMock, patch
 
 import yaml
 
-from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.models import AnalysisStatus, Severity
 from orchestrator.core.protobuf import extract_protobuf
 from orchestrator.core.rest import rest_facts
-from orchestrator.core.scanner import run_semgrep
-from orchestrator.evaluation.__main__ import evaluate
+from orchestrator.core.results import AnalysisStatus, Severity
+from orchestrator.core.tooling.semgrep import run_semgrep
+from orchestrator.evaluation.engine import evaluate
 from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,

@@ -4,9 +4,9 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.application import ContractDocument
-from orchestrator.core.cache import ExtractionCache, extraction_scope
-from orchestrator.core.java_facts import JavaEndpoint
+from orchestrator.core.java_types import JavaEndpoint
 from orchestrator.core.openapi_generation import (
     GeneratedContract,
     GenerationEngine,

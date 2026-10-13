@@ -8,13 +8,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.cache import extraction_scope
+from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.core.openapi_generation import ContractSource
-from orchestrator.evaluation.__main__ import evaluate
+from orchestrator.evaluation.engine import evaluate
 from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
     ProviderSpecDriftValidator,
 )
-from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint, prepare
+from orchestrator.pipeline.identity import fingerprint
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import PROJECT_ROOT, tool_environment
 
 CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/provider-drift"

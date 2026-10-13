@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from orchestrator.core.models import LogicalScope
+from orchestrator.core.results import LogicalScope
 
 
 class LogicalCheckId(StrEnum):

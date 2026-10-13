@@ -4,10 +4,11 @@ import os
 import unittest
 from unittest.mock import patch
 
-from orchestrator.core.cache import extraction_scope
+from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.core.topology import CommunicationKind, extract_topology
 from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import CyclicDependencyValidator
-from orchestrator.pipeline import PreparedAnalysis, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import microservices, tool_environment
 
 

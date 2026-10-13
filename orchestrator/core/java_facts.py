@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.cache import ExtractionCache, current_cache
+from orchestrator.core.analysis.cache import ExtractionCache, current_cache
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.java_inputs import (
     JavaAnalysisInputs,
@@ -17,28 +17,23 @@ from orchestrator.core.java_inputs import (
     verify_inputs,
 )
 from orchestrator.core.java_protocol import decode_java
-from orchestrator.core.java_types import HttpReceiverKind as HttpReceiverKind
-from orchestrator.core.java_types import JavaAnnotation as JavaAnnotation
-from orchestrator.core.java_types import JavaClient as JavaClient
-from orchestrator.core.java_types import JavaClientMethod as JavaClientMethod
-from orchestrator.core.java_types import JavaController as JavaController
-from orchestrator.core.java_types import JavaDto as JavaDto
-from orchestrator.core.java_types import JavaEndpoint as JavaEndpoint
-from orchestrator.core.java_types import JavaFacts as JavaFacts
-from orchestrator.core.java_types import JavaField as JavaField
-from orchestrator.core.java_types import JavaHttpCall as JavaHttpCall
-from orchestrator.core.java_types import JavaLoopCall as JavaLoopCall
-from orchestrator.core.java_types import JavaMessage as JavaMessage
-from orchestrator.core.java_types import JavaPayload as JavaPayload
-from orchestrator.core.java_types import JavaRequest as JavaRequest
-from orchestrator.core.java_types import JavaResponse as JavaResponse
-from orchestrator.core.java_types import JavaResponseKind as JavaResponseKind
-from orchestrator.core.java_types import JavaType as JavaType
-from orchestrator.core.java_types import shape_agrees as shape_agrees
-from orchestrator.core.java_types import wire_type as wire_type
+from orchestrator.core.java_types import (
+    JavaClient,
+    JavaClientMethod,
+    JavaController,
+    JavaDto,
+    JavaEndpoint,
+    JavaFacts,
+    JavaHttpCall,
+    JavaLoopCall,
+    JavaMessage,
+    JavaPayload,
+    JavaRequest,
+    JavaResponse,
+)
 from orchestrator.core.serialization import serializer_context
 from orchestrator.core.services import Service
-from orchestrator.core.toolchain import run_tool
+from orchestrator.core.tooling.toolchain import run_tool
 
 
 def verify_serializers(

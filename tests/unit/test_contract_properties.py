@@ -7,7 +7,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from orchestrator.core.application import ContractDocument
-from orchestrator.core.java_facts import JavaDto, JavaField
+from orchestrator.core.java_types import JavaDto, JavaField
 from orchestrator.core.oasdiff import require_internal_refs
 from orchestrator.core.rest import RestOperation
 from orchestrator.logical_analysis.contract_analysis.dto_compatibility import dto_response

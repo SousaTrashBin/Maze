@@ -5,17 +5,17 @@ import json
 import unittest
 from pathlib import Path
 
-from orchestrator.core.base_validator import BaseValidator, TargetPath
+from orchestrator.core.analysis.base_validator import BaseValidator, TargetPath
+from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.models import (
+from orchestrator.core.resolution import ServiceResolver
+from orchestrator.core.results import (
     AnalysisReport,
     AnalysisStatus,
     Severity,
     ValidationResult,
     Violation,
 )
-from orchestrator.core.runner import run_validators
-from orchestrator.logical_analysis.graph_analysis.base_graph import ServiceResolver
 from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
     SharedPersistencyValidator,
 )

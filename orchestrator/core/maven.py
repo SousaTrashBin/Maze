@@ -9,8 +9,8 @@ from typing import Any
 
 import xmltodict
 
-from orchestrator.core.base_validator import TargetPath
-from orchestrator.core.cache import ExtractionCache, current_cache
+from orchestrator.core.analysis.base_validator import TargetPath
+from orchestrator.core.analysis.cache import ExtractionCache, current_cache
 
 
 @dataclass(frozen=True, slots=True)

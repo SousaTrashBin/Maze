@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.models import ValidationResult, Violation
+from orchestrator.core.results import ValidationResult, Violation
 from orchestrator.evaluation.manifest import ExpectedCoverage, ExpectedFinding, LabeledCase
 
 

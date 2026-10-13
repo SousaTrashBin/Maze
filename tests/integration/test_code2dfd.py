@@ -11,11 +11,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.code2dfd import extract_code2dfd
-from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import Service, discover_services
+from orchestrator.core.tooling.errors import ScanError
 from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import require_semgrep, tool_environment
 
 
@@ -115,7 +117,7 @@ class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary).resolve()
             subject(target)
-            with patch("orchestrator.core.toolchain.TIMEOUT_SECONDS", 0.001):
+            with patch("orchestrator.core.tooling.toolchain.TIMEOUT_SECONDS", 0.001):
                 with self.assertRaises(TimeoutError):
                     await extract_code2dfd(target, discover_services(target))
             task = asyncio.create_task(extract_code2dfd(target, discover_services(target)))

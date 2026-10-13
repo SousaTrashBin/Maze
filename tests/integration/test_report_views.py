@@ -15,7 +15,7 @@ from rich.text import Text
 from orchestrator.cli.groups import ReportView, issue_groups
 from orchestrator.cli.markdown import MarkdownReporter
 from orchestrator.cli.reporting import TextReporter
-from orchestrator.core.models import AnalysisReport
+from orchestrator.core.results import AnalysisReport
 from orchestrator.logical_analysis.contract_analysis.buf_compatibility import (
     BufCompatibilityValidator,
 )
@@ -23,7 +23,11 @@ from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApi
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.pipeline import DecisionPolicy, Pillar, PreparedAnalysis, analyze, prepare
+from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.models import Pillar
+from orchestrator.pipeline.policy import DecisionPolicy
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from orchestrator.pipeline.reporting import write_pillar
 from tests.support import BASELINE, FIXTURES, microservices, tool_environment
 

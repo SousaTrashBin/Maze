@@ -3,7 +3,7 @@
 from enum import StrEnum
 from pathlib import Path
 
-from orchestrator.core.base_validator import BaseValidator
+from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contract_analysis.buf_compatibility import (
     BufCompatibilityValidator,

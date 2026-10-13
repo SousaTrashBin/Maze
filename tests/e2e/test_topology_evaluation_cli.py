@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.pipeline.preparation import fingerprint
+from orchestrator.pipeline.identity import fingerprint
 from tests.support import PROJECT_ROOT, tool_environment
 
 

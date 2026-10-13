@@ -16,12 +16,14 @@ from orchestrator.core.openapi_generation import (
     GenerationEngine,
     generate_contracts,
 )
-from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import discover_services
-from orchestrator.core.toolchain import TOOLS, tool_command
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import TOOLS, tool_command
 from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import tool_environment
 
 
@@ -231,7 +233,7 @@ class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             subject(root)
-            with patch("orchestrator.core.toolchain.TIMEOUT_SECONDS", 0.001):
+            with patch("orchestrator.core.tooling.toolchain.TIMEOUT_SECONDS", 0.001):
                 with self.assertRaises(TimeoutError):
                     await generate_autooas(
                         root, ("spring/src/main/java",), "spring", "/", "default"
@@ -249,7 +251,7 @@ class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
             tools = Path(temporary)
             shutil.copyfile(TOOLS / "installation.json", tools / "installation.json")
             shutil.copytree(TOOLS / "autooas", tools / "autooas")
-            with patch("orchestrator.core.toolchain.TOOLS", tools):
+            with patch("orchestrator.core.tooling.toolchain.TOOLS", tools):
                 command = tool_command("autooas")
                 self.assertEqual(command[-1], "at.aau.serg.parsers.MazeMain")
                 for relative in (

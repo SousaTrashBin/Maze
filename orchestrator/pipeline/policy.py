@@ -3,8 +3,9 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from orchestrator.core.checks import LogicalCheckId, required_check_ids
-from orchestrator.core.models import (
+from orchestrator.core.analysis.checks import LogicalCheckId, required_check_ids
+from orchestrator.core.analysis.settings import LogicalAnalysisSettings
+from orchestrator.core.results import (
     AnalysisReport,
     AnalysisStatus,
     LogicalScope,
@@ -13,7 +14,6 @@ from orchestrator.core.models import (
     Violation,
 )
 from orchestrator.core.rules import is_rule_id
-from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.models import (
     PILLAR_REPORT_SCHEMA_VERSION,
     GateDecision,

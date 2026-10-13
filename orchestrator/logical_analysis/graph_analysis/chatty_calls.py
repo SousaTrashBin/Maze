@@ -3,14 +3,14 @@
 from collections import defaultdict
 from pathlib import Path
 
-from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.context import AnalysisContext
-from orchestrator.core.context_validator import ContextValidator
+from orchestrator.core.analysis.checks import LogicalCheckId
+from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.context_validator import ContextValidator
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.java_facts import JavaResponseKind
-from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.java_types import JavaResponseKind
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rest import RestOperation
+from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
 

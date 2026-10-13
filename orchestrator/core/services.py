@@ -4,7 +4,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestrator.core.cache import ExtractionCache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.compose import read_compose
 from orchestrator.core.maven import projects
 

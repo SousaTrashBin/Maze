@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from enum import StrEnum
 from pathlib import Path
 
-from orchestrator.core.models import ValidationResult, Violation
+from orchestrator.core.results import ValidationResult, Violation
 
 type TargetPath = str | Path
 

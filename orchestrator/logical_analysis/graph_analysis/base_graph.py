@@ -6,22 +6,13 @@ from pathlib import Path
 
 import networkx as nx
 
-from orchestrator.core.base_validator import TargetPath
-from orchestrator.core.cache import current_cache, extraction_scope
-from orchestrator.core.context import AnalysisContext
-from orchestrator.core.context_validator import ContextValidator
+from orchestrator.core.analysis.base_validator import TargetPath
+from orchestrator.core.analysis.cache import current_cache, extraction_scope
+from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.context_validator import ContextValidator
 from orchestrator.core.coverage import CoverageIssue
-from orchestrator.core.models import ValidationResult, Violation
-from orchestrator.core.topology import (
-    CommunicationKind,
-    extract_topology,
-)
-from orchestrator.core.topology import (
-    ServiceResolver as ServiceResolver,
-)
-from orchestrator.core.topology import (
-    UnresolvedCall as UnresolvedCall,
-)
+from orchestrator.core.results import ValidationResult, Violation
+from orchestrator.core.topology import CommunicationKind, extract_topology
 
 
 class GraphAnalysisValidator(ContextValidator):

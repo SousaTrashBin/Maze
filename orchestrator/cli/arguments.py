@@ -5,9 +5,10 @@ from pathlib import Path
 from typing import NoReturn
 
 from orchestrator.cli.groups import ReportView
-from orchestrator.cli.options import AnalysisGroup, AnalysisOptions
+from orchestrator.cli.options import AnalysisOptions
 from orchestrator.cli.reporting import TextReporter
-from orchestrator.core.models import Severity
+from orchestrator.core.results import Severity
+from orchestrator.logical_analysis.registry import AnalysisGroup
 
 
 class DiagnosticArgumentParser(argparse.ArgumentParser):

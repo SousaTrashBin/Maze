@@ -1,6 +1,5 @@
 """Typed adapter for the pinned Code2DFD fork's local, headless extraction."""
 
-import hashlib
 import json
 import shutil
 import tempfile
@@ -9,14 +8,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from orchestrator.core.cache import ExtractionCache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.deployment import DestinationKind
-from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import Service, owner
-from orchestrator.core.toolchain import run_tool, tool_versions
-
-SNAPSHOT_IGNORED = frozenset({".git", ".github", ".venv", "node_modules", "__pycache__"})
+from orchestrator.core.source import SNAPSHOT_IGNORED, source_identity
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import run_tool, tool_versions
 
 if TYPE_CHECKING:
     from orchestrator.core.rest import HttpClientBinding
@@ -103,21 +101,6 @@ def verify_binding_agreement(
     for key, binding in expected.items():
         if sum(n.service == binding.source for n in facts.nodes) == 1 and key not in observed:
             raise ValueError("Code2DFD omitted a selected source-owned client binding")
-
-
-def source_identity(directory: Path) -> str:
-    """Use the same portable source identity for the original and isolated snapshot."""
-    digest = hashlib.sha256()
-    for path in sorted(directory.rglob("*")):
-        relative = path.relative_to(directory)
-        if any(part in SNAPSHOT_IGNORED for part in relative.parts):
-            continue
-        if path.is_symlink():
-            raise ValueError(f"Symbolic links are not supported in prepared source: {relative}")
-        if path.is_file():
-            digest.update(relative.as_posix().encode() + b"\0")
-            digest.update(hashlib.sha256(path.read_bytes()).digest())
-    return digest.hexdigest()
 
 
 def _text(value: Any) -> str:
@@ -286,7 +269,7 @@ def parse_engine_output(
 async def extract_code2dfd(
     target: Path, services: tuple[Service, ...], *, cache: ExtractionCache | None = None
 ) -> ArchitectureExtraction:
-    from orchestrator.core.cache import current_cache
+    from orchestrator.core.analysis.cache import current_cache
 
     cache = current_cache(cache)
     context = cache.deployment_context if cache is not None and cache.target == target else None

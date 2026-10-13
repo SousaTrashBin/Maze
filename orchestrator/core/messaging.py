@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.java_facts import JavaMessage
+from orchestrator.core.java_types import JavaMessage
 from orchestrator.core.resolution import expand
 
 

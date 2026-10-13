@@ -7,10 +7,14 @@ import shutil
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from orchestrator.core.java_facts import JavaResponseKind
-from orchestrator.core.scanner import _scan
+from orchestrator.core.java_types import JavaResponseKind
 from orchestrator.core.services import discover_services
-from orchestrator.pipeline import DecisionPolicy, Pillar, PreparedAnalysis, analyze, prepare
+from orchestrator.core.tooling.semgrep import _scan
+from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.models import Pillar
+from orchestrator.pipeline.policy import DecisionPolicy
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import BASELINE, microservices, require_semgrep, tool_environment
 
 
@@ -29,7 +33,9 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             for service in ("orders", "payments"):
                 (target / service / "counter.proto").write_text(proto)
-            with patch("orchestrator.core.scanner._scan", new=AsyncMock(wraps=_scan)) as scanner:
+            with patch(
+                "orchestrator.core.tooling.semgrep._scan", new=AsyncMock(wraps=_scan)
+            ) as scanner:
                 prepared = await prepare(
                     target, BASELINE, ("payments/src/main/java/InventoryClient.java",)
                 )
@@ -82,7 +88,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             restored.cache.protobuf = None
             restored.cache.buf = None
             with patch(
-                "orchestrator.core.scanner._scan",
+                "orchestrator.core.tooling.semgrep._scan",
                 new=AsyncMock(side_effect=AssertionError("rescanned")),
             ):
                 reports = await asyncio.gather(*(analyze(restored, pillar) for pillar in Pillar))

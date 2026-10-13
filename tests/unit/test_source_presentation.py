@@ -12,13 +12,13 @@ from orchestrator.cli.groups import ReportView
 from orchestrator.cli.markdown import MarkdownReporter
 from orchestrator.cli.reporting import TextReporter
 from orchestrator.cli.snippets import finding_message
-from orchestrator.core.models import AnalysisReport, Severity, ValidationResult, Violation
 from orchestrator.core.presentation import (
     FindingPresentation,
     ReportFragment,
     ResponseComparison,
     SourceExcerpt,
 )
+from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
 from orchestrator.core.services import Service
 from orchestrator.core.source import source_excerpt
 from orchestrator.core.storage import sqlite_references

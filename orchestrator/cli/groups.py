@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-from orchestrator.core.models import AnalysisReport, Severity, Violation
 from orchestrator.core.presentation import ReportEntity
+from orchestrator.core.results import AnalysisReport, Severity, Violation
 from orchestrator.core.rules import rule_definition
 
 

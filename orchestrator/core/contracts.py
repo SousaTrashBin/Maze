@@ -7,8 +7,8 @@ from typing import Any
 
 import yaml
 
-from orchestrator.core.base_validator import TargetPath
-from orchestrator.core.cache import ExtractionCache, current_cache
+from orchestrator.core.analysis.base_validator import TargetPath
+from orchestrator.core.analysis.cache import ExtractionCache, current_cache
 from orchestrator.core.compose import read_compose
 from orchestrator.core.config import read_config
 from orchestrator.core.coverage import CoverageIssue, CoverageReason

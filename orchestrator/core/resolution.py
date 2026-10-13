@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from orchestrator.core.cache import ExtractionCache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.config import ABSENT_VALUE
 from orchestrator.core.deployment import DestinationKind, current_context
 
@@ -101,7 +101,7 @@ class ServiceResolver:
         value = expand(config, value)
         if "${" in value or "#{" in value:
             return None
-        from orchestrator.core.cache import current_cache
+        from orchestrator.core.analysis.cache import current_cache
 
         cache = current_cache(self.cache)
         context = (
@@ -131,7 +131,7 @@ class ServiceResolver:
     def destination_kind(self, source: str, value: str, destination: str | None) -> DestinationKind:
         if destination is not None:
             return DestinationKind.INTERNAL
-        from orchestrator.core.cache import current_cache
+        from orchestrator.core.analysis.cache import current_cache
 
         cache = current_cache(self.cache)
         context = (

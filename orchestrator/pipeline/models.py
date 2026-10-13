@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from orchestrator.core.models import AnalysisReport
-from orchestrator.core.settings import LogicalAnalysisSettings
+from orchestrator.core.analysis.settings import LogicalAnalysisSettings
+from orchestrator.core.results import AnalysisReport
 
 PILLAR_REPORT_SCHEMA_VERSION = 4
 

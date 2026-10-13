@@ -10,13 +10,17 @@ from unittest.mock import patch
 
 import yaml
 
-from orchestrator.core.cache import extraction_scope
-from orchestrator.core.models import AnalysisReport, LogicalScope
-from orchestrator.core.settings import LogicalAnalysisSettings
+from orchestrator.core.analysis.cache import extraction_scope
+from orchestrator.core.analysis.settings import LogicalAnalysisSettings
+from orchestrator.core.results import AnalysisReport, LogicalScope
 from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
 from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import CyclicDependencyValidator
-from orchestrator.pipeline import DecisionPolicy, Pillar, PreparedAnalysis, analyze, prepare
-from orchestrator.pipeline.preparation import rules_fingerprint
+from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.identity import rules_fingerprint
+from orchestrator.pipeline.models import Pillar
+from orchestrator.pipeline.policy import DecisionPolicy
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import BASELINE, microservices, tool_environment
 
 

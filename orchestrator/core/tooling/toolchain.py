@@ -7,10 +7,10 @@ import os
 import subprocess
 from pathlib import Path
 
-from orchestrator.core.java_tools import java_helper
-from orchestrator.core.scanner import ScanError
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.java_helpers import java_helper
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / ".tools"
 TIMEOUT_SECONDS = 180
 

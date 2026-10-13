@@ -3,9 +3,9 @@
 import unittest
 from pathlib import Path
 
-from orchestrator.core.checks import LogicalCheckId, required_check_ids
-from orchestrator.core.models import LogicalScope, ValidationResult
-from orchestrator.core.runner import run_validators
+from orchestrator.core.analysis.checks import LogicalCheckId, required_check_ids
+from orchestrator.core.analysis.runner import run_validators
+from orchestrator.core.results import LogicalScope, ValidationResult
 from orchestrator.logical_analysis.registry import build_validators
 from tests.unit.test_core import StubValidator
 

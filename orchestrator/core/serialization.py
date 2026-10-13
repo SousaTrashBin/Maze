@@ -6,7 +6,7 @@ from pathlib import Path
 
 import xmltodict
 
-from orchestrator.core.cache import ExtractionCache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.config import read_config
 from orchestrator.core.maven import load_project
 from orchestrator.core.services import IGNORED, Service, discover_services, owner

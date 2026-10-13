@@ -8,12 +8,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.base_validator import TargetPath
-from orchestrator.core.cache import ExtractionCache, current_cache
-from orchestrator.core.models import Severity, Violation
+from orchestrator.core.analysis.base_validator import TargetPath
+from orchestrator.core.analysis.cache import ExtractionCache, current_cache
 from orchestrator.core.presentation import FindingPresentation
+from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId, external_rule_id
 from orchestrator.core.source import read_source_line, source_excerpt
+from orchestrator.core.tooling.errors import ScanError
 
 SCAN_TIMEOUT_SECONDS = 180
 SCAN_EXCLUSIONS = (
@@ -27,10 +28,6 @@ SCAN_EXCLUSIONS = (
     "**/node_modules/**",
     "**/.venv/**",
 )
-
-
-class ScanError(RuntimeError):
-    """The scanner could not complete a trustworthy analysis."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

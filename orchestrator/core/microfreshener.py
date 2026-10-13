@@ -7,16 +7,16 @@ from pathlib import Path
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.databases import DatabaseExtraction
 from orchestrator.core.microfreshener_protocol import build_evidence, decode_result
-from orchestrator.core.microfreshener_types import CHECK_ID as CHECK_ID
-from orchestrator.core.microfreshener_types import DETECTOR as DETECTOR
-from orchestrator.core.microfreshener_types import SKIPPED_DETECTORS as SKIPPED_DETECTORS
-from orchestrator.core.microfreshener_types import MicroFreshenerAnalysis as MicroFreshenerAnalysis
-from orchestrator.core.microfreshener_types import RefactoringSuggestion as RefactoringSuggestion
-from orchestrator.core.models import ValidationResult
+from orchestrator.core.microfreshener_types import (
+    CHECK_ID,
+    DETECTOR,
+    MicroFreshenerAnalysis,
+)
 from orchestrator.core.resilience import ClientResilience
-from orchestrator.core.scanner import ScanError
+from orchestrator.core.results import ValidationResult
 from orchestrator.core.services import Service
-from orchestrator.core.toolchain import TOOLS, run_tool, source_tool_identity, tool_versions
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import TOOLS, run_tool, source_tool_identity, tool_versions
 from orchestrator.core.topology import ServiceCall
 
 

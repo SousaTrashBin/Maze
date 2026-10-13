@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.code2dfd import SNAPSHOT_IGNORED, source_identity
-from orchestrator.core.scanner import ScanError
-from orchestrator.core.toolchain import run_tool
+from orchestrator.core.source import SNAPSHOT_IGNORED, source_identity
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import run_tool
 
 
 @dataclass(frozen=True, slots=True)

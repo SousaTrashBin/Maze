@@ -10,14 +10,15 @@ from pathlib import Path
 from orchestrator.cli.arguments import DiagnosticArgumentParser
 from orchestrator.cli.groups import ReportView
 from orchestrator.cli.reporting import TextReporter
-from orchestrator.core.models import LogicalScope, Severity
+from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.openapi_generation import ContractSource
-from orchestrator.core.scanner import ScanError
-from orchestrator.core.settings import LogicalAnalysisSettings
+from orchestrator.core.results import LogicalScope, Severity
+from orchestrator.core.tooling.errors import ScanError
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import GateDecision, Pillar, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
-from orchestrator.pipeline.preparation import PreparedAnalysis, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from orchestrator.pipeline.reporting import render_pillar, write_decision, write_pillar
 
 

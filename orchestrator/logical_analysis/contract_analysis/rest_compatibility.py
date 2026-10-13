@@ -4,12 +4,11 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any
 
-from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.context import AnalysisContext
-from orchestrator.core.context_validator import ContextValidator
+from orchestrator.core.analysis.checks import LogicalCheckId
+from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.context_validator import ContextValidator
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.models import Severity, ValidationResult, Violation
-from orchestrator.core.openapi import effective_operation_paths as effective_operation_paths
+from orchestrator.core.openapi import effective_operation_paths
 from orchestrator.core.openapi import resolve_schema as _resolve
 from orchestrator.core.presentation import (
     FindingPresentation,
@@ -19,14 +18,11 @@ from orchestrator.core.presentation import (
     SourceExcerpt,
 )
 from orchestrator.core.rest import RestOperation
+from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
-from orchestrator.logical_analysis.contract_analysis.dto_compatibility import (
-    dto_response,
-)
-from orchestrator.logical_analysis.contract_analysis.request_compatibility import (
-    compare_request,
-)
+from orchestrator.logical_analysis.contract_analysis.dto_compatibility import dto_response
+from orchestrator.logical_analysis.contract_analysis.request_compatibility import compare_request
 
 _SCALARS = {
     "String": "string",

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.config import read_config
 from orchestrator.core.deployment import DestinationKind, GatewayRoute, load_context
 from orchestrator.core.resolution import ServiceResolver, expand

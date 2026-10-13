@@ -3,7 +3,7 @@
 import unittest
 from dataclasses import asdict, replace
 
-from orchestrator.core.java_facts import JavaDto, JavaField, JavaType
+from orchestrator.core.java_types import JavaDto, JavaField, JavaType
 from orchestrator.core.rest import RestOperation
 from orchestrator.core.serialization import SerializerKind
 from orchestrator.logical_analysis.contract_analysis.dto_compatibility import dto_response

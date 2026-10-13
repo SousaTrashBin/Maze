@@ -5,9 +5,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from orchestrator.evaluation.engine import detector_fingerprint as detector_fingerprint
-from orchestrator.evaluation.engine import detector_for as detector_for
-from orchestrator.evaluation.engine import evaluate as evaluate
+from orchestrator.evaluation.engine import evaluate
 
 
 def main() -> int:

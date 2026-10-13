@@ -9,7 +9,7 @@ from pathlib import Path
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.services import IGNORED, Service, owner
-from orchestrator.core.toolchain import java_runtime_version, tool_versions
+from orchestrator.core.tooling.toolchain import java_runtime_version, tool_versions
 
 
 class JavaResolutionState(StrEnum):

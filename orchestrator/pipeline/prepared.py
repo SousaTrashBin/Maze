@@ -6,14 +6,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from orchestrator.core.analysis.cache import ExtractionCache
+from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.application import ApplicationModel, ContractDocument, MavenModule
 from orchestrator.core.buf_contracts import BufFacts
-from orchestrator.core.cache import ExtractionCache
-from orchestrator.core.code2dfd import (
-    verify_architecture,
-    verify_binding_agreement,
-)
-from orchestrator.core.context import AnalysisContext
+from orchestrator.core.code2dfd import verify_architecture, verify_binding_agreement
 from orchestrator.core.deployment import context_coverage
 from orchestrator.core.java_inputs import dependency_coverage
 from orchestrator.core.openapi_generation import (
@@ -24,10 +21,7 @@ from orchestrator.core.openapi_generation import (
 from orchestrator.core.resilience import verify_resilience
 from orchestrator.core.services import Service
 from orchestrator.core.source import source_excerpt
-from orchestrator.core.topology import (
-    architecture_call_coverage,
-    architecture_calls,
-)
+from orchestrator.core.topology import architecture_call_coverage, architecture_calls
 from orchestrator.pipeline.identity import fingerprint, rules_fingerprint
 from orchestrator.pipeline.java_dependencies import verify_java_inputs
 

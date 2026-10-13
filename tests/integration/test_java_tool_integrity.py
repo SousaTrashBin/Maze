@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.java_tools import JAVA_HELPERS
-from orchestrator.core.scanner import ScanError
-from orchestrator.core.toolchain import ROOT, TOOLS, tool_command
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.java_helpers import JAVA_HELPERS
+from orchestrator.core.tooling.toolchain import ROOT, TOOLS, tool_command
 
 
 class JavaToolIntegrityTests(unittest.TestCase):
@@ -28,8 +28,8 @@ class JavaToolIntegrityTests(unittest.TestCase):
                 for entry in lock[helper.name]["jars"]:
                     (tools / "lib" / entry["name"]).symlink_to(TOOLS / "lib" / entry["name"])
                 with (
-                    patch("orchestrator.core.toolchain.ROOT", root),
-                    patch("orchestrator.core.toolchain.TOOLS", tools),
+                    patch("orchestrator.core.tooling.toolchain.ROOT", root),
+                    patch("orchestrator.core.tooling.toolchain.TOOLS", tools),
                 ):
                     command = tool_command(helper.name)
                     self.assertEqual(command[-1], helper.entry_point)

@@ -7,14 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
-from orchestrator.cli.explanations import (
-    COVERAGE_LABELS,
-    finding_scope,
-)
+from orchestrator.cli.explanations import COVERAGE_LABELS, finding_scope
 from orchestrator.cli.groups import ReportView
 from orchestrator.cli.snippets import finding_message
 from orchestrator.cli.view_model import SEVERITY_HEADINGS, report_view
-from orchestrator.core.models import AnalysisReport, Violation
+from orchestrator.core.results import AnalysisReport, Violation
 from orchestrator.core.rules import rule_definition
 
 

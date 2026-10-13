@@ -5,11 +5,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.models import Severity, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import external_rule_id
-from orchestrator.core.scanner import ScanError
-from orchestrator.core.toolchain import run_tool
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import run_tool
 
 
 def require_internal_refs(value: Any) -> None:

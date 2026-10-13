@@ -8,11 +8,11 @@ import networkx as nx
 
 from orchestrator.core.code2dfd import FlowKind
 from orchestrator.core.deployment import DestinationKind
-from orchestrator.core.models import ValidationResult
+from orchestrator.core.results import ValidationResult
 from orchestrator.evaluation.manifest import ExpectedDependency, ExpectedUnresolved, LabeledCase
 from orchestrator.evaluation.results import relative_location
 from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import cyclic_groups
-from orchestrator.pipeline.preparation import PreparedAnalysis
+from orchestrator.pipeline.prepared import PreparedAnalysis
 
 
 class EvidenceOrigin(StrEnum):

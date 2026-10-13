@@ -11,9 +11,9 @@ from typing import Any
 from orchestrator.core.application import ContractDocument
 from orchestrator.core.autooas import generate_autooas
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import Service, owner
-from orchestrator.core.toolchain import run_tool, tool_versions
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import run_tool, tool_versions
 
 
 class ContractSource(StrEnum):

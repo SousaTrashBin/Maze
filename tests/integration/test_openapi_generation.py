@@ -11,10 +11,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.openapi_generation import ContractSource, generate_contracts
-from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import discover_services
-from orchestrator.core.toolchain import TOOLS, tool_command
-from orchestrator.pipeline import Pillar, PreparedAnalysis, analyze, prepare
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import TOOLS, tool_command
+from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.models import Pillar
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import microservices, tool_environment
 
 

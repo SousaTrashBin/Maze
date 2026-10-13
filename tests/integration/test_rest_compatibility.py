@@ -10,15 +10,17 @@ import yaml
 from orchestrator.cli.groups import ReportView
 from orchestrator.cli.markdown import MarkdownReporter
 from orchestrator.cli.reporting import TextReporter
-from orchestrator.core.cache import extraction_scope
-from orchestrator.core.java_facts import JavaResponseKind, extract_java
-from orchestrator.core.models import AnalysisReport
+from orchestrator.core.analysis.cache import extraction_scope
+from orchestrator.core.java_facts import extract_java
+from orchestrator.core.java_types import JavaResponseKind
 from orchestrator.core.rest import rest_facts
+from orchestrator.core.results import AnalysisReport
 from orchestrator.core.services import discover_services
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.pipeline.preparation import PreparedAnalysis, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import FIXTURES, microservices
 
 

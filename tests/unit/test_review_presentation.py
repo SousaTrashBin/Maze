@@ -17,17 +17,17 @@ from orchestrator.cli.explanations import explain
 from orchestrator.cli.groups import ReportView, issue_groups
 from orchestrator.cli.markdown import MarkdownReporter, SourceLinks
 from orchestrator.cli.reporting import TextReporter
-from orchestrator.core.checks import required_check_ids
+from orchestrator.core.analysis.checks import required_check_ids
+from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.models import (
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.results import (
     AnalysisReport,
     LogicalScope,
     Severity,
     ValidationResult,
     Violation,
 )
-from orchestrator.core.presentation import FindingPresentation, ReportEntity
-from orchestrator.core.settings import LogicalAnalysisSettings
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
 from orchestrator.pipeline.reporting import write_pillar

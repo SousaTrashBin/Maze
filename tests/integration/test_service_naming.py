@@ -7,11 +7,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.cache import extraction_scope
+from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.pipeline import PreparedAnalysis, prepare
+from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.prepared import PreparedAnalysis
 from tests.support import tool_environment
 
 

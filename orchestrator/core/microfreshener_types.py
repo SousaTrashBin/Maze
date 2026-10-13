@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from orchestrator.core.models import ValidationResult
+from orchestrator.core.results import ValidationResult
 
 CHECK_ID = "research.microfreshener.shared_persistency"
 DETECTOR = "shared-persistency"
