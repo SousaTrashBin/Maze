@@ -151,7 +151,11 @@ paths:
                     void call() { helper.exchange("http://payments/items"); helper.getForObject("http://payments/{id}", dynamic); }
                 }
             """)
-            raw = extract_rest(target)
+            raw = extract_rest(
+                target,
+                discover_services(target),
+                await extract_java(target, discover_services(target)),
+            )
             self.assertEqual(len(raw.coverage), 3)
             self.assertTrue(all(issue.column > 0 and issue.call_name for issue in raw.coverage))
             facts = await rest_facts(target)
@@ -176,7 +180,7 @@ paths:
                 }
             """)
             java = await extract_java(target, discover_services(target))
-            raw = extract_rest(target)
+            raw = extract_rest(target, discover_services(target), java)
             normalized = with_java_facts(raw, java)
             issues = [issue for issue in normalized.coverage if issue.file.endswith(path.name)]
             self.assertEqual(len(issues), 4)
@@ -335,7 +339,7 @@ paths:
               schema: {type: integer}
 """)
             java = await extract_java(target, discover_services(target))
-            raw = extract_rest(target)
+            raw = extract_rest(target, discover_services(target), java)
             identities = {(c.file, c.line, c.column, c.name) for c in java.http_calls}
             for operation in raw.operations:
                 self.assertIn(

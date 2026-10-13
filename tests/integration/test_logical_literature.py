@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import yaml
 
-from orchestrator.core.rest import extract_rest
+from orchestrator.core.rest import rest_facts
 from orchestrator.core.topology import extract_topology
 from orchestrator.logical_analysis.contract_analysis.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contract_analysis.controller_layering import (
@@ -78,7 +78,9 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
                 'class Repository { void delete(String id) {} } class MoreVerbs { org.springframework.web.client.RestTemplate rest; java.util.Map<String, String> map; Repository repository; void call() { rest.delete("http://payments/removed"); rest.put("http://payments/items", "body"); rest.headForHeaders("http://payments/items"); rest.optionsForAllow("http://payments/items"); map.put("key", "value"); repository.delete("id"); } }'
             )
             operations = [
-                op for op in extract_rest(target).operations if op.file.endswith("MoreVerbs.java")
+                op
+                for op in (await rest_facts(target)).operations
+                if op.file.endswith("MoreVerbs.java")
             ]
             self.assertEqual([op.method for op in operations], ["DELETE", "PUT", "HEAD", "OPTIONS"])
             graph = await extract_topology(target)

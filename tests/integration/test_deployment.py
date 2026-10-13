@@ -9,13 +9,16 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.deployment import DestinationKind
+from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.deployment import DestinationKind, load_context
 from orchestrator.core.openapi_generation import ContractSource
+from orchestrator.core.rest import rest_facts
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import Pillar
 from orchestrator.pipeline.preparation import PreparedAnalysis, fingerprint, prepare
 from tests.integration.test_code2dfd import subject
 from tests.support import require_semgrep, tool_environment
+from tests.unit.test_deployment import manifest
 
 
 class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
@@ -329,3 +332,50 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         generation_manifest=generation,
                         contract_source=ContractSource.GENERATED,
                     )
+
+
+class ExternalBindingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_external_binding_ambiguity_and_unsupported_rewrites_keep_coverage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            path, data = manifest(root)
+            for service in ("consumer", "provider"):
+                (root / service / "pom.xml").write_text(
+                    f"<project><modelVersion>4.0.0</modelVersion><groupId>test</groupId>"
+                    f"<artifactId>{service}</artifactId><version>1</version></project>"
+                )
+            data["schema_version"] = 2
+            java = root / "consumer/Peer.java"
+            java.write_text(
+                '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(baseUri="http://gateway/api") '
+                'interface Peer { @GET @Path("/playe/{id}") String get(); }'
+            )
+            route = {
+                "prefix": "http://gateway/api",
+                "destination": None,
+                "contract": {"service": "provider"},
+                "rewrites": [{"kind": "add_prefix", "value": "/function"}],
+            }
+            for routes, expected_owner, expected_path, reason in (
+                ([route], "provider", "/function/api/playe/{id}", "explicitly selected"),
+                ([{**route, "contract": None}], None, "/function/api/playe/{id}", "no reviewed"),
+                (
+                    [{**route, "rewrites": [{"kind": "regex", "value": "/function"}]}],
+                    None,
+                    None,
+                    "unsupported",
+                ),
+                ([route, {**route, "contract": None}], None, None, "disagree"),
+                ([{**route, "prefix": "http://gateway/other"}], None, None, "No reviewed"),
+            ):
+                with self.subTest(reason=reason):
+                    data["routes"] = routes
+                    path.write_text(json.dumps(data))
+                    cache = ExtractionCache(root, deployment_context=load_context(root, path))
+                    with extraction_scope(cache):
+                        call = (await rest_facts(root)).operations[0]
+                    self.assertIsNone(call.destination)
+                    self.assertEqual(call.path, "/api/playe/{id}")
+                    self.assertEqual(call.contract_owner, expected_owner)
+                    self.assertEqual(call.contract_path, expected_path)
+                    self.assertIn(reason, call.contract_detail)

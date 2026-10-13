@@ -97,16 +97,6 @@ _ANNOTATION = r"@(?:[\w$]+\.)*"
 _CLIENT = re.compile(
     _ANNOTATION + r"(?P<kind>FeignClient|RegisterRestClient)\b\s*(?:\((?P<args>[^)]*)\))?"
 )
-_INTERFACE = re.compile(r"\binterface\s+(?P<name>\w+)\b(?P<header>[^{};]*)\{")
-_METHOD = re.compile(
-    r"(?P<annotations>(?:@[\w$.]+(?:\([^;]*?\))?\s*)+)"
-    r"(?P<return>[\w.<>\[\], ?]+)\s+(?P<name>\w+)\s*\((?P<params>[^;]*?)\)\s*"
-    r"(?:throws\s+[\w.]+(?:\s*,\s*[\w.]+)*\s*)?;",
-)
-_MAPPING = re.compile(_ANNOTATION + r"(Get|Post|Put|Delete|Patch)Mapping\b(?:\(([^)]*)\))?")
-_HTTP = re.compile(_ANNOTATION + r"(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b")
-_PATH = re.compile(_ANNOTATION + r"Path\b\s*\((?P<args>[^)]*)\)")
-_CLASS_MAPPING = re.compile(_ANNOTATION + r"RequestMapping\b\s*(?:\((?P<args>[^)]*)\))?")
 _LITERAL = re.compile(r'"([^"\\]*)"')
 _CLIENT_TYPES = {
     "FeignClient": "org.springframework.cloud.openfeign.FeignClient",
@@ -114,32 +104,10 @@ _CLIENT_TYPES = {
 }
 
 
-def _qualified_client(code: str, annotation: re.Match[str]) -> bool:
-    """Legacy literal extraction accepts explicit qualification only; AST resolves imports."""
-    name = annotation["kind"]
-    spelled = annotation[0].partition("(")[0].strip().removeprefix("@")
-    if "." in spelled:
-        return spelled == _CLIENT_TYPES[name]
-    if re.search(r"\b(?:class|interface|enum|record)\s+" + name + r"\b", code):
-        return False
-    imports = set(re.findall(r"\bimport\s+([\w.]+\." + name + r")\s*;", code))
-    return imports == {_CLIENT_TYPES[name]}
-
-
-def _expand(config: dict[str, str], value: str) -> str:
-    return expand(config, value)
-
-
 def _uncomment(text: str) -> str:
     return _COMMENTS.sub(
         lambda m: m[0] if m[0].startswith(('"', "'")) else re.sub(r"[^\n]", " ", m[0]), text
     )
-
-
-def _java_column(source: str, offset: int) -> int:
-    """Return JavaParser's one-based UTF-16 column in the original source."""
-    start = source.rfind("\n", 0, offset) + 1
-    return len(source[start:offset].encode("utf-16-le", errors="surrogatepass")) // 2 + 1
 
 
 def _arguments(text: str, start: int) -> tuple[str, ...] | None:
@@ -201,7 +169,7 @@ def _mapping_queries(arguments: str, config: dict[str, str]) -> tuple[tuple[str,
                 known = False
                 continue
             for _ in range(10):
-                expanded = _expand(config, name)
+                expanded = expand(config, name)
                 if expanded == name:
                     break
                 name = expanded
@@ -210,12 +178,6 @@ def _mapping_queries(arguments: str, config: dict[str, str]) -> tuple[tuple[str,
             else:
                 names.append(name)
     return tuple(dict.fromkeys(names)), known
-
-
-def _annotation_arguments(match: re.Match[str], text: str) -> str:
-    """Recover literal arguments using offsets from the masked code view."""
-    first, last = match.span("args")
-    return text[first:last] if first >= 0 else ""
 
 
 def _named_attribute(arguments: str, name: str) -> str | None:
@@ -250,35 +212,6 @@ def _literal_path(arguments: str) -> str | None:
         expression = positional[0]
     literal = _LITERAL.fullmatch(expression)
     return literal[1] if literal else None
-
-
-def _declaration_start(code: str, end: int) -> int:
-    """Bound an interface's annotation block by preceding Java declarations."""
-    start = 0
-    parentheses = 0
-    for token in re.finditer(r"[(){};]", code[:end]):
-        if token[0] == "(":
-            parentheses += 1
-        elif token[0] == ")":
-            parentheses -= 1
-        elif parentheses == 0:
-            # Braces inside annotation argument lists belong to that annotation.
-            start = token.end()
-    return start
-
-
-def _inherits(header: str) -> bool:
-    """Generic type bounds are not inherited interface declarations."""
-    depth = 0
-    visible = []
-    for character in header:
-        if character == "<":
-            depth += 1
-        elif character == ">":
-            depth -= 1
-        elif depth == 0:
-            visible.append(character)
-    return re.search(r"\bextends\b", "".join(visible)) is not None
 
 
 def _client_url(
@@ -319,7 +252,7 @@ def _client_url(
         elif expression is None and "maze.selected-context" in config:
             return "", True
     for _ in range(10):
-        expanded = _expand(config, value)
+        expanded = expand(config, value)
         if expanded == value:
             break
         value = expanded
@@ -614,55 +547,10 @@ def _resolution_detail(config: dict[str, str], value: str, status: DestinationKi
     return "Literal client destination has no unique local owner or explicit external route."
 
 
-@dataclass(frozen=True, slots=True)
-class _HttpCandidate:
-    line: int
-    column: int
-    name: str
-    arguments: tuple[str, ...] | None
-
-
-def _http_candidates(
-    original: str, text: str, code: str, file: str, java: JavaFacts | None
-) -> tuple[_HttpCandidate, ...]:
-    if java is not None:
-        return tuple(
-            _HttpCandidate(call.line, call.column, call.name, call.arguments)
-            for call in java.http_calls
-            if call.file == file
-        )
-    # Raw extraction remains a conservative convenience API; analyzed facts use AST calls.
-    candidates = []
-    for match in re.finditer(
-        _REST.pattern
-        + r"|\.(?P<unsupported>exchange|execute|patchForObject|retrieve|bodyToMono|bodyToFlux)\s*\(",
-        code,
-    ):
-        name = match["call"] or match["unsupported"]
-        if name in {"put", "delete", "headForHeaders", "optionsForAllow"}:
-            receiver = re.search(r"\b(\w+)\s*$", code[: match.start()])
-            if receiver is None or not re.search(
-                r"\b(?:RestTemplate|RestOperations)\s+" + re.escape(receiver[1]) + r"\b", code
-            ):
-                continue
-        offset = match.start("call" if match["call"] else "unsupported")
-        candidates.append(
-            _HttpCandidate(
-                text.count("\n", 0, offset) + 1,
-                _java_column(original, offset),
-                name,
-                _arguments(text, match.end()),
-            )
-        )
-    return tuple(candidates)
-
-
-def extract_rest(
-    target: Path, services: tuple[Service, ...] | None = None, java: JavaFacts | None = None
-) -> RestExtraction:
+def extract_rest(target: Path, services: tuple[Service, ...], java: JavaFacts) -> RestExtraction:
     """Extract supported literals without resolving Java dataflow or executing code."""
     target = target.resolve()
-    inventory = discover_services(target) if services is None else services
+    inventory = services
     resolver = ServiceResolver(
         {s.name: read_config(target / s.root) for s in inventory},
         aliases=service_aliases(target, inventory),
@@ -693,7 +581,7 @@ def extract_rest(
                     )
                 )
             continue
-        candidates = _http_candidates(original, text, code, relative.as_posix(), java)
+        candidates = tuple(call for call in java.http_calls if call.file == relative.as_posix())
         for candidate in candidates:
             if candidate.name not in {
                 "exchange",
@@ -745,10 +633,8 @@ def extract_rest(
             response_index = (
                 1 if call_name.startswith("get") else 2 if call_name.startswith("post") else None
             )
-            if (
-                call_arguments is None
-                or not call_arguments
-                or (response_index is not None and len(call_arguments) <= response_index)
+            if not call_arguments or (
+                response_index is not None and len(call_arguments) <= response_index
             ):
                 coverage.append(
                     CoverageIssue(
@@ -819,240 +705,15 @@ def extract_rest(
                     value,
                 )
             )
-        if java is not None:
-            for declaration in java.clients:
-                if declaration.file != relative.as_posix():
-                    continue
-                start = sum(
-                    len(line) for line in code.splitlines(keepends=True)[: declaration.line - 1]
-                )
-                interface = _INTERFACE.search(code, start)
-                package = re.search(r"\bpackage\s+([\w.]+)\s*;", code)
-                key = (
-                    ((package[1] + ".") if package else "") + interface["name"] if interface else ""
-                )
-                declared, bindings, gaps = _ast_client(
-                    declaration, source, resolver, key, target=target
-                )
-                operations.extend(declared)
-                clients.extend(bindings)
-                coverage.extend(gaps)
-            continue
-        client = _CLIENT.search(code)
-        if client is None:
-            continue
-        if not _qualified_client(code, client):
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.UNSUPPORTED,
-                    relative.as_posix(),
-                    text.count("\n", 0, client.start()) + 1,
-                    "Client annotation requires explicit supported qualification or JavaParser import evidence; no REST binding or topology edge is established.",
-                )
-            )
-            continue
-        interface = _INTERFACE.search(code, client.end())
-        if interface is None:
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.UNSUPPORTED,
-                    relative.as_posix(),
-                    text.count("\n", 0, client.start()) + 1,
-                    "Recognized client interface declaration could not be parsed.",
-                )
-            )
-            continue
-        declaration_start = _declaration_start(code, interface.start())
-        if client.start() < declaration_start:
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.UNSUPPORTED,
-                    relative.as_posix(),
-                    text.count("\n", 0, client.start()) + 1,
-                    "Recognized client annotation does not belong to the selected interface declaration.",
-                )
-            )
-            continue
-        if _inherits(interface["header"]):
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.UNSUPPORTED,
-                    relative.as_posix(),
-                    text.count("\n", 0, client.start()) + 1,
-                    "Inherited client methods are not extracted; directly declared methods are checked.",
-                )
-            )
-        arguments = _annotation_arguments(client, text)
-        config = resolver.configs[source]
-        package = re.search(r"\bpackage\s+([\w.]+)\s*;", code)
-        key = ((package[1] + ".") if package else "") + interface["name"]
-        value, unresolved_url = _client_url(arguments, client["kind"], config, key)
-        destination = resolver.resolve(source, value) if value else None
-        clients.append(
-            HttpClientBinding(
-                source,
-                destination,
-                relative.as_posix(),
-                text.count("\n", 0, client.start()) + 1,
-                destination_kind=resolver.destination_kind(source, value, destination),
-                resolution_detail="Bounded annotation and selected configuration resolution; invocation reachability is unknown.",
-            )
-        )
-        if unresolved_url:
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.DYNAMIC_DESTINATION,
-                    relative.as_posix(),
-                    text.count("\n", 0, client.start()) + 1,
-                    "Client URL is not a complete literal or configured URL is unresolved/ambiguous; destination and base path remain unresolved.",
-                )
-            )
-        class_paths = tuple(_PATH.finditer(code, declaration_start, interface.start()))
-        class_path = (
-            _literal_path(_annotation_arguments(class_paths[-1], text)) if class_paths else ""
-        )
-        spring_class = _CLASS_MAPPING.search(code, declaration_start, interface.start())
-        if spring_class:
-            class_path = _literal_path(_annotation_arguments(spring_class, text))
-        feign_path = _named_attribute(arguments, "path")
-        if feign_path is not None:
-            literal_prefix = _LITERAL.fullmatch(feign_path)
-            class_path = literal_prefix[1] if literal_prefix and class_path is not None else None
-        if unresolved_url:
-            class_path = None
-        configured = value
-        if "://" in configured and class_path is not None:
-            class_path = "/".join(
-                prefix
-                for prefix in (urlsplit(configured).path.strip("/"), class_path.strip("/"))
-                if prefix
-            )
-        elif "${" in configured:
-            class_path = "${unresolved}"
-        class_path, class_query, class_query_known = _route_uri(class_path)
-        depth = 1
-        body_end = len(text)
-        for token in re.finditer(r"[{}]", code[interface.end() :]):
-            if token[0] == "{":
-                depth += 1
-            elif token[0] == "}":
-                depth -= 1
-            if depth == 0:
-                body_end = interface.end() + token.start()
-                break
-        for extra in _CLIENT.finditer(code, body_end):
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.UNSUPPORTED,
-                    relative.as_posix(),
-                    text.count("\n", 0, extra.start()) + 1,
-                    "Additional client interfaces in one Java file are not extracted.",
-                )
-            )
-        for method in _METHOD.finditer(code, interface.end(), body_end):
-            first, last = method.span("annotations")
-            annotations = text[first:last]
-            annotation_code = code[first:last]
-            spring = _MAPPING.search(annotation_code)
-            jax = _HTTP.search(annotation_code)
-            mapping_query: tuple[str, ...] = ()
-            mapping_query_known = True
-            if spring:
-                http_method = spring[1].upper()
-                first, last = spring.span(2)
-                mapping_args = annotations[first:last] if first >= 0 else ""
-                mapping_query, mapping_query_known = _mapping_queries(mapping_args, config)
-                method_path = _literal_path(mapping_args)
-            elif jax:
-                http_method = jax[1]
-                paths = tuple(_PATH.finditer(annotation_code))
-                method_path = (
-                    _literal_path(_annotation_arguments(paths[0], annotations))
-                    if len(paths) == 1
-                    else ""
-                    if not paths
-                    else None
-                )
-            else:
-                coverage.append(
-                    CoverageIssue(
-                        CoverageReason.UNSUPPORTED,
-                        relative.as_posix(),
-                        text.count("\n", 0, method.start()) + 1,
-                        "Client method HTTP annotation is outside supported literal mappings.",
-                    )
-                )
+        for declaration in java.clients:
+            if declaration.file != relative.as_posix():
                 continue
-            method_path, method_query, method_query_known = _route_uri(method_path)
-            path = (
-                "/"
-                + "/".join(p.strip("/") for p in (class_path, method_path) if p and p.strip("/"))
-                if method_path is not None and class_path is not None
-                else None
+            declared, bindings, gaps = _ast_client(
+                declaration, source, resolver, declaration.qualified_name, target=target
             )
-            if path and "${" in path:
-                path = None
-            if path is None:
-                coverage.append(
-                    CoverageIssue(
-                        CoverageReason.UNKNOWN_SCHEMA,
-                        relative.as_posix(),
-                        text.count("\n", 0, method.start()) + 1,
-                        "Client class-level or method path is unresolved or outside supported literal mappings.",
-                    )
-                )
-            first, last = method.span("params")
-            params = text[first:last]
-            query = re.findall(
-                _ANNOTATION
-                + r'(?:RequestParam|QueryParam)\s*\(\s*(?:(?:value|name)\s*=\s*)?"([^"]+)"',
-                params,
-            )
-            query_known = (
-                mapping_query_known
-                and class_query_known
-                and method_query_known
-                and len(re.findall(_ANNOTATION + r"(?:RequestParam|QueryParam)\b", params))
-                == len(query)
-                and not re.search(
-                    r"@(?:[\w]+\.)*(?:SpringQueryMap|QueryMap|BeanParam|ModelAttribute)\b"
-                    r"|\b(?:Pageable|Sort)\b",
-                    params,
-                )
-            )
-            if not query_known:
-                coverage.append(
-                    CoverageIssue(
-                        CoverageReason.UNKNOWN_SCHEMA,
-                        relative.as_posix(),
-                        text.count("\n", 0, method.start()) + 1,
-                        "Annotated client query sources are not fully modeled: parameter names, mapping params or query-map/bean contents remain unknown.",
-                    )
-                )
-            headers = re.findall(
-                _ANNOTATION
-                + r'(?:RequestHeader|HeaderParam)\s*\(\s*(?:(?:value|name)\s*=\s*)?"([^"]+)"',
-                params,
-            )
-            operations.append(
-                _bind_contract(
-                    RestOperation(
-                        source,
-                        destination,
-                        relative.as_posix(),
-                        text.count("\n", 0, method.start()) + 1,
-                        http_method,
-                        path,
-                        tuple(dict.fromkeys((*query, *mapping_query, *class_query, *method_query))),
-                        tuple(headers),
-                        query_known=query_known,
-                        response_type=method["return"].strip(),
-                        column=_java_column(original, method.start("name")),
-                    ),
-                    resolver,
-                    value,
-                )
-            )
+            operations.extend(declared)
+            clients.extend(bindings)
+            coverage.extend(gaps)
     capabilities, applicability_coverage = extraction_capabilities(target, inventory)
     return RestExtraction(
         tuple(operations),
@@ -1060,12 +721,6 @@ def extract_rest(
         clients=tuple(clients),
         capabilities=capabilities,
     )
-
-
-def extract_rest_operations(
-    target: Path, services: tuple[Service, ...] | None = None
-) -> tuple[RestOperation, ...]:
-    return extract_rest(target, services).operations
 
 
 def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:

@@ -11,7 +11,7 @@ from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.models import AnalysisStatus, Severity
 from orchestrator.core.protobuf import extract_protobuf
-from orchestrator.core.rest import extract_rest
+from orchestrator.core.rest import rest_facts
 from orchestrator.core.scanner import run_semgrep
 from orchestrator.evaluation.__main__ import evaluate
 from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
@@ -34,7 +34,7 @@ class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
             client.write_text(
                 '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { @GetMapping("/items/{id}") Integer item(@PathVariable("id") String id); }'
             )
-            extraction = extract_rest(target)
+            extraction = await rest_facts(target)
             self.assertTrue(any(op.path == "/items/{id}" for op in extraction.operations))
             proto = target / "orders/schema.proto"
             proto.write_text('syntax="proto3"; package shop; import "other.proto";')
@@ -122,7 +122,7 @@ class StructuralTopologyTests(unittest.IsolatedAsyncioTestCase):
             graph = await GraphAnalysisValidator.get_graph(target)
             self.assertIn(("orders", "payments"), graph.edges)
             self.assertNotIn(("orders", "inventory"), graph.edges)
-            extraction = extract_rest(target)
+            extraction = await rest_facts(target)
             calls = [op for op in extraction.operations if op.source == "orders"]
             self.assertEqual(len(calls), 1)
             self.assertEqual((calls[0].path, calls[0].response_type), ("/items", "Integer"))

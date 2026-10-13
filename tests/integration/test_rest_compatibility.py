@@ -13,7 +13,7 @@ from orchestrator.cli.reporting import TextReporter
 from orchestrator.core.cache import extraction_scope
 from orchestrator.core.java_facts import JavaResponseKind, extract_java
 from orchestrator.core.models import AnalysisReport
-from orchestrator.core.rest import extract_rest, with_java_facts
+from orchestrator.core.rest import rest_facts
 from orchestrator.core.services import discover_services
 from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
     RestCompatibilityValidator,
@@ -134,7 +134,9 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     client.write_text(
                         f"{annotations} interface Client {{ {mapping} Integer fetch(); }}"
                     )
-                    calls = [op for op in extract_rest(target).operations if op.source == "orders"]
+                    calls = [
+                        op for op in (await rest_facts(target)).operations if op.source == "orders"
+                    ]
                     self.assertEqual(len(calls), 1)
                     self.assertEqual(calls[0].path, "/api/removed")
                     result = await RestCompatibilityValidator().validate(target)
@@ -156,7 +158,7 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             inventory_contract["servers"] = [{"url": "http://inventory/api"}]
             (target / "inventory/openapi.yaml").write_text(yaml.safe_dump(inventory_contract))
             (target / "payments/openapi.yaml").write_text(yaml.safe_dump(contract()))
-            call = next(op for op in extract_rest(target).operations if op.source == "orders")
+            call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertEqual((call.destination, call.path), ("inventory", "/api/items"))
             result = await RestCompatibilityValidator().validate(target)
             self.assertFalse(any(v.file == str(client) for v in result.violations))
@@ -164,7 +166,7 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             client.write_text(
                 '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments", baseUri=ENDPOINT) interface Client { String ENDPOINT="http://inventory/api"; @GET @Path("/items") Integer fetch(); }'
             )
-            call = next(op for op in extract_rest(target).operations if op.source == "orders")
+            call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertIsNone(call.destination)
             self.assertIsNone(call.path)
             result = await RestCompatibilityValidator().validate(target)
@@ -176,7 +178,7 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                         f"quarkus.rest-client.payments.{property_name}=http://payments/api\n"
                     )
                     call = next(
-                        op for op in extract_rest(target).operations if op.source == "orders"
+                        op for op in (await rest_facts(target)).operations if op.source == "orders"
                     )
                     self.assertEqual((call.destination, call.path), ("payments", "/api/items"))
                     result = await RestCompatibilityValidator().validate(target)
@@ -208,7 +210,7 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                         + f'@GetMapping(value="/items?{query}", params="page=1") Integer fetch(@org.springframework.web.bind.annotation.RequestParam("sort") String sort); }}'
                     )
                     call = next(
-                        op for op in extract_rest(target).operations if op.source == "orders"
+                        op for op in (await rest_facts(target)).operations if op.source == "orders"
                     )
                     self.assertEqual(call.path, "/api/items")
                     self.assertEqual(call.query_known, known)
@@ -246,11 +248,7 @@ class Client implements Fetcher {
                     for r in facts.responses
                 )
             )
-            call = next(
-                op
-                for op in with_java_facts(extract_rest(target), facts).operations
-                if op.source == "orders"
-            )
+            call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertIs(call.response_kind, JavaResponseKind.CALL)
             self.assertIsNone(call.response_type)
             result = await RestCompatibilityValidator().validate(target)
@@ -294,7 +292,7 @@ class Client implements Fetcher {
                             f"interface Parent<T> {{}}\n{annotations} interface {header} "
                             f"{{ {mapping} Integer fetch(); }}"
                         )
-                        extraction = extract_rest(target)
+                        extraction = await rest_facts(target)
                         calls = [op for op in extraction.operations if op.source == "orders"]
                         self.assertEqual(len(calls), 1)
                         self.assertEqual(calls[0].path, "/api/removed")
@@ -329,7 +327,7 @@ class Client implements Fetcher {
                         'String ENDPOINT="http://inventory/api"; String SUFFIX="/api"; '
                         '@GetMapping("/items") Integer items(); }'
                     )
-                    extraction = extract_rest(target)
+                    extraction = await rest_facts(target)
                     call = next(op for op in extraction.operations if op.source == "orders")
                     self.assertIsNone(call.destination)
                     self.assertIsNone(call.path)
@@ -352,7 +350,7 @@ class Client implements Fetcher {
                 '@org.springframework.cloud.openfeign.FeignClient(name="inventory", url="http://payments/api") interface Client { '
                 '@GetMapping("/items") Integer items(); }'
             )
-            call = next(op for op in extract_rest(target).operations if op.source == "orders")
+            call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertEqual((call.destination, call.path), ("payments", "/api/items"))
             result = await RestCompatibilityValidator().validate(target)
             self.assertFalse(any(v.file == str(client) for v in result.violations))
@@ -381,7 +379,7 @@ class Client implements Fetcher {
                             f"{annotations} interface Client {{ {mapping} "
                             f"Integer fetch() throws {exceptions}; }}"
                         )
-                        extraction = extract_rest(target)
+                        extraction = await rest_facts(target)
                         calls = [op for op in extraction.operations if op.source == "orders"]
                         self.assertEqual(len(calls), 1)
                         self.assertEqual(calls[0].path, "/api/removed")
@@ -405,7 +403,7 @@ class Client implements Fetcher {
                         "class Client { org.springframework.web.client.RestTemplate rest; void call() { rest.getForObject("
                         f'"http://payments/api/{{resource}}", Integer.class, {variables}); }} }}'
                     )
-                    extraction = extract_rest(target)
+                    extraction = await rest_facts(target)
                     call = next(op for op in extraction.operations if op.source == "orders")
                     self.assertIsNone(call.path)
                     self.assertFalse(call.query_known)
@@ -461,7 +459,7 @@ class Client implements Fetcher {
                     client.write_text(
                         f"{preceding}\n{annotations} public interface Client {{ {mapping} Integer items(); }}"
                     )
-                    extraction = extract_rest(target)
+                    extraction = await rest_facts(target)
                     call = next(op for op in extraction.operations if op.source == "orders")
                     self.assertEqual(call.path, expected)
                     self.assertFalse(any(g.file == call.file for g in extraction.coverage))
@@ -511,7 +509,7 @@ class Client implements Fetcher {
                             f'{annotations} interface Client {{ String API_PREFIX="/api"; '
                             f'String SUFFIX=""; {mapping} Integer items(); }}'
                         )
-                        extraction = extract_rest(target)
+                        extraction = await rest_facts(target)
                         call = next(op for op in extraction.operations if op.source == "orders")
                         self.assertIsNone(call.path)
                         self.assertTrue(
@@ -547,7 +545,7 @@ class Client implements Fetcher {
                         f"@GetMapping({mapping}) Integer items(); }}"
                     )
                     call = next(
-                        op for op in extract_rest(target).operations if op.source == "orders"
+                        op for op in (await rest_facts(target)).operations if op.source == "orders"
                     )
                     self.assertIn("filter", call.query_parameters)
                     self.assertTrue(call.query_known)
@@ -572,7 +570,7 @@ class Client implements Fetcher {
                         f"@{annotation} java.util.Map<String, Object> query); }}"
                     )
                     call = next(
-                        op for op in extract_rest(target).operations if op.source == "orders"
+                        op for op in (await rest_facts(target)).operations if op.source == "orders"
                     )
                     self.assertEqual(call.query_parameters, ())
                     self.assertFalse(call.query_known)
@@ -614,7 +612,7 @@ class Client implements Fetcher {
             ]
             path = target / "payments/openapi.yaml"
             path.write_text(yaml.safe_dump(spec))
-            call = next(op for op in extract_rest(target).operations if op.source == "orders")
+            call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertEqual(call.query_parameters, ("filter",))
             self.assertTrue(call.query_known)
             result = await RestCompatibilityValidator().validate(target)
