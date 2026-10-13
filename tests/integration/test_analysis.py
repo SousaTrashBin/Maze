@@ -25,10 +25,13 @@ from tests.support import BASELINE, PROJECT_ROOT, microservices, require_semgrep
 class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_yaml_refs_are_compatible_but_directional_contract_changes_fail(self) -> None:
         evidence = await evaluate(PROJECT_ROOT / "tests/fixtures/labeled/manifest.json")
-        self.assertEqual(evidence["counts"]["true_positive"], 2)
-        self.assertEqual(evidence["counts"]["true_negative_cases"], 2)
+        self.assertEqual(evidence["counts"]["true_positive"], 3)
+        self.assertEqual(evidence["counts"]["true_negative_cases"], 1)
         self.assertEqual(evidence["counts"]["false_positive"], 0)
         self.assertEqual(evidence["counts"]["false_negative"], 0)
+        self.assertEqual(evidence["counts"]["unevaluated_cases"], 2)
+        self.assertIsNone(evidence["precision"])
+        self.assertIsNone(evidence["recall"])
         with microservices() as target:
             client = target / "orders/src/main/java/BoundedClient.java"
             client.write_text(

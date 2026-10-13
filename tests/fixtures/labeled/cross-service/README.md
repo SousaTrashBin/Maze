@@ -40,10 +40,10 @@ that exit does not mean a scanner failed. Inspect the separate report counts.
 
 Each case is copied outside the repository's scanner-excluded test paths and uses a
 fresh extraction cache. Reports retain source, manifest and detector fingerprints,
-tool versions, timing, structured findings and coverage. Label schema 2 can select
+tool versions, timing, structured findings and coverage. Label schema 3 can select
 stable rule IDs where available, independently of display messages. Output schema 2
-also retains `actual_issues` for existing consumers. The original four schema-1
-cases remain in the parent dataset and retain their legacy proto comparator.
+also retains `actual_issues` for existing consumers. The four parent regression cases also use schema 3. Their gRPC cases use the
+registered Buf checker, preserving both replica directions and binding uncertainty.
 
 Matching these labels validates bounded regressions only. It does not establish
 representative accuracy, framework completeness, dynamic correctness or energy

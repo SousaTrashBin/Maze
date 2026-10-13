@@ -1,33 +1,76 @@
 {
-  "schema_version": 1,
+  "schema_version": 3,
   "label_provenance": "Hand-authored synthetic fixtures with explicit endpoint and proto replica mutations; not dynamic ground truth.",
   "cases": [
     {
       "id": "rest-clean",
       "target": "rest-clean",
       "detector": "rest",
-      "expected_issues": []
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "The literal consumer route matches the declared producer; the broken control changes only that route to /missing.",
+      "expected_findings": [],
+      "expected_coverage": []
     },
     {
       "id": "rest-broken",
       "target": "rest-broken",
       "detector": "rest",
-      "expected_issues": [
-        "producer does not declare REST path /missing."
-      ]
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "The literal consumer route matches the declared producer; the broken control changes only that route to /missing.",
+      "expected_findings": [
+        {
+          "rule_id": "maze:rest-route-declared",
+          "severity": "ERROR",
+          "file": "consumer/Client.java"
+        }
+      ],
+      "expected_coverage": []
     },
     {
       "id": "grpc-clean",
       "target": "grpc-clean",
       "detector": "grpc",
-      "expected_issues": []
+      "frameworks": [
+        "protobuf"
+      ],
+      "rationale": "Identical RPC payload replicas are compatible; changing Reply.count from int32 to string contradicts both replica directions. Source client/server roles are unknown.",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "."
+        }
+      ]
     },
     {
       "id": "grpc-broken",
       "target": "grpc-broken",
       "detector": "grpc",
-      "expected_issues": [
-        "Message Reply field 1 type/cardinality differs: shop.Shop replicas in consumer (consumer/shop.proto) and producer. Client/server roles are not inferred."
+      "frameworks": [
+        "protobuf"
+      ],
+      "rationale": "Identical RPC payload replicas are compatible; changing Reply.count from int32 to string contradicts both replica directions. Source client/server roles are unknown.",
+      "expected_findings": [
+        {
+          "rule_id": "maze:buf-field-wire-json-compatible-type",
+          "severity": "WARNING",
+          "file": "producer/shop.proto"
+        },
+        {
+          "rule_id": "maze:buf-field-wire-json-compatible-type",
+          "severity": "WARNING",
+          "file": "consumer/shop.proto"
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "."
+        }
       ]
     }
   ]

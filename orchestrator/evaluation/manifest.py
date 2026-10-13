@@ -17,7 +17,7 @@ class Detector(StrEnum):
     PROVIDER_DRIFT = "provider_spec_drift"
     MICROFRESHENER_WOBBLY = "microfreshener-wobbly"
     REST = "rest"
-    LEGACY_GRPC = "grpc"
+    GRPC = "grpc"
     CYCLE = "cycle"
     SHARED_DATABASE = "shared_database"
 
@@ -85,7 +85,9 @@ def load_manifest(path: Path) -> Dataset:
         raise ValueError("A versioned evaluation manifest is required")
     version = value["schema_version"]
     rows = value.get("cases")
-    if version not in {1, 2, 3, 4} or not isinstance(rows, list) or not rows:
+    if version in {1, 2}:
+        raise ValueError("Retired evaluation manifest; migrate to schema 3 or topology schema 4")
+    if version not in {3, 4} or not isinstance(rows, list) or not rows:
         raise ValueError("A supported non-empty evaluation manifest is required")
     provenance = _text(value.get("label_provenance"), "label_provenance")
     cases = []
@@ -107,43 +109,33 @@ def load_manifest(path: Path) -> Dataset:
             raise ValueError("Evaluation target must be inside the dataset")
         detector = Detector(_text(row.get("detector"), "detector"))
         findings: list[ExpectedFinding] = []
-        if version == 1:
-            issues = row.get("expected_issues")
-            if not isinstance(issues, list):
-                raise ValueError("expected_issues must be a list")
-            findings.extend(
-                ExpectedFinding(issue=_text(issue, "expected issue")) for issue in issues
-            )
-            rationale = "Legacy hand-authored exact-message regression."
-            frameworks: tuple[str, ...] = ()
-        else:
-            rationale = _text(row.get("rationale"), "case rationale")
-            framework_rows = row.get("frameworks")
-            if not isinstance(framework_rows, list) or not framework_rows:
-                raise ValueError("frameworks must be a non-empty list")
-            frameworks = tuple(_text(f, "framework") for f in framework_rows)
-            expected = row.get("expected_findings")
-            if not isinstance(expected, list):
-                raise ValueError("expected_findings must be a list")
-            for item in expected:
-                if not isinstance(item, dict):
-                    raise ValueError("Expected findings must be objects")
-                issue = _text(item["issue"], "expected issue") if "issue" in item else None
-                rule = _text(item["rule_id"], "expected rule_id") if "rule_id" in item else None
-                if rule is not None and not is_rule_id(rule):
-                    raise ValueError(
-                        "Expected finding rule_id must use maze:<rule-key>; update legacy labels"
-                    )
-                if issue is None and rule is None:
-                    raise ValueError("Expected findings require issue or rule_id")
-                findings.append(
-                    ExpectedFinding(
-                        issue,
-                        rule,
-                        Severity(_text(item.get("severity"), "severity")),
-                        _text(item.get("file"), "finding file"),
-                    )
+        rationale = _text(row.get("rationale"), "case rationale")
+        framework_rows = row.get("frameworks")
+        if not isinstance(framework_rows, list) or not framework_rows:
+            raise ValueError("frameworks must be a non-empty list")
+        frameworks = tuple(_text(f, "framework") for f in framework_rows)
+        expected = row.get("expected_findings")
+        if not isinstance(expected, list):
+            raise ValueError("expected_findings must be a list")
+        for item in expected:
+            if not isinstance(item, dict):
+                raise ValueError("Expected findings must be objects")
+            issue = _text(item["issue"], "expected issue") if "issue" in item else None
+            rule = _text(item["rule_id"], "expected rule_id") if "rule_id" in item else None
+            if rule is not None and not is_rule_id(rule):
+                raise ValueError(
+                    "Expected finding rule_id must use maze:<rule-key>; update legacy labels"
                 )
+            if issue is None and rule is None:
+                raise ValueError("Expected findings require issue or rule_id")
+            findings.append(
+                ExpectedFinding(
+                    issue,
+                    rule,
+                    Severity(_text(item.get("severity"), "severity")),
+                    _text(item.get("file"), "finding file"),
+                )
+            )
         coverage_rows = row.get("expected_coverage", [])
         if not isinstance(coverage_rows, list):
             raise ValueError("expected_coverage must be a list")
@@ -169,8 +161,8 @@ def load_manifest(path: Path) -> Dataset:
                 tuple(coverage),
                 rationale,
                 frameworks,
-                _input(target, row.get("generation_manifest")) if version >= 3 else None,
-                _input(target, row.get("deployment_context")) if version >= 3 else None,
+                _input(target, row.get("generation_manifest")),
+                _input(target, row.get("deployment_context")),
                 dependencies,
                 unresolved,
             )

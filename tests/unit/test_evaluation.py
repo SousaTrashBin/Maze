@@ -130,7 +130,7 @@ class EvaluationTests(unittest.TestCase):
                 manifest.write_text(
                     json.dumps(
                         dict(
-                            schema_version=2,
+                            schema_version=3,
                             label_provenance="Hand-authored source labels",
                             cases=rows,
                         )
@@ -146,6 +146,15 @@ class EvaluationTests(unittest.TestCase):
             save([row | {"expected_findings": [{}]}])
             with self.assertRaisesRegex(ValueError, "require issue or rule_id"):
                 load_manifest(manifest)
+
+    def test_retired_manifest_versions_are_rejected_before_scanning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            for version in (1, 2):
+                with self.subTest(version=version):
+                    path.write_text(json.dumps({"schema_version": version, "cases": [{}]}))
+                    with self.assertRaisesRegex(ValueError, "migrate to schema 3"):
+                        load_manifest(path)
 
     def test_preparation_inputs_cannot_escape_the_case_or_use_symlinks(self):
         with tempfile.TemporaryDirectory() as temporary:
