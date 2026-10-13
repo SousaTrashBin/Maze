@@ -1,0 +1,170 @@
+"""Literature-driven logical checks with real scanning and JavaParser facts."""
+
+import os
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+from orchestrator.core.communication.http import rest_facts
+from orchestrator.core.communication.topology import extract_topology
+from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
+from orchestrator.logical_analysis.contracts.controller_layering import (
+    ControllerLayeringValidator,
+)
+from orchestrator.logical_analysis.contracts.rest_compatibility import (
+    RestCompatibilityValidator,
+)
+from orchestrator.logical_analysis.graph.chatty_calls import ChattyCallsValidator
+from orchestrator.logical_analysis.infrastructure.shared_persistency import (
+    SharedPersistencyValidator,
+)
+from tests.support.applications import microservices
+from tests.support.environment import tool_environment
+
+
+class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_effective_clients_keep_rest_and_graph_destinations_consistent(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            directory = target / "orders/src/main/java"
+            cases = {
+                "Qualified": '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Qualified { @GetMapping("/items") Integer get(); }',
+                "FeignOverride": '@org.springframework.cloud.openfeign.FeignClient(name="payments", url="http://inventory/api") interface Override { @GetMapping("/items") Integer get(); }',
+                "Quarkus": '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments", baseUri="http://inventory/api") interface Quarkus { @GET @Path("/items") Integer get(); }',
+                "Dynamic": '@org.springframework.cloud.openfeign.FeignClient(name="payments", url=ENDPOINT) interface Dynamic { @GetMapping("/items") Integer get(); }',
+            }
+            for name, source in cases.items():
+                (directory / f"{name}.java").write_text(source)
+            graph = await extract_topology(target)
+            expected = {
+                "Qualified": "payments",
+                "FeignOverride": "inventory",
+                "Quarkus": "inventory",
+                "Dynamic": None,
+            }
+            for name, destination in expected.items():
+                calls = [call for call in graph.graph["calls"] if call.file.name == f"{name}.java"]
+                self.assertEqual([call.destination for call in calls], [destination])
+            self.assertTrue(
+                any(issue.file.endswith("Dynamic.java") for issue in graph.graph["coverage"])
+            )
+            # A default configuration override still takes precedence over baseUri.
+            config = target / "orders/src/main/resources/application.properties"
+            config.write_text(
+                config.read_text() + "\nquarkus.rest-client.payments.url=http://payments/api\n"
+            )
+            graph = await extract_topology(target)
+            self.assertEqual(
+                [c.destination for c in graph.graph["calls"] if c.file.name == "Quarkus.java"],
+                ["payments"],
+            )
+
+            config.write_text(
+                config.read_text().replace("http://payments/api", "http://inventory/api")
+            )
+            graph = await extract_topology(target)
+            self.assertEqual(
+                [c.destination for c in graph.graph["calls"] if c.file.name == "Qualified.java"],
+                ["payments"],
+            )
+            self.assertEqual(
+                [c.destination for c in graph.graph["calls"] if c.file.name == "Quarkus.java"],
+                ["inventory"],
+            )
+
+    async def test_additional_http_verbs_check_routes_without_treating_map_put_as_http(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/MoreVerbs.java"
+            path.write_text(
+                'class Repository { void delete(String id) {} } class MoreVerbs { org.springframework.web.client.RestTemplate rest; java.util.Map<String, String> map; Repository repository; void call() { rest.delete("http://payments/removed"); rest.put("http://payments/items", "body"); rest.headForHeaders("http://payments/items"); rest.optionsForAllow("http://payments/items"); map.put("key", "value"); repository.delete("id"); } }'
+            )
+            operations = [
+                op
+                for op in (await rest_facts(target)).operations
+                if op.file.endswith("MoreVerbs.java")
+            ]
+            self.assertEqual([op.method for op in operations], ["DELETE", "PUT", "HEAD", "OPTIONS"])
+            graph = await extract_topology(target)
+            self.assertEqual(len([c for c in graph.graph["calls"] if c.file.name == path.name]), 4)
+            (target / "payments/openapi.yaml").write_text(
+                yaml.safe_dump(
+                    {
+                        "openapi": "3.0.3",
+                        "paths": {"/items": {"put": {"responses": {"204": {"description": "ok"}}}}},
+                    }
+                )
+            )
+            result = await RestCompatibilityValidator().validate(target)
+            self.assertTrue(
+                any("does not declare REST path /removed" in v.issue for v in result.violations)
+            )
+            self.assertTrue(
+                any("does not declare HEAD /items" in v.issue for v in result.violations)
+            )
+
+    async def test_quarkus_messaging_is_uncovered_and_text_block_examples_are_ignored(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            directory = target / "orders/src/main/java"
+            (directory / "Messaging.java").write_text(
+                'class Messaging { @org.eclipse.microprofile.reactive.messaging.Channel("orders") org.eclipse.microprofile.reactive.messaging.Emitter<String> emitter; void send() { emitter.send("item"); } }'
+            )
+            (directory / "Documentation.java").write_text(
+                'class Documentation { String example = """\n@Channel("orders") Emitter<String> emitter;\n"""; }'
+            )
+            graph = await extract_topology(target)
+            self.assertTrue(
+                any(issue.file.endswith("Messaging.java") for issue in graph.graph["coverage"])
+            )
+            self.assertFalse(
+                any(issue.file.endswith("Documentation.java") for issue in graph.graph["coverage"])
+            )
+
+    async def test_dynamic_database_urls_retain_uncertainty(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            for service in ("orders", "payments"):
+                (target / f"{service}/src/main/resources/application.properties").write_text(
+                    f"spring.application.name={service}\nspring.datasource.url=jdbc:postgresql://${{DB_HOST}}/shared\n"
+                )
+            result = await SharedPersistencyValidator().validate(target)
+            self.assertFalse(result.violations)
+            self.assertEqual(len(result.coverage), 2)
+            self.assertTrue(all("Database identity" in issue.detail for issue in result.coverage))
+
+    async def test_versioning_combines_declaration_paths_and_routing_conditions(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            directory = target / "orders/src/main/java"
+            sources = {
+                "Header": '@RestController class Header { @GetMapping(value="/items", headers="X-API-Version=1") Integer get() { return 1; } }',
+                "Media": '@RestController class Media { @GetMapping(value="/items", produces="application/vnd.items.v1+json") Integer get() { return 1; } }',
+                "ClassPath": '@jakarta.ws.rs.Path("/v1/items") class ClassPath { @jakarta.ws.rs.GET Integer get() { return 1; } }',
+                "Missing": '@jakarta.ws.rs.Path("/items") class Missing { @jakarta.ws.rs.GET Integer get() { return 1; } }',
+                "Constant": "@Path(PREFIX) class Constant { @GET Integer get() { return 1; } }",
+            }
+            for name, source in sources.items():
+                (directory / f"{name}.java").write_text(source)
+            result = await ApiVersioningValidator().validate(target)
+            self.assertEqual(
+                [v.file.rsplit("/", 1)[-1] for v in result.violations], ["Missing.java"]
+            )
+            self.assertTrue(any(issue.file.endswith("Constant.java") for issue in result.coverage))
+
+    async def test_controller_layering_is_scoped_to_each_declaration(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Controllers.java").write_text(
+                '@RestController class Direct { ItemRepository repository; } @RestController class Layered { ItemRepository repository; ItemService service; } @jakarta.ws.rs.Path("/items") class Quarkus { ItemRepository repository; }'
+            )
+            result = await ControllerLayeringValidator().validate(target)
+            self.assertEqual(len(result.violations), 2)
+            self.assertTrue(any("'Direct'" in v.issue for v in result.violations))
+            self.assertTrue(any("'Quarkus'" in v.issue for v in result.violations))
+            self.assertFalse(any("'Layered'" in v.issue for v in result.violations))
+
+    async def test_loop_calls_warn_without_claiming_traffic_or_energy(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Batch.java").write_text(
+                'class Batch { org.springframework.web.client.RestTemplate rest; void send() {\nfor (String id : ids) {\nrest.getForObject("http://payments/items", Integer.class);\n}\nrest.getForObject("http://payments/items", Integer.class);\nfor (String id : ids) {\nrepository.getForObject(id);\n}\n} }'
+            )
+            result = await ChattyCallsValidator().validate(target)
+            self.assertEqual(len(result.violations), 1)
+            self.assertEqual(result.violations[0].line_number, 3)
+            self.assertIn("unknown", result.violations[0].issue)
