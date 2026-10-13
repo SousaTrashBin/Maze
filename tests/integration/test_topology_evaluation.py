@@ -10,11 +10,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.tooling.errors import ScanError
-from orchestrator.evaluation.comparison import Variant, compare
-from orchestrator.evaluation.engine import evaluate
-from orchestrator.evaluation.manifest import load_manifest
-from orchestrator.pipeline.identity import fingerprint
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.evaluation.static.comparison import Variant, compare
+from orchestrator.evaluation.static.engine import evaluate
+from orchestrator.evaluation.static.manifest import load_manifest
+from orchestrator.pipeline.preparation.identity import fingerprint
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import PROJECT_ROOT, tool_environment
 
 CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/topology"
@@ -160,7 +160,8 @@ class TopologyComparisonTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "generation_manifest"):
                 await compare(manifest, root / "generation.json")
             with patch(
-                "orchestrator.evaluation.comparison.prepare", side_effect=ScanError("Unavailable")
+                "orchestrator.evaluation.static.comparison.prepare",
+                side_effect=ScanError("Unavailable"),
             ):
                 result = await compare(manifest, root / "failed.json", (Variant.NATIVE,))
             variant = result["variants"][0]
@@ -169,7 +170,8 @@ class TopologyComparisonTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(variant["cases"][0]["topology"])
             self.assertIsNone(variant["cases"][0]["changes_from_native"])
             with patch(
-                "orchestrator.evaluation.comparison.prepare", side_effect=asyncio.CancelledError
+                "orchestrator.evaluation.static.comparison.prepare",
+                side_effect=asyncio.CancelledError,
             ):
                 with self.assertRaises(asyncio.CancelledError):
                     await compare(manifest, root / "cancelled.json", (Variant.NATIVE,))

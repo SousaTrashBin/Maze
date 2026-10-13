@@ -14,10 +14,10 @@ from orchestrator.core.communication.http import rest_facts
 from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.discovery.deployment import DestinationKind, load_context
 from orchestrator.pipeline.analysis import analyze
-from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.identity import fingerprint
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.integration.test_code2dfd import subject
 from tests.support import require_semgrep, tool_environment
 from tests.unit.test_deployment import manifest
@@ -324,7 +324,7 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
             with patch(
-                "orchestrator.pipeline.preparation.run_semgrep",
+                "orchestrator.pipeline.preparation.coordinator.run_semgrep",
                 side_effect=AssertionError("No scans"),
             ):
                 with self.assertRaisesRegex(ValueError, "profile selections disagree"):

@@ -14,10 +14,10 @@ from orchestrator.core.discovery.services import Service, discover_services
 from orchestrator.core.integrations.code2dfd import extract_code2dfd
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.pipeline.analysis import analyze
-from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.identity import fingerprint
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import require_semgrep, tool_environment
 
 

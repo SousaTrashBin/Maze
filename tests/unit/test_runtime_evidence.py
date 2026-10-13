@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from orchestrator.evaluation.runtime import main
+from orchestrator.evaluation.runtime.experiment import main
 from tests.support import microservices
 
 
@@ -45,15 +45,17 @@ class RuntimeEvidenceTests(unittest.TestCase):
             with (
                 patch("sys.argv", argv),
                 patch(
-                    "orchestrator.evaluation.runtime.shutil.which", return_value="analyzer-probe"
+                    "orchestrator.evaluation.runtime.experiment.shutil.which",
+                    return_value="analyzer-probe",
                 ),
                 patch(
-                    "orchestrator.evaluation.runtime.subprocess.run",
+                    "orchestrator.evaluation.runtime.experiment.subprocess.run",
                     side_effect=runner,
                 ),
-                patch("orchestrator.evaluation.runtime.version", return_value="test"),
+                patch("orchestrator.evaluation.runtime.experiment.version", return_value="test"),
                 patch(
-                    "orchestrator.evaluation.runtime.platform.platform", return_value="unit-test"
+                    "orchestrator.evaluation.runtime.experiment.platform.platform",
+                    return_value="unit-test",
                 ),
             ):
                 exit_code = main()

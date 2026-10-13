@@ -23,8 +23,8 @@ from orchestrator.logical_analysis.contracts.rest_compatibility import (
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import Pillar
 from orchestrator.pipeline.policy import DecisionPolicy
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from orchestrator.pipeline.reporting import write_pillar
 from orchestrator.reporting.grouping import ReportView, issue_groups
 from orchestrator.reporting.markdown import MarkdownReporter

@@ -22,8 +22,8 @@ from orchestrator.core.discovery.services import Service
 from orchestrator.core.integrations.code2dfd import verify_architecture, verify_binding_agreement
 from orchestrator.core.java.inputs import dependency_coverage
 from orchestrator.core.source import source_excerpt
-from orchestrator.pipeline.identity import fingerprint, rules_fingerprint
-from orchestrator.pipeline.java_dependencies import verify_java_inputs
+from orchestrator.pipeline.preparation.identity import fingerprint, rules_fingerprint
+from orchestrator.pipeline.preparation.java_dependencies import verify_java_inputs
 
 
 @dataclass(slots=True)
@@ -142,18 +142,18 @@ class PreparedAnalysis:
             raise ValueError("Generated selection lacks generated contracts")
 
     def to_dict(self) -> dict[str, Any]:
-        from orchestrator.pipeline.artifacts import to_dict
+        from orchestrator.pipeline.artifacts.preparation import to_dict
 
         return to_dict(self)
 
     def save(self, path: Path) -> None:
-        from orchestrator.pipeline.artifacts import save
+        from orchestrator.pipeline.artifacts.preparation import save
 
         save(self, path)
 
     @classmethod
     def load(cls, path: Path, target: Path, baseline: Path | None = None) -> "PreparedAnalysis":
-        from orchestrator.pipeline.artifacts import load
+        from orchestrator.pipeline.artifacts.preparation import load
 
         return load(path, target, baseline)
 

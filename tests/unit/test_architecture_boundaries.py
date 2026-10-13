@@ -17,9 +17,11 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                     if relative.parts[0] == "core":
                         self.assertFalse(node.module.startswith("orchestrator.pipeline"))
                     if relative.parts[0] == "evaluation" and path.name != "__main__.py":
-                        self.assertNotEqual(node.module, "orchestrator.evaluation.__main__")
+                        self.assertNotEqual(node.module, "orchestrator.evaluation.cli")
                     if path.name == "artifact_codecs.py":
-                        self.assertNotEqual(node.module, "orchestrator.pipeline.preparation")
+                        self.assertNotEqual(
+                            node.module, "orchestrator.pipeline.preparation.coordinator"
+                        )
                     if path.stem in {
                         "dto_compatibility",
                         "wire_compatibility",

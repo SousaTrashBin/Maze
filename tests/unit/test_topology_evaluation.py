@@ -5,14 +5,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.evaluation.manifest import (
+from orchestrator.evaluation.static.manifest import (
     Detector,
     ExpectedDependency,
     ExpectedUnresolved,
     LabeledCase,
     load_manifest,
 )
-from orchestrator.evaluation.topology import (
+from orchestrator.evaluation.static.topology import (
     CycleEvidence,
     RecoveryCounts,
     TopologyEvaluation,

@@ -13,10 +13,10 @@ from orchestrator.core.java.models import HttpReceiverKind
 from orchestrator.core.tooling.java_helpers import JavaHelper
 from orchestrator.core.tooling.toolchain import ROOT, run_tool
 from orchestrator.pipeline.analysis import analyze
-from orchestrator.pipeline.identity import rules_fingerprint
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.identity import rules_fingerprint
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import microservices, require_semgrep
 
 

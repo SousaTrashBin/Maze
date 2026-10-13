@@ -14,8 +14,8 @@ from orchestrator.core.tooling.errors import ScanError
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import PROJECT_ROOT, microservices, tool_environment
 
 

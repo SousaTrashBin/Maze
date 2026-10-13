@@ -13,8 +13,8 @@ from orchestrator.core.tooling.semgrep import _scan
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import Pillar
 from orchestrator.pipeline.policy import DecisionPolicy
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import BASELINE, microservices, require_semgrep, tool_environment
 
 

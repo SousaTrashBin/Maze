@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from orchestrator.evaluation.engine import evaluate
+from orchestrator.evaluation.static.engine import evaluate
 from tests.support import PROJECT_ROOT, require_semgrep, tool_environment
 
 

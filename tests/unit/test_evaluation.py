@@ -11,15 +11,15 @@ from unittest.mock import patch
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.tooling.errors import ScanError
-from orchestrator.evaluation.comparison import compare
-from orchestrator.evaluation.manifest import (
+from orchestrator.evaluation.static.comparison import compare
+from orchestrator.evaluation.static.manifest import (
     Detector,
     ExpectedCoverage,
     ExpectedFinding,
     LabeledCase,
     load_manifest,
 )
-from orchestrator.evaluation.results import count_case
+from orchestrator.evaluation.static.results import count_case
 from tests.support import PROJECT_ROOT
 
 
@@ -223,7 +223,9 @@ class IntegrationComparisonFailureTests(unittest.IsolatedAsyncioTestCase):
                     (root / "corpus" / cases[0]["target"] / "mutation.txt").write_text("changed")
                 raise ScanError("Engine unavailable")
 
-            with patch("orchestrator.evaluation.comparison.prepare", side_effect=unavailable):
+            with patch(
+                "orchestrator.evaluation.static.comparison.prepare", side_effect=unavailable
+            ):
                 with self.assertRaisesRegex(ValueError, "source changed"):
                     await compare(manifest, root / "result.json")
 
@@ -237,7 +239,7 @@ class IntegrationComparisonFailureTests(unittest.IsolatedAsyncioTestCase):
             manifest = root / "corpus/manifest.json"
             manifest.write_text(json.dumps(labels | {"cases": [case]}))
             with patch(
-                "orchestrator.evaluation.comparison.prepare",
+                "orchestrator.evaluation.static.comparison.prepare",
                 side_effect=ScanError("Engine unavailable"),
             ):
                 result = await compare(manifest, root / "result.json")

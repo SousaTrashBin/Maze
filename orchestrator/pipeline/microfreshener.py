@@ -15,7 +15,7 @@ from orchestrator.core.tooling.toolchain import tool_versions
 from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from orchestrator.reporting.grouping import ReportView
 from orchestrator.reporting.markdown import MarkdownReporter, code, prose
 from orchestrator.reporting.terminal import TextReporter

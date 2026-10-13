@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.evaluation.traces import read_traces
+from orchestrator.evaluation.runtime.traces import read_traces
 
 
 class TraceTests(unittest.TestCase):

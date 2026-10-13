@@ -27,9 +27,9 @@ from orchestrator.core.discovery.services import discover_services, owner
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.source import rule_path
 from orchestrator.core.tooling.semgrep import run_semgrep
-from orchestrator.pipeline.identity import RULES, fingerprint, rules_fingerprint
-from orchestrator.pipeline.java_dependencies import select_java_inputs
-from orchestrator.pipeline.prepared import PreparedAnalysis, application_model
+from orchestrator.pipeline.preparation.identity import RULES, fingerprint, rules_fingerprint
+from orchestrator.pipeline.preparation.java_dependencies import select_java_inputs
+from orchestrator.pipeline.preparation.models import PreparedAnalysis, application_model
 
 
 async def prepare(

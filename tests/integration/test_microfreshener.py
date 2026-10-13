@@ -11,10 +11,10 @@ from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import TOOLS, run_tool, tool_command
-from orchestrator.pipeline.identity import fingerprint
 from orchestrator.pipeline.microfreshener import run_pilot
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.identity import fingerprint
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import PROJECT_ROOT, tool_environment
 
 CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/cross-service"

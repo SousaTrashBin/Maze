@@ -15,11 +15,11 @@ from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.discovery.deployment import load_context
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java
-from orchestrator.evaluation.engine import evaluate
-from orchestrator.pipeline.identity import fingerprint
+from orchestrator.evaluation.static.engine import evaluate
 from orchestrator.pipeline.microfreshener import run_pilot
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.identity import fingerprint
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import PROJECT_ROOT, tool_environment
 
 CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/resilience"

@@ -11,8 +11,8 @@ from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import tool_environment
 
 

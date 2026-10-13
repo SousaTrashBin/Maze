@@ -16,8 +16,8 @@ from xml.etree import ElementTree as ET
 import yaml
 
 from orchestrator.core.contracts.oasdiff import require_internal_refs
-from orchestrator.evaluation.traces import read_traces
-from orchestrator.pipeline.identity import fingerprint, rules_fingerprint
+from orchestrator.evaluation.runtime.traces import read_traces
+from orchestrator.pipeline.preparation.identity import fingerprint, rules_fingerprint
 
 
 def _junit_outcome(report: Path, exit_code: int) -> tuple[str, str | None]:
@@ -78,7 +78,7 @@ def _junit_outcome(report: Path, exit_code: int) -> tuple[str, str | None]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="runtime.py", description=__doc__)
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--schema", required=True, type=Path)
@@ -206,7 +206,3 @@ def main() -> int:
     }
     (output / "runtime.json").write_text(json.dumps(evidence, indent=2) + "\n")
     return int(any(row["status"] != "passed" for row in rows))
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

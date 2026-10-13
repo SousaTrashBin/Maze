@@ -16,11 +16,11 @@ from orchestrator.core.results import AnalysisReport, LogicalScope
 from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
 from orchestrator.logical_analysis.graph.cyclic_dependency import CyclicDependencyValidator
 from orchestrator.pipeline.analysis import analyze
-from orchestrator.pipeline.identity import rules_fingerprint
 from orchestrator.pipeline.models import Pillar
 from orchestrator.pipeline.policy import DecisionPolicy
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.identity import rules_fingerprint
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import BASELINE, microservices, tool_environment
 
 

@@ -16,8 +16,8 @@ from orchestrator.logical_analysis.contracts.rest_compatibility import (
 )
 from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
 from orchestrator.logical_analysis.graph.chatty_calls import ChattyCallsValidator
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import microservices, tool_environment
 
 

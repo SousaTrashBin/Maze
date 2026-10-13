@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from orchestrator.core.results import ValidationResult, Violation
-from orchestrator.evaluation.manifest import ExpectedCoverage, ExpectedFinding, LabeledCase
+from orchestrator.evaluation.static.manifest import ExpectedCoverage, ExpectedFinding, LabeledCase
 
 
 @dataclass(frozen=True, slots=True)

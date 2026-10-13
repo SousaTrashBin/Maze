@@ -27,7 +27,7 @@ from orchestrator.core.tooling.semgrep import SemgrepFinding, SemgrepScan
 from orchestrator.core.tooling.toolchain import tool_versions
 
 if TYPE_CHECKING:
-    from orchestrator.pipeline.prepared import PreparedAnalysis
+    from orchestrator.pipeline.preparation.models import PreparedAnalysis
 
 SCHEMA_VERSION = 22
 
@@ -249,7 +249,7 @@ def read_bundle(path: Path) -> dict[str, Any]:
 
 def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAnalysis":
     from orchestrator.core.source import contained
-    from orchestrator.pipeline.artifact_codecs import (
+    from orchestrator.pipeline.artifacts.codecs import (
         decode_buf,
         decode_http,
         decode_java,
@@ -257,8 +257,8 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         verify_http,
         verify_protobuf,
     )
-    from orchestrator.pipeline.identity import RULES
-    from orchestrator.pipeline.prepared import PreparedAnalysis, application_model
+    from orchestrator.pipeline.preparation.identity import RULES
+    from orchestrator.pipeline.preparation.models import PreparedAnalysis, application_model
 
     data = read_bundle(path)
     if data["schema_version"] != SCHEMA_VERSION:

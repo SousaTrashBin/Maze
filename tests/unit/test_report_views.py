@@ -12,7 +12,7 @@ from orchestrator.cli.arguments import parse_options
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
-from orchestrator.pipeline.__main__ import parser
+from orchestrator.pipeline.cli import parser
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.reporting import write_pillar
 from orchestrator.reporting.grouping import ReportView, issue_groups

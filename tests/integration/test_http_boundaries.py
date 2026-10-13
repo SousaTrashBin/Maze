@@ -8,8 +8,8 @@ from unittest.mock import patch
 from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contracts.json_validation import JsonSchemaValidator
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import microservices, tool_environment
 
 

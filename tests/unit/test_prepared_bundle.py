@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.pipeline.artifacts import MODULES, SCHEMA_VERSION, read_bundle
+from orchestrator.pipeline.artifacts.preparation import MODULES, SCHEMA_VERSION, read_bundle
 
 
 class PreparedBundleTests(unittest.TestCase):

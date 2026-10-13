@@ -13,7 +13,7 @@ from orchestrator.core.results import AnalysisReport, AnalysisStatus, LogicalSco
 from orchestrator.core.tooling.toolchain import tool_versions
 from orchestrator.logical_analysis.registry import build_validators
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 
 
 def scope_result(

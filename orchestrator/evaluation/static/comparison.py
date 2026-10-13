@@ -20,17 +20,17 @@ from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.results import ValidationResult
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import tool_versions
-from orchestrator.evaluation.engine import detector_fingerprint, detector_for
-from orchestrator.evaluation.manifest import Detector, load_manifest
-from orchestrator.evaluation.results import CaseResult, Counts, count_case, relative_location
-from orchestrator.evaluation.topology import (
+from orchestrator.evaluation.static.engine import detector_fingerprint, detector_for
+from orchestrator.evaluation.static.manifest import Detector, load_manifest
+from orchestrator.evaluation.static.results import CaseResult, Counts, count_case, relative_location
+from orchestrator.evaluation.static.topology import (
     RecoveryCounts,
     TopologyEvaluation,
     changes_from_native,
     evaluate_topology,
 )
-from orchestrator.pipeline.identity import fingerprint
-from orchestrator.pipeline.preparation import prepare
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.identity import fingerprint
 
 
 class Variant(StrEnum):

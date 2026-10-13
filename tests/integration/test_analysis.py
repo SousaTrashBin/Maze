@@ -13,7 +13,7 @@ from orchestrator.core.contracts.protobuf import extract_protobuf
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.results import AnalysisStatus, Severity
 from orchestrator.core.tooling.semgrep import run_semgrep
-from orchestrator.evaluation.engine import evaluate
+from orchestrator.evaluation.static.engine import evaluate
 from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,

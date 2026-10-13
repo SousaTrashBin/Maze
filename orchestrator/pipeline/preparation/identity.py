@@ -15,7 +15,7 @@ def fingerprint(directory: Path) -> str:
 
 def rules_fingerprint() -> str:
     """Include newly extracted modules automatically; paths disambiguate equal basenames."""
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     sources = [rule_path(name) for name in RULES]
     sources.append(root / "toolchain.lock.json")
     for package in ("core", "logical_analysis", "pipeline"):

@@ -23,9 +23,12 @@ from orchestrator.core.java.inputs import JavaResolutionState
 from orchestrator.core.java.models import HttpReceiverKind
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import ROOT, java_runtime_version, tool_command
-from orchestrator.pipeline.java_dependencies import select_java_inputs, verify_java_inputs
-from orchestrator.pipeline.preparation import prepare
-from orchestrator.pipeline.prepared import PreparedAnalysis
+from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.preparation.java_dependencies import (
+    select_java_inputs,
+    verify_java_inputs,
+)
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support import microservices, tool_environment
 
 
