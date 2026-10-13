@@ -72,6 +72,11 @@ class ExtractionCache:
 CURRENT_EXTRACTION: ContextVar[ExtractionCache | None] = ContextVar("extraction", default=None)
 
 
+def current_cache(cache: ExtractionCache | None = None) -> ExtractionCache | None:
+    """Explicit state takes precedence; ambient state supports existing callers."""
+    return cache if cache is not None else CURRENT_EXTRACTION.get()
+
+
 @contextmanager
 def extraction_scope(cache: ExtractionCache) -> Iterator[None]:
     token = CURRENT_EXTRACTION.set(cache)

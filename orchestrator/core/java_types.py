@@ -1,0 +1,300 @@
+"""Typed JavaParser facts shared by extraction and validators."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+from orchestrator.core.coverage import CoverageIssue
+from orchestrator.core.serialization import SerializerKind
+
+
+@dataclass(frozen=True, slots=True)
+class JavaType:
+    kind: str
+    name: str
+    element: JavaType | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            self.kind not in {"named", "array", "unknown"}
+            or not isinstance(self.name, str)
+            or not self.name
+            or (self.kind == "array") != isinstance(self.element, JavaType)
+        ):
+            raise ValueError("Invalid Java wire type")
+
+    @classmethod
+    def parse(cls, value: Any, depth: int = 0) -> JavaType:
+        if depth > 64 or not isinstance(value, dict) or set(value) != {"kind", "name", "element"}:
+            raise ValueError("Malformed Java wire type")
+        return cls(
+            value["kind"],
+            value["name"],
+            cls.parse(value["element"], depth + 1) if value["element"] is not None else None,
+        )
+
+
+def wire_type(name: str, depth: int = 0) -> JavaType:
+    """Normalize only resolved concrete names and supported array/List/Set spellings."""
+    name = name.strip()
+    if depth >= 64 or name.startswith("?") or not name:
+        return JavaType("unknown", name or "unresolved")
+    if name.endswith("[]"):
+        return JavaType("array", name, wire_type(name[:-2], depth + 1))
+    collection = re.fullmatch(r"java\.util\.(?:List|Set)<(.+)>", name)
+    if collection:
+        nesting = 0
+        for character in collection[1]:
+            if character == "," and nesting == 0:
+                break
+            nesting += (character == "<") - (character == ">")
+            if nesting < 0:
+                break
+        else:
+            if nesting == 0:
+                return JavaType("array", name, wire_type(collection[1], depth + 1))
+    if not re.fullmatch(r"[\w.$]+", name) or name in {"java.util.List", "java.util.Set"}:
+        return JavaType("unknown", name)
+    return JavaType("named", name)
+
+
+def shape_agrees(actual: JavaType, expected: JavaType) -> bool:
+    if actual.name != expected.name:
+        return False
+    if actual.kind == "unknown":
+        return True
+    if actual.kind != expected.kind:
+        return False
+    return actual.element is None or (
+        expected.element is not None and shape_agrees(actual.element, expected.element)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class JavaField:
+    name: str
+    type: str
+    line: int
+    wire_name: str = ""
+    serialize: bool | None = True
+    deserialize: bool | None = True
+    jackson: bool = False
+    shape: JavaType | None = None
+    limits: tuple[str, ...] = ()
+
+    @property
+    def property_name(self) -> str:
+        return self.wire_name or self.name
+
+    @classmethod
+    def parse(cls, value: Any) -> JavaField:
+        if (
+            not isinstance(value, dict)
+            or set(value)
+            != {
+                "name",
+                "type",
+                "line",
+                "wire_name",
+                "serialize",
+                "deserialize",
+                "jackson",
+                "shape",
+                "limits",
+            }
+            or not all(
+                isinstance(value[k], str) and value[k] for k in ("name", "type", "wire_name")
+            )
+            or type(value["line"]) is not int
+            or value["line"] < 1
+            or any(
+                value[k] is not None and type(value[k]) is not bool
+                for k in ("serialize", "deserialize")
+            )
+            or type(value["jackson"]) is not bool
+            or not isinstance(value["limits"], list)
+            or not all(isinstance(v, str) and v for v in value["limits"])
+        ):
+            raise ValueError("Malformed Java wire field")
+        shape = JavaType.parse(value["shape"])
+        if (
+            not shape_agrees(shape, wire_type(value["type"]))
+            or (
+                not value["jackson"]
+                and not value["limits"]
+                and (
+                    value["wire_name"] != value["name"]
+                    or value["serialize"] is not True
+                    or value["deserialize"] is not True
+                )
+            )
+            or (
+                not value["limits"] and (value["serialize"] is None or value["deserialize"] is None)
+            )
+        ):
+            raise ValueError("Wire field metadata disagrees with its type/annotation evidence")
+        return cls(**{**value, "shape": shape, "limits": tuple(value["limits"])})
+
+
+@dataclass(frozen=True, slots=True)
+class JavaDto:
+    service: str
+    file: str
+    line: int
+    name: str
+    fields: tuple[JavaField, ...]
+    limits: tuple[str, ...] = ()
+    serializer: SerializerKind = SerializerKind.UNKNOWN
+    serializer_evidence: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.serializer, SerializerKind)
+            or not all(isinstance(v, str) and v for v in self.serializer_evidence)
+            or not all(isinstance(v, str) and v for v in self.limits)
+        ):
+            raise ValueError("Invalid DTO serialization evidence")
+
+
+class JavaResponseKind(StrEnum):
+    DECLARATION = "declaration"
+    CALL = "call"
+
+
+@dataclass(frozen=True, slots=True)
+class JavaResponse:
+    file: str
+    first: int
+    last: int
+    type: str
+    kind: JavaResponseKind
+    column: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class JavaRequest:
+    file: str
+    first: int
+    last: int
+    kind: JavaResponseKind
+    type: str | None
+    present: bool | None
+    media: tuple[str, ...] | None
+    column: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class JavaController:
+    service: str
+    file: str
+    line: int
+    name: str
+    fields: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class JavaEndpoint:
+    service: str
+    file: str
+    line: int
+    paths: tuple[str, ...]
+    versioned: bool
+    uncertain: bool
+
+
+@dataclass(frozen=True, slots=True)
+class JavaLoopCall:
+    service: str
+    file: str
+    line: int
+    name: str
+    column: int
+
+
+@dataclass(frozen=True, slots=True)
+class JavaMessage:
+    service: str
+    file: str
+    line: int
+    framework: str
+    role: str
+    names: tuple[str, ...] | None
+    limits: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class JavaPayload:
+    service: str
+    file: str
+    line: int
+    parameter: str
+    type: str
+    validated: bool
+    json: bool | None
+
+
+class HttpReceiverKind(StrEnum):
+    SUPPORTED = "supported"
+    OTHER = "other"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class JavaHttpCall:
+    file: str
+    line: int
+    column: int
+    name: str
+    receiver: HttpReceiverKind
+    arguments: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class JavaAnnotation:
+    name: str
+    arguments: str
+    qualified_name: str = ""
+    line: int = 0
+    end_line: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class JavaClientMethod:
+    file: str
+    first: int
+    last: int
+    column: int
+    name: str
+    annotations: tuple[JavaAnnotation, ...]
+    parameters: str
+    return_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class JavaClient:
+    file: str
+    line: int
+    annotations: tuple[JavaAnnotation, ...]
+    methods: tuple[JavaClientMethod, ...]
+    qualified_name: str = ""
+    inherited: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class JavaFacts:
+    dtos: tuple[JavaDto, ...] = ()
+    responses: tuple[JavaResponse, ...] = ()
+    coverage: tuple[CoverageIssue, ...] = ()
+    controllers: tuple[JavaController, ...] = ()
+    endpoints: tuple[JavaEndpoint, ...] = ()
+    loops: tuple[JavaLoopCall, ...] = ()
+    messages: tuple[JavaMessage, ...] = ()
+    payloads: tuple[JavaPayload, ...] = ()
+    requests: tuple[JavaRequest, ...] = ()
+    http_calls: tuple[JavaHttpCall, ...] = ()
+    client_methods: tuple[JavaClientMethod, ...] = ()
+    clients: tuple[JavaClient, ...] = ()
+    customizations: tuple[CoverageIssue, ...] = ()
