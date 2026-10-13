@@ -4,13 +4,14 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from orchestrator.core.base_validator import BaseValidator, TargetPath
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.contracts import OpenApiSpecRepository
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.openapi import effective_operation_paths as effective_operation_paths
+from orchestrator.core.openapi import resolve_schema as _resolve
 from orchestrator.core.presentation import (
     FindingPresentation,
     ReportEntity,
@@ -21,6 +22,12 @@ from orchestrator.core.presentation import (
 from orchestrator.core.rest import RestOperation, rest_facts
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
+from orchestrator.logical_analysis.contract_analysis.dto_compatibility import (
+    dto_response,
+)
+from orchestrator.logical_analysis.contract_analysis.request_compatibility import (
+    compare_request,
+)
 
 _SCALARS = {
     "String": "string",
@@ -37,57 +44,11 @@ _SCALARS = {
 }
 
 
-def _resolve(value: Any, spec: dict[str, Any]) -> dict[str, Any] | None:
-    visited: set[str] = set()
-    while isinstance(value, dict) and "$ref" in value:
-        reference = value["$ref"]
-        if not isinstance(reference, str) or not reference.startswith("#/") or reference in visited:
-            return None
-        visited.add(reference)
-        value = spec
-        for part in reference[2:].split("/"):
-            value = (
-                value.get(part.replace("~1", "/").replace("~0", "~"))
-                if isinstance(value, dict)
-                else None
-            )
-    return value if isinstance(value, dict) else None
-
-
 @dataclass(frozen=True, slots=True)
 class _Route:
     path: str
     item: dict[str, Any]
     operation: dict[str, Any] | None
-
-
-def effective_operation_paths(
-    spec: dict[str, Any], name: str, item: dict[str, Any], operation: dict[str, Any] | None
-) -> tuple[set[str], bool]:
-    """Resolve literal server bases without interpreting deployment transformations."""
-    unresolved = False
-    servers = (operation or {}).get("servers", item.get("servers", spec.get("servers")))
-    if servers is None or servers == []:
-        servers = [{"url": "/"}]
-    if not isinstance(servers, list):
-        return set(), True
-    effective_paths: set[str] = set()
-    for server in servers:
-        url = server.get("url") if isinstance(server, dict) else None
-        if not isinstance(url, str) or "{" in url or "}" in url:
-            unresolved = True
-            continue
-        try:
-            parsed = urlsplit(url)
-        except ValueError:
-            unresolved = True
-            continue
-        if parsed.query or parsed.fragment:
-            unresolved = True
-            continue
-        effective = parsed.path.rstrip("/") + name
-        effective_paths.add(effective)
-    return effective_paths, unresolved
 
 
 def _routes(spec: dict[str, Any], call: RestOperation) -> tuple[tuple[_Route, ...], bool]:
@@ -300,9 +261,6 @@ class RestCompatibilityValidator(BaseValidator):
                         CoverageReason.UNKNOWN_SCHEMA,
                         f"Cannot establish whether required {location} parameter {name} is supplied.",
                     )
-            from orchestrator.logical_analysis.contract_analysis.request_compatibility import (
-                compare_request,
-            )
 
             request_issues, request_gaps = compare_request(call, extracted.dtos, operation, spec)
             for request_issue in request_issues:
@@ -385,10 +343,6 @@ class RestCompatibilityValidator(BaseValidator):
                         "String",
                         "java.lang.String",
                     }:
-                        from orchestrator.logical_analysis.contract_analysis.dto_compatibility import (
-                            dto_response,
-                        )
-
                         issues, gaps = dto_response(call, extracted.dtos, (schema,), spec)
                         for detail in gaps:
                             gap(CoverageReason.UNKNOWN_SCHEMA, f"{label}: {detail}")

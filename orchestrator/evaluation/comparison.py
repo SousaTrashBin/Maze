@@ -21,7 +21,7 @@ from orchestrator.core.runner import run_validators
 from orchestrator.core.scanner import ScanError
 from orchestrator.core.services import discover_services
 from orchestrator.core.toolchain import tool_versions
-from orchestrator.evaluation.__main__ import detector_fingerprint, detector_for
+from orchestrator.evaluation.engine import detector_fingerprint, detector_for
 from orchestrator.evaluation.manifest import Detector, load_manifest
 from orchestrator.evaluation.results import CaseResult, Counts, count_case, relative_location
 from orchestrator.evaluation.topology import (

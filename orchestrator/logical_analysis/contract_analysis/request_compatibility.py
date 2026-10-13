@@ -4,10 +4,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from orchestrator.core.java_facts import JavaDto
+from orchestrator.core.openapi import SchemaDirection
+from orchestrator.core.openapi import resolve_schema as _resolve
 from orchestrator.core.presentation import ReportFragment
 from orchestrator.core.rest import RestOperation
-from orchestrator.logical_analysis.contract_analysis.dto_compatibility import SCALARS
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import _resolve
+from orchestrator.logical_analysis.contract_analysis.wire_compatibility import SCALARS, compare_wire
 
 _COMPOSITION = {"allOf", "oneOf", "anyOf", "not", "if", "then", "else"}
 _CONSTRAINTS = {
@@ -83,10 +84,6 @@ def _compare(
             *scalar_gaps,
             "Request value nullability and numeric representation are not established.",
         )
-    from orchestrator.logical_analysis.contract_analysis.openapi_compatibility import (
-        SchemaDirection,
-    )
-    from orchestrator.logical_analysis.contract_analysis.wire_compatibility import compare_wire
 
     issues, gaps = compare_wire(call, dtos, schema, spec, SchemaDirection.REQUEST)
     return tuple(RequestIssue(i.message, i.fragments, i.file, i.line) for i in issues), gaps

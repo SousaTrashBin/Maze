@@ -10,14 +10,12 @@ from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import JavaEndpoint
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.openapi import effective_operation_paths
+from orchestrator.core.openapi import resolve_schema as _resolve
 from orchestrator.core.openapi_generation import GenerationEngine, generation_coverage
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
-    _resolve,
-    effective_operation_paths,
-)
 
 _METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "options", "trace"})
 _PARAMETER = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
