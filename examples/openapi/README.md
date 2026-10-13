@@ -93,7 +93,7 @@ under a supported default Jackson dependency model; arbitrary generic DTO classe
 maps, wildcards, beans and inheritance remain unsupported. Declared/generated schemas remain distinct. MAZE compares supported positive operation inventories; schema/serialization drift and complete provider agreement remain pending. The fork retains the upstream
 license, third-party notices and [academic citation](https://github.com/MSA-API-Management/AutoOAS#academic-use).
 
-# Prepared artifacts and formats
+## Prepared artifacts and formats
 
 Preparation schema 22 defaults to a directory:
 
@@ -129,15 +129,7 @@ separate logical/security/energy files; the existing unified gate export remains
 a compatibility summary. Security and energy still use `NOT_IMPLEMENTED` and
 null metrics.
 
-JSON is the default for machine-generated facts: it preserves JSON types, has
-simple cross-language parsers, and canonical serialization is straightforward for
-fingerprints. YAML is convenient for hand-authored configuration/specifications
-and supports comments, but adds implicit typing, tags and aliases that generated
-evidence does not need. MAZE continues accepting declared OpenAPI in JSON or YAML;
-this first generation-input manifest uses JSON. JSON Schema could formalize the
-wire contracts independently of serialization. JSON Lines would suit streamed
-findings; SQLite would suit indexed local queries; Parquet would suit large
-benchmark tables. None needs to replace these modest, portable fact modules yet.
+Generated facts and manifests use JSON; declared OpenAPI also accepts YAML.
 
 Upstream: [SmallRye builder](https://github.com/smallrye/smallrye-open-api/blob/4.3.5/core/src/main/java/io/smallrye/openapi/api/SmallRyeOpenAPI.java),
 [Spring scanner](https://github.com/smallrye/smallrye-open-api/tree/4.3.5/extension-spring),

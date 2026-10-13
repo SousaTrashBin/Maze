@@ -116,7 +116,7 @@ invalid archives/classes, symlinks/traversal, multi-release JARs and executable 
 with embedded classes are rejected. Use ordinary dependency JARs, not a packaged
 Spring Boot application JAR. Module descriptors do not establish JPMS semantics.
 
-Schema 16 preparation includes a `java.json` module with typed per-service source
+Schema 22 preparation includes a `java.json` module with typed per-service source
 identities, source roots, ordered dependencies, SHA-256s, manifest/build-input hashes,
 resolution context, JavaParser version and analyzer JVM version. The existing source/rule/toolchain and
 complete preparation fingerprints bind these inputs to facts and pillar reports.
@@ -138,8 +138,9 @@ Dependency-backed types and supported Spring ancestry can become provable. A pro
 unrelated receiver with a matching method name is excluded; missing/partial ancestors
 remain unknown. A known Spring ancestor is sufficient affirmative support even when
 another branch is unresolved. This does not enumerate inherited Feign/Quarkus REST
-operations, reconstruct generic DTO/Jackson wire semantics, bean wiring, data flow or
-runtime behavior. Existing coverage reasons for those capabilities remain.
+operations, establish arbitrary generic DTO/bean/Jackson behavior, wiring, data flow or
+runtime behavior. Bounded public-field/record Jackson and nested concrete wire
+facts are supported separately. Existing coverage reasons for those capabilities remain.
 
 This supplies classpath/type-resolution groundwork for [#37](https://github.com/SousaTrashBin/Maze/issues/37)
 and portable dependency/provenance groundwork for [#50](https://github.com/SousaTrashBin/Maze/issues/50).

@@ -44,7 +44,7 @@ fixed across variants; sources, labels and analyzer code must remain unchanged.
 The comparison command returns nonzero for finding mismatches or incomplete engine
 runs. Coverage alone does not fail this ablation command; aggregate precision and
 recall stay null when evidence is partial or coverage differs from labels. The
-legacy single-detector evaluator retains its stricter coverage exit behavior.
+single-detector evaluator retains its stricter coverage exit behavior.
 
 Timing is a sequential single run with fixed variant order and installed-tool
 cache effects. It excludes setup and artifact writing and measures full preparation
