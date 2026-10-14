@@ -14,7 +14,7 @@ uv run --locked --no-sync python main.py \
   --target /path/to/services --graph --code2dfd
 ```
 
-The [Code2DFD fork](https://github.com/SousaTrashBin/code2DFD/tree/feat/maze-headless-quarkus)
+The [Code2DFD fork](https://github.com/SousaTrashBin/code2DFD/tree/bf2ab63493362263cefbf21fad98c880e8083367)
 extracts architecture from an isolated source snapshot. Its Quarkus extension
 recognizes bounded MicroProfile REST-client declarations and literal configuration.
 Use a [deployment context](../deployment/README.md) to select profiles, environment
@@ -26,7 +26,12 @@ Application-call edges require a matching MAZE-owned HTTP site and destination.
 Uncorroborated relationships remain research evidence with coverage reasons;
 deployment, broker and database relationships are separate from HTTP calls.
 Supplied MAZE destination bindings are corroboration, not independent recovery.
-Parallel-flow/trace integrity limits remain under investigation in the fork.
+Headless protocol 2 preserves all distinct parallel source witnesses with checked
+relationship/evidence IDs, origin and metadata scope. Merged upstream labels remain
+relationship-level evidence; neither declarations nor IDs prove invocation.
+Preparation schema 24 rejects older bundles; regenerate them with `prepare`.
+Unsupported metadata fails explicitly, and unresolved Feign candidates retain
+coverage without a guessed destination.
 
 ## Provider generation
 

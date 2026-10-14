@@ -98,15 +98,7 @@ class TopologyComparisonTests(unittest.IsolatedAsyncioTestCase):
             for variant in result["variants"]:
                 self.assertIsNone(variant["precision"])
                 for row in variant["cases"]:
-                    if row["failure_reason"]:
-                        # A measured upstream duplicate-flow failure is not an edge miss.
-                        self.assertEqual(
-                            (variant["name"], row["id"]), ("code2dfd", "spring-parallel")
-                        )
-                        self.assertEqual(row["counts"]["incomplete_cases"], 1)
-                        self.assertEqual(row["counts"]["false_negative"], 0)
-                        self.assertIsNone(row["topology"])
-                        continue
+                    self.assertIsNone(row["failure_reason"], row["failure_reason"])
                     loaded = PreparedAnalysis.load(
                         root / row["artifact"] / "prepared", parsed[row["id"]].target
                     )

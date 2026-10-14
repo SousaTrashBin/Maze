@@ -72,9 +72,9 @@ class ProviderScalarDriftTests(unittest.IsolatedAsyncioTestCase):
             export = root / "prepared.json"
             prepared.save(export)
             data = json.loads(export.read_text())
-            self.assertEqual(data["schema_version"], 23)
+            self.assertEqual(data["schema_version"], 24)
             for field, value in (
-                ("schema_version", 22),
+                ("schema_version", 23),
                 ("rule_fingerprint", "0" * 64),
                 ("source_fingerprint", "0" * 64),
             ):

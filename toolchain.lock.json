@@ -215,11 +215,11 @@
     ]
   },
   "code2dfd": {
-    "version": "2f241e0a398a93bcb32f94802271ba9cfb2dbbab",
+    "version": "bf2ab63493362263cefbf21fad98c880e8083367",
     "upstream": "https://github.com/tuhh-softsec/code2DFD",
     "fork": "https://github.com/SousaTrashBin/code2DFD",
-    "url": "https://codeload.github.com/SousaTrashBin/code2DFD/tar.gz/2f241e0a398a93bcb32f94802271ba9cfb2dbbab",
-    "sha256": "564223030a4b95f88c0840a288811474dc0735bd33cecbdc6784dbabf631c1cf"
+    "url": "https://codeload.github.com/SousaTrashBin/code2DFD/tar.gz/bf2ab63493362263cefbf21fad98c880e8083367",
+    "sha256": "9ffc5fd87351bd60ccf3fb0b3e783299e317b13fdf30608d41d12cdd34dbd053"
   },
   "autooas": {
     "version": "2c881a508037779d3e1f420662e89d9491a64637",

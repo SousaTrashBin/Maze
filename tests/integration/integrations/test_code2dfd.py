@@ -89,3 +89,54 @@ class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
+
+    async def test_parallel_witnesses_survive_save_reload_with_and_without_context(self):
+        require_semgrep()
+        from tests.support.paths import PROJECT_ROOT
+
+        corpus = PROJECT_ROOT / "tests/fixtures/labeled/topology"
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
+            base = Path(temporary).resolve()
+            root = base / "source"
+            shutil.copytree(corpus / "spring-parallel", root)
+            before = fingerprint(root)
+            for selected in (False, True):
+                with self.subTest(selected=selected):
+                    prepared = await prepare(
+                        root,
+                        use_code2dfd=True,
+                        deployment_manifest=root / "context.json" if selected else None,
+                    )
+                    facts = prepared.model.architecture
+                    assert facts is not None
+                    witnesses = {
+                        w.file
+                        for f in facts.flows
+                        if f.source == "a" and f.destination == "b"
+                        for w in f.locations
+                    }
+                    self.assertEqual(
+                        witnesses,
+                        {
+                            "a/src/main/java/sample/Peer.java",
+                            "a/src/main/java/sample/AnotherPeer.java",
+                        },
+                    )
+                    imported = {
+                        c.file.as_posix()
+                        for c in prepared.model.calls
+                        if c.check_id == "code2dfd.http" and c.source == "a"
+                    }
+                    self.assertEqual(imported, witnesses)
+                    bundle = base / str(selected)
+                    prepared.save(bundle)
+                    loaded = PreparedAnalysis.load(bundle, root)
+                    self.assertEqual(loaded.model.architecture, facts)
+                    self.assertEqual(fingerprint(root), before)
+                    forged = replace(facts.flows[0].locations[0], evidence_id="0" * 64)
+                    damaged = replace(
+                        facts,
+                        flows=(replace(facts.flows[0], locations=(forged,)), *facts.flows[1:]),
+                    )
+                    with self.assertRaises(ValueError):
+                        replace(loaded, model=replace(loaded.model, architecture=damaged)).verify()
