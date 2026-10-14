@@ -16,6 +16,7 @@ from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
+from orchestrator.logical_analysis.contracts.provider_response_drift import compare_scalar_response
 
 _METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "options", "trace"})
 _PARAMETER = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
@@ -34,11 +35,13 @@ def canonical_path(path: str) -> str | None:
     return normalized
 
 
-def _inventory(spec: dict[str, Any]) -> tuple[dict[tuple[str, str], str], bool]:
+def _operation_inventory(
+    spec: dict[str, Any],
+) -> tuple[dict[tuple[str, str], tuple[str, dict[str, Any]]], bool]:
     paths = spec.get("paths")
     if not isinstance(paths, dict):
         raise ValueError("Provider drift requires OpenAPI paths objects")
-    result: dict[tuple[str, str], str] = {}
+    result: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
     unknown = False
     for name, value in paths.items():
         if not isinstance(name, str) or not name.startswith("/"):
@@ -62,8 +65,13 @@ def _inventory(spec: dict[str, Any]) -> tuple[dict[tuple[str, str], str], bool]:
             key = (method.upper(), path)
             if key in result:
                 unknown = True
-            result[key] = sorted(effective)[0]
+            result[key] = (sorted(effective)[0], operation)
     return result, unknown
+
+
+def _inventory(spec: dict[str, Any]) -> tuple[dict[tuple[str, str], str], bool]:
+    operations, unknown = _operation_inventory(spec)
+    return {key: value[0] for key, value in operations.items()}, unknown
 
 
 class ProviderSpecDriftValidator(ContextValidator):
@@ -125,8 +133,11 @@ class ProviderSpecDriftValidator(ContextValidator):
             ):
                 gap("Generation profile/framework does not match the selected deployment context.")
                 continue
-            expected, unknown_declared = _inventory(document.decode())
-            observed, unknown_generated = _inventory(current.decode())
+            declared_document, generated_document = document.decode(), current.decode()
+            declared_operations, unknown_declared = _operation_inventory(declared_document)
+            generated_operations, unknown_generated = _operation_inventory(generated_document)
+            expected = {key: value[0] for key, value in declared_operations.items()}
+            observed = {key: value[0] for key, value in generated_operations.items()}
             if unknown_declared:
                 gap(
                     "Declared operation templates, references or server bases are ambiguous/unsupported; absence cannot be established."
@@ -137,20 +148,85 @@ class ProviderSpecDriftValidator(ContextValidator):
                     "Some generated operation templates, references or server bases are ambiguous/unsupported."
                 )
             endpoints = context.provider_endpoints
-            witnesses: dict[str, list[JavaEndpoint]] = {}
+            witnesses: dict[tuple[str, str], list[JavaEndpoint]] = {}
             for endpoint in endpoints:
                 if (
                     endpoint.service != service
-                    or endpoint.uncertain
+                    or endpoint.methods is None
                     or not any(Path(endpoint.file).is_relative_to(i.path) for i in current.inputs)
                 ):
                     continue
-                for path in endpoint.paths:
+                for path in dict.fromkeys(endpoint.paths):
                     normalized = canonical_path(current.context_path.rstrip("/") + path)
                     if normalized is not None:
-                        witnesses.setdefault(normalized, []).append(endpoint)
+                        for source_method in endpoint.methods:
+                            witnesses.setdefault((source_method, normalized), []).append(endpoint)
+            for method, path in sorted(generated_operations.keys() & declared_operations.keys()):
+                # Generation's retained blanket coverage already records incomplete response
+                # behavior. Without an explicit 200 there is no scalar candidate to compare.
+                responses = generated_operations[method, path][1].get("responses")
+                if not isinstance(responses, dict) or "200" not in responses:
+                    continue
+                evidence = witnesses.get((method, path), [])
+                if len(evidence) != 1:
+                    gap(
+                        f"{method} {path} lacks a unique qualified method-specific source response witness."
+                    )
+                    continue
+                endpoint = evidence[0]
+                differences, response_limits = compare_scalar_response(
+                    endpoint,
+                    generated_operations[method, path][1],
+                    declared_operations[method, path][1],
+                    generated_document,
+                    declared_document,
+                )
+                for limit in response_limits:
+                    gap(f"{method} {path}: {limit}")
+                for difference in differences:
+                    findings.append(
+                        Violation(
+                            severity=Severity.WARNING,
+                            file=endpoint.file,
+                            line_number=endpoint.line,
+                            line_content="",
+                            rule_id=RuleId.PROVIDER_RESPONSE,
+                            issue=(
+                                f"{service} {method} {path} declares a {difference.source_type} JSON response "
+                                f"but its OpenAPI 200 schema documents {difference.declared_type}."
+                            ),
+                            details=(
+                                f"Schema path: {difference.schema_path}",
+                                f"Declared contracts: {', '.join(document.paths)}",
+                                f"Generator: {current.generator}; profile: {current.profile}",
+                                "Bounded declaration/documentation discrepancy; runtime status, converter output and invocation are not established.",
+                            ),
+                            presentation=FindingPresentation(
+                                identity=(
+                                    service,
+                                    method,
+                                    path,
+                                    difference.status,
+                                    difference.media,
+                                ),
+                                title="Provider response declaration differs from documentation",
+                                category="scalar response declaration drift",
+                                sources=source_excerpt(
+                                    target, endpoint.file, endpoint.line, service
+                                ),
+                                entities=(
+                                    ReportEntity("Service", service),
+                                    ReportEntity("Operation", f"{method} {path}"),
+                                    ReportEntity(
+                                        "Status/media", f"{difference.status} {difference.media}"
+                                    ),
+                                    ReportEntity("Schema path", difference.schema_path),
+                                ),
+                            ),
+                        )
+                    )
             for method, path in sorted(observed.keys() - expected.keys()):
-                evidence = witnesses.get(path, [])
+                evidence = witnesses.get((method, path), [])
                 if len(evidence) != 1:
                     gap(
                         f"{method} {observed[method, path]} lacks an unambiguous supported source declaration."
@@ -210,6 +286,6 @@ class ProviderSpecDriftValidator(ContextValidator):
             violations=tuple(findings),
             coverage=tuple(coverage),
             notes=(
-                "Current generated → current declared operation inventory only; schemas, response behavior and runtime registration are not checked.",
+                "Current generated → current declared operation inventory and qualified scalar 200 JSON response declarations only; complete schemas, actual serialization and runtime registration are not checked.",
             ),
         )

@@ -67,7 +67,13 @@ class PreparedAnalysis:
     def verify(self) -> None:
         from orchestrator.core.java.extraction import verify_serializers
 
-        verify_serializers(self.cache.target, self.model.rest.dtos, self.services, cache=self.cache)
+        verify_serializers(
+            self.cache.target,
+            self.model.rest.dtos,
+            self.services,
+            cache=self.cache,
+            endpoints=self.model.rest.endpoints,
+        )
         verify_resilience(self.cache.target, self.services, self.model.rest, self.model.resilience)
         if self.cache.deployment_context is not None:
             self.cache.deployment_context.verify()

@@ -36,7 +36,7 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
             engine=GenerationEngine.AUTOOAS,
         )
         endpoint = JavaEndpoint(
-            "producer", "producer/src/Provider.java", 5, ("/items",), False, False
+            "producer", "producer/src/Provider.java", 5, ("/items",), False, False, methods=("GET",)
         )
         for variant in (
             "positive",
@@ -47,6 +47,7 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
             "duplicate",
             "malformed",
             "trailing-slash",
+            "wrong-method",
         ):
             declared = spec
             contract = generated
@@ -69,7 +70,12 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
                 (document, document) if variant == "duplicate" else (document,)
             )
             cache.rest = RestExtraction(
-                (), endpoints=() if variant == "unwitnessed" else (endpoint,)
+                (),
+                endpoints=()
+                if variant == "unwitnessed"
+                else (
+                    replace(endpoint, methods=("POST",)) if variant == "wrong-method" else endpoint,
+                ),
             )
             with self.subTest(variant=variant), extraction_scope(cache):
                 if variant in {"duplicate", "malformed"}:

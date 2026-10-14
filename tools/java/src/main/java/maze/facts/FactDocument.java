@@ -56,7 +56,10 @@ final class FactDocument {
   record Controller(String file, int line, String name, List<String> fields) {}
 
   record Endpoint(
-      String file, int line, List<String> paths, boolean versioned, boolean uncertain) {}
+      String file, int line, List<String> paths, boolean versioned, boolean uncertain,
+      List<String> methods,
+      @SerializedName("response_type") String responseType,
+      @SerializedName("response_media") List<String> responseMedia) {}
 
   record LoopCall(String file, int line, int column, String name) {}
 

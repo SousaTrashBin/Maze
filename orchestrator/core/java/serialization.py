@@ -44,6 +44,7 @@ def source_customizations(
     pattern = re.compile(
         r"\b(?:com\.fasterxml\.jackson\.databind\.ObjectMapper|io\.quarkus\.jackson\.ObjectMapperCustomizer|"
         r"org\.springframework\.boot\.autoconfigure\.jackson\.Jackson2ObjectMapperBuilderCustomizer)\b"
+        r"|\bimport\s+(?:com\.fasterxml\.jackson\.databind|io\.quarkus\.jackson|org\.springframework\.boot\.autoconfigure\.jackson)\.\*\s*;"
         r"|@(?:[\w$.]+\.)?(?:ClientObjectMapper|RegisterProviders?|JsonView|CustomSerialization|CustomDeserialization)\b"
         r"|@(?:[\w$.]+\.)?(?:FeignClient|EnableFeignClients)\s*\([^)]*\b(?:configuration|defaultConfiguration)\s*="
     )

@@ -88,20 +88,27 @@ final class HttpDeclarationExtractor {
         if (!api) continue;
         var suffixes = paths(method.getAnnotations());
         List<String> routes = new ArrayList<>();
-        if (prefixes != null && suffixes != null)
+        boolean unresolved = ProviderResponseFacts.unresolvedPaths(prefixes)
+            || ProviderResponseFacts.unresolvedPaths(suffixes);
+        if (!unresolved && prefixes != null && suffixes != null)
           for (String prefix : prefixes)
-            for (String suffix : suffixes)
-              routes.add(
-                  "/"
-                      + (prefix.replaceAll("^/|/$", "") + "/" + suffix.replaceAll("^/|/$", ""))
-                          .replaceAll("^/|/$", ""));
+            for (String suffix : suffixes) {
+              String base = prefix.replaceFirst("^/", "");
+              String tail = suffix.replaceFirst("^/", "");
+              // Trim only the join boundary, never the declared route's terminal slash.
+              String joined = suffix.isEmpty() ? base : base.replaceFirst("/$", "") + "/" + tail;
+              routes.add("/" + joined.replaceFirst("^/", ""));
+            }
         facts.endpoints.add(
             new FactDocument.Endpoint(
                 file,
                 line(method),
                 routes,
                 versioned(cls.getAnnotations()) || versioned(method.getAnnotations()),
-                uncertain(cls.getAnnotations()) || uncertain(method.getAnnotations())));
+                unresolved || uncertain(cls.getAnnotations()) || uncertain(method.getAnnotations()),
+                ProviderResponseFacts.methods(cls, method),
+                ProviderResponseFacts.responseType(cls, method),
+                ProviderResponseFacts.media(cls, method)));
       }
     }
   }

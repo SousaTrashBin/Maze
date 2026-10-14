@@ -203,6 +203,74 @@ class JavaEndpoint:
     paths: tuple[str, ...]
     versioned: bool
     uncertain: bool
+    methods: tuple[str, ...] | None = None
+    response_type: str | None = None
+    response_media: tuple[str, ...] | None = None
+
+    def __post_init__(self) -> None:
+        allowed = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
+        if (
+            not isinstance(self.service, str)
+            or not self.service
+            or not isinstance(self.file, str)
+            or not self.file
+            or type(self.line) is not int
+            or self.line < 1
+            or not isinstance(self.paths, tuple)
+            or not all(isinstance(p, str) for p in self.paths)
+            or type(self.versioned) is not bool
+            or type(self.uncertain) is not bool
+        ):
+            raise ValueError("Invalid provider endpoint provenance")
+        if self.methods is not None and (
+            not isinstance(self.methods, tuple)
+            or not self.methods
+            or not all(isinstance(v, str) and v in allowed for v in self.methods)
+            or len(set(self.methods)) != len(self.methods)
+        ):
+            raise ValueError("Invalid qualified provider methods")
+        if self.response_type is not None and (
+            not isinstance(self.response_type, str) or not self.response_type
+        ):
+            raise ValueError("Invalid provider response declaration")
+        if self.response_media is not None and (
+            not isinstance(self.response_media, tuple)
+            or not self.response_media
+            or not all(isinstance(v, str) and v for v in self.response_media)
+            or len(set(self.response_media)) != len(self.response_media)
+        ):
+            raise ValueError("Invalid provider response media")
+
+    @classmethod
+    def parse(cls, value: Any) -> JavaEndpoint:
+        keys = {
+            "service",
+            "file",
+            "line",
+            "paths",
+            "versioned",
+            "uncertain",
+            "methods",
+            "response_type",
+            "response_media",
+        }
+        if not isinstance(value, dict) or set(value) != keys:
+            raise ValueError("Malformed provider endpoint")
+        for key in ("paths", "methods", "response_media"):
+            if value[key] is None and key != "paths":
+                continue
+            if not isinstance(value[key], list):
+                raise ValueError("Malformed provider endpoint lists")
+        return cls(
+            **{
+                **value,
+                "paths": tuple(value["paths"]),
+                "methods": tuple(value["methods"]) if value["methods"] is not None else None,
+                "response_media": tuple(value["response_media"])
+                if value["response_media"] is not None
+                else None,
+            }
+        )
 
 
 @dataclass(frozen=True, slots=True)
