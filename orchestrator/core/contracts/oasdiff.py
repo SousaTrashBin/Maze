@@ -5,6 +5,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from orchestrator.core.communication.http import RestOperation
+from orchestrator.core.contracts.operation_consumers import operation_consumers
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import external_rule_id
@@ -33,6 +35,7 @@ async def compare_openapi(
     *,
     baseline_paths: dict[str, tuple[str, ...]] | None = None,
     current_paths: dict[str, tuple[str, ...]] | None = None,
+    consumer_operations: tuple[RestOperation, ...] = (),
 ) -> tuple[Violation, ...]:
     findings = []
     with tempfile.TemporaryDirectory(prefix="maze-oasdiff-") as directory:
@@ -74,6 +77,18 @@ async def compare_openapi(
                 ):
                     raise ScanError("oasdiff returned malformed findings")
                 location = f"{row.get('operation', '')} {row.get('path', '')}".strip()
+                matches = (
+                    operation_consumers(
+                        service,
+                        row["operation"],
+                        row["path"],
+                        consumer_operations,
+                        document=previous,
+                        current_document=revision,
+                    )
+                    if isinstance(row.get("operation"), str) and isinstance(row.get("path"), str)
+                    else ()
+                )
                 findings.append(
                     Violation(
                         severity={1: Severity.INFO, 2: Severity.WARNING, 3: Severity.ERROR}[
@@ -107,6 +122,13 @@ async def compare_openapi(
                                     "Current contracts",
                                     ", ".join((current_paths or {}).get(service, ()))
                                     or ("path unavailable" if service in current else "none"),
+                                ),
+                                ReportEntity(
+                                    "Known source-bound consumers",
+                                    "Supported local operation matches; actual invocation and field use are unknown."
+                                    if matches
+                                    else "No uniquely supported local operation match; consumer impact remains unknown.",
+                                    tuple(match.describe() for match in matches),
                                 ),
                             ),
                         )

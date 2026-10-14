@@ -6,7 +6,9 @@ from pathlib import Path
 from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.contracts.oasdiff import compare_openapi
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.results import ValidationResult
 from orchestrator.logical_analysis.contracts.base import ContractAnalysisValidator
 
@@ -53,14 +55,31 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             )
         if not baseline:
             raise ValueError("No OpenAPI specifications found in baseline.")
+        operations: tuple[RestOperation, ...] = ()
+        rest_coverage: tuple[CoverageIssue, ...] = ()
+        failure_reason = None
+        try:
+            rest = await context.rest()
+            operations = rest.operations
+            rest_coverage = rest.coverage
+        except Exception as exc:
+            # Supplemental extraction must not hide independent contract
+            # diagnostics. Cancellation/interrupts are BaseException and propagate.
+            failure_reason = f"Source consumer context incomplete ({type(exc).__name__}: {exc})"
+            rest_coverage = (CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, failure_reason),)
         return ValidationResult(
             validator_name=self.name,
             check_id=self.check_id,
             violations=await compare_openapi(
-                baseline, current, baseline_paths=baseline_paths, current_paths=current_facts.paths
+                baseline,
+                current,
+                baseline_paths=baseline_paths,
+                current_paths=current_facts.paths,
+                consumer_operations=operations,
             ),
-            coverage=(*baseline_coverage, *current_facts.coverage),
+            coverage=(*baseline_coverage, *current_facts.coverage, *rest_coverage),
+            failure_reason=failure_reason,
             notes=(
-                "Compared existing local contracts with pinned oasdiff; consumer bindings remain a separate check.",
+                "Compared local contracts with pinned oasdiff and added supported source-operation consumer context. Actual invocation, field use and external/unsupported consumers remain unknown.",
             ),
         )
