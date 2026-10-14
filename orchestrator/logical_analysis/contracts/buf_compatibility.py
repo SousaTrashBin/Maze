@@ -24,7 +24,7 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
 
     @property
     def description(self) -> str:
-        return "Compare offline RPC payload descriptors with Buf WIRE_JSON rules."
+        return "Compare offline RPC method availability and Buf WIRE_JSON payload rules."
 
     async def validate_context(self, context: AnalysisContext) -> ValidationResult:
         target = context.target
@@ -60,6 +60,6 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
             violations=violations,
             coverage=(*coverage, binding),
             notes=(
-                "Buf WIRE_JSON compares replicated RPC services in both directions and baseline schemas in the old-to-new direction. No target code generation/build or endpoint calls occur.",
+                "RPC method availability is separate from Buf WIRE_JSON payload rules. Replicas are compared in both directions; baselines in the old-to-new direction. Source caller/server roles and actual use remain unresolved. No target code generation/build or endpoint calls occur.",
             ),
         )

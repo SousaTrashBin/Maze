@@ -13,8 +13,10 @@ class RuleId(StrEnum):
     REST_QUERY = "maze:rest-query-parameters-compatible"
     REST_HEADER = "maze:rest-header-parameters-compatible"
     PROVIDER_DRIFT = "maze:provider-contract-matches-source"
+    PROVIDER_RESPONSE = "maze:provider-response-declaration-documented"
     GRPC_COMPATIBILITY = "maze:grpc-schema-compatible"
     GRPC_SERVICE = "maze:grpc-service-retained"
+    GRPC_METHOD = "maze:grpc-method-retained"
     HARDCODED_ENDPOINT = "maze:endpoints-configurable"
     SHARED_DATABASE = "maze:database-owned-by-service"
     SHARED_LIBRARY = "maze:shared-library-coupling"
@@ -79,6 +81,11 @@ RULES: dict[str, RuleDefinition] = {
         "Compare declared and generated provider schemas before changing the published contract.",
         15,
     ),
+    RuleId.PROVIDER_RESPONSE: RuleDefinition(
+        "Provider response declarations should match documented scalar schemas",
+        "Review the method, profile and JSON declaration; runtime serializer behavior is not established.",
+        15,
+    ),
     RuleId.GRPC_COMPATIBILITY: RuleDefinition(
         "Replicated gRPC schemas should remain compatible",
         "Compare both schemas and generated types; client/server roles are unresolved.",
@@ -87,6 +94,11 @@ RULES: dict[str, RuleDefinition] = {
     RuleId.GRPC_SERVICE: RuleDefinition(
         "Updated gRPC contracts should retain RPC services",
         "Check baseline consumers and the intended deprecation or migration plan.",
+        10,
+    ),
+    RuleId.GRPC_METHOD: RuleDefinition(
+        "Updated gRPC contracts should retain RPC methods",
+        "Review the qualified method and consumer migration; availability is separate from wire encoding.",
         10,
     ),
     RuleId.HARDCODED_ENDPOINT: RuleDefinition(

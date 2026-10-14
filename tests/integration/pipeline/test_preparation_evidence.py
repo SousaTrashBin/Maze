@@ -12,6 +12,7 @@ import yaml
 
 from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
+from orchestrator.core.contracts.buf import compare_buf
 from orchestrator.core.results import AnalysisReport, LogicalScope
 from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
 from orchestrator.logical_analysis.graph.cyclic_dependency import CyclicDependencyValidator
@@ -19,7 +20,7 @@ from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import Pillar
 from orchestrator.pipeline.policy import DecisionPolicy
 from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.identity import rules_fingerprint
+from orchestrator.pipeline.preparation.identity import fingerprint, rules_fingerprint
 from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.applications import microservices
 from tests.support.environment import tool_environment
@@ -27,6 +28,30 @@ from tests.support.paths import BASELINE, PROJECT_ROOT
 
 
 class PreparationEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rpc_method_removal_survives_prepared_reload(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            baseline = target.parent / "rpc-baseline"
+            source = """syntax="proto3"; package shop;
+message Request {} message Reply {}
+service Shop { rpc Kept(Request) returns(Reply); rpc Removed(Request) returns(Reply); }
+"""
+            (target / "orders/shop.proto").write_text(source)
+            shutil.copytree(target, baseline)
+            (target / "orders/shop.proto").write_text(
+                source.replace("rpc Removed(Request) returns(Reply);", "")
+            )
+            before = fingerprint(target)
+            prepared = await prepare(target, baseline)
+            bundle = target.parent / "rpc-prepared"
+            prepared.save(bundle)
+            loaded = PreparedAnalysis.load(bundle, target, baseline)
+            findings, _, _ = await compare_buf(loaded.model.buf)
+            self.assertEqual(
+                [f.rule_id for f in findings if f.rule_id == "maze:grpc-method-retained"],
+                ["maze:grpc-method-retained"],
+            )
+            self.assertEqual(fingerprint(target), before)
+
     async def test_exchange_preserves_cycles_consumers_and_dynamic_fallback(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             for path in target.rglob("*.java"):
