@@ -18,6 +18,7 @@ adapter protocol. JSON object member order is not part of that protocol.
 | `maze.facts.JavaSourceInputs` | Read service-owned source/dependency inputs or discover source-only inputs |
 | `maze.facts.JavaParserFactory` | Construct JDK, owned-source and ordered JAR type solvers |
 | `maze.facts.JavaFactsAnalyzer` | Parse files, check duplicate source classes and coordinate extraction |
+| `maze.facts.FactDocument.SourceMethod` | Source-owned declaring type, method name/arity and nullable erased signature for engine witness verification |
 | `maze.facts.FactDocument` | Typed JSON records, observation kinds and receiver states |
 | `maze.facts.AstValues`, `RouteAnnotations` | Bounded AST values and routing/media annotations |
 | `maze.facts.HttpDeclarationExtractor` | Controllers, routes, clients, declared responses and source coverage |
@@ -57,7 +58,7 @@ DTO wire facts include qualified Jackson property names, ignore/access direction
 recursive concrete object/array/List/Set types and explicit unknown elements.
 Beans, inheritance, maps and arbitrary generic DTOs retain limits. Python binds
 those facts to service-owned serializer dependency/customization evidence; the
-Java helper does not establish runtime converter selection. Preparation schema 23
+Java helper does not establish runtime converter selection. Preparation schema 25
 also requires explicit nullable provider method, response-type and media fields;
 native and portable decoders reject missing/malformed fields and older bundles.
 Method identity is independent of scalar eligibility. Scalar comparison requires
@@ -65,3 +66,14 @@ one method-specific source witness, default Jackson context, explicit JSON and a
 generated 200 schema agreeing with the source declaration. Wrappers, status/media
 uncertainty and serializer customization abstain; these are documentation warnings,
 not runtime response guarantees.
+
+AutoOAS protocol-2 operation witnesses are checked against source method identities.
+The `SourceMethod.line` field locates the declaration's first annotation when
+present. The pinned AutoOAS entry point uses the same location convention; its
+operation witness must match the exact file, line and method identity even when
+annotations and declarations span multiple lines.
+On preparation import, MAZE reparses witness-owning services with the complete retained
+source/dependency solver inputs to verify qualified methods and supported HTTP
+receivers; pillar analysis reuses those verified facts. This is static analyzer
+execution, with no target class initialization or application build. Unresolved
+parameter types retain null signatures, and cannot establish an exact type match.
