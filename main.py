@@ -8,7 +8,8 @@ from dataclasses import replace
 from orchestrator.cli.arguments import parse_options
 from orchestrator.cli.registry import build_validators
 from orchestrator.cli.reporting import TextReporter
-from orchestrator.core.cache import ExtractionCache, extraction_scope
+from orchestrator.core.cache import ExtractionCache
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.models import LogicalScope, Severity
 from orchestrator.core.runner import run_validators
 from orchestrator.core.scanner import ScanError
@@ -17,8 +18,8 @@ from orchestrator.core.scanner import ScanError
 async def main(argv: Sequence[str] | None = None) -> int:
     options = parse_options(argv)
     print(f"Analyzing {options.target}")
-    with extraction_scope(ExtractionCache(options.target, use_code2dfd=options.use_code2dfd)):
-        report = await run_validators(build_validators(options), options.target)
+    context = AnalysisContext(ExtractionCache(options.target, use_code2dfd=options.use_code2dfd))
+    report = await run_validators(build_validators(options), options.target, context=context)
     report = replace(
         report,
         scope=LogicalScope.CORE_AND_SUPPORTING_CHECKS

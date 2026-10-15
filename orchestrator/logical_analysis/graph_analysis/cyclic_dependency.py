@@ -5,8 +5,8 @@ from pathlib import Path
 
 import networkx as nx
 
-from orchestrator.core.base_validator import TargetPath
 from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
 from orchestrator.core.rules import RuleId
@@ -52,8 +52,9 @@ class CyclicDependencyValidator(GraphAnalysisValidator):
     def description(self) -> str:
         return "Detects directed cycles in possible service dependencies."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        graph = await self.get_graph(target_dir)
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target_dir = context.target
+        graph = await self.context_graph(context)
         calls: dict[tuple[str, str], list[ServiceCall]] = {}
         for call in graph.graph.get("calls", ()):
             if isinstance(call, ServiceCall) and call.destination is not None:

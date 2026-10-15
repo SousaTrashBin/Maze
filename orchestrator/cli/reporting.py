@@ -12,19 +12,16 @@ from rich.rule import Rule
 from rich.syntax import Syntax
 from rich.text import Text
 
-from orchestrator.cli.evidence import review_evidence
 from orchestrator.cli.explanations import (
     COVERAGE_LABELS,
-    explain,
     finding_scope,
-    report_summary,
-    review_entities,
 )
-from orchestrator.cli.groups import ReportView, issue_groups
+from orchestrator.cli.groups import ReportView
 from orchestrator.cli.snippets import SourceFrame, finding_message, finding_sources, source_frames
+from orchestrator.cli.view_model import SEVERITY_HEADINGS, report_view
 from orchestrator.core.diagnostics import normalize_message
 from orchestrator.core.models import AnalysisReport, Severity, Violation
-from orchestrator.core.presentation import ReportFragment, SourceExcerpt
+from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.rules import rule_definition
 
 
@@ -264,9 +261,9 @@ class TextReporter:
 
     def render(self, report: AnalysisReport, *, stream: TextIO | None = None) -> None:
         stream = sys.stdout if stream is None else stream
-        groups = issue_groups(report)
-        detailed = self.is_debug or self.view is ReportView.DETAILED
-        summary = report_summary(report, len(groups))
+        model = report_view(report, self.view)
+        detailed = model.detailed
+        summary = model.summary
         self._rule(self.heading, stream)
         color = (
             "bright_red"
@@ -282,16 +279,8 @@ class TextReporter:
             self._line(summary.policy, stream, style="dim")
         elif summary.brief_limitations:
             self._line(summary.brief_limitations, stream, style="dim")
-        if report.scope is not None:
-            self._detail(
-                "Scope: "
-                + (
-                    "Microservice core and supporting declaration checks"
-                    if report.scope.value == "core_and_supporting_checks"
-                    else "Microservice core checks"
-                ),
-                stream,
-            )
+        if model.scope is not None:
+            self._detail("Scope: " + model.scope, stream)
         limits = any(
             r.coverage or r.skipped_reason is not None or r.failure_reason is not None
             for r in report.results
@@ -299,14 +288,8 @@ class TextReporter:
         if limits and detailed:
             print(file=stream)
             self._line("Analysis limits", stream, style="bold yellow")
-        for result in sorted(
-            report.results,
-            key=lambda r: (
-                r.failure_reason is None,
-                r.check_id or r.validator_name,
-                r.validator_name,
-            ),
-        ):
+        for check_view in model.checks:
+            result = check_view.result
             if result.failure_reason is not None:
                 self._line(
                     f"Analyzer failure: {result.validator_name} — {result.failure_reason}",
@@ -320,18 +303,11 @@ class TextReporter:
                     )
             if result.skipped_reason is not None and detailed:
                 self._line(f"Skipped: {result.validator_name} — {result.skipped_reason}", stream)
-            for reason in sorted(
-                {issue.reason for issue in result.coverage} if detailed else set()
-            ):
-                issues = sorted(
-                    (issue for issue in result.coverage if issue.reason is reason),
-                    key=lambda i: (i.file, i.line, i.column, i.detail),
-                )
+            for reason, issues in check_view.coverage:
                 self._line(
                     f"Coverage limit: {result.validator_name} — {COVERAGE_LABELS[reason]}", stream
                 )
-                visible = issues
-                for issue in visible:
+                for issue in issues:
                     self._detail(
                         f"{self._location(issue.file, issue.line)}: {issue.detail}", stream
                     )
@@ -343,14 +319,8 @@ class TextReporter:
         if self.is_debug:
             print(file=stream)
             self._rule("Check diagnostics", stream)
-            for result in sorted(
-                report.results,
-                key=lambda r: (
-                    r.failure_reason is None,
-                    r.check_id or r.validator_name,
-                    r.validator_name,
-                ),
-            ):
+            for check_view in model.checks:
+                result = check_view.result
                 print(f"{result.status.value.lower()}  {result.validator_name}", file=stream)
                 if result.check_id:
                     self._detail(f"Check: {result.check_id}", stream)
@@ -384,35 +354,28 @@ class TextReporter:
                             f"Adapter: {capability.adapter}",
                         ),
                     )
-        if not groups:
+        if not model.groups:
             self._line(
                 "No findings in the analyzed scope. This does not prove application correctness.",
                 stream,
             )
         section = None
         shown_rules: set[str] = set()
-        for group in groups:
+        for review in model.groups:
+            group = review.group
             if section is not group.severity:
                 section = group.severity
-                heading = {
-                    Severity.ERROR: "Errors — affect the exit outcome",
-                    Severity.WARNING: "Warnings — review concerns",
-                    Severity.INFO: "Information — supporting observations",
-                }[section]
+                heading = SEVERITY_HEADINGS[section]
                 print(file=stream)
                 self._line(heading, stream, style="bold")
-            explanation = explain(group)
-            rules = tuple(dict.fromkeys(f.rule_id or group.check_id for f in group.findings))
+            explanation = review.explanation
+            rules = review.rules
             color = {
                 Severity.ERROR: "bright_red",
                 Severity.WARNING: "bright_yellow",
                 Severity.INFO: "bright_cyan",
             }[group.severity]
-            title = (
-                finding_message(group.findings[0], detailed=detailed)
-                if len(group.findings) == 1 and explanation.title == group.findings[0].issue
-                else (ReportFragment(explanation.title),)
-            )
+            title = review.title
             self._line(
                 Text.assemble(
                     (group.severity.value.lower() + ": ", "bold " + color),
@@ -424,15 +387,15 @@ class TextReporter:
                 ),
                 stream,
             )
-            evidence = review_evidence(group, detailed=detailed)
-            sources = tuple(source for frame in evidence.frames for source in frame.sources)
+            evidence = review.evidence
+            has_sources = review.has_sources
             for frame in evidence.frames:
                 self._snippet(frame, stream)
             if evidence.omitted_frames:
                 self._detail(
                     f"Note: {evidence.omitted_frames} more source frames; --view detailed.", stream
                 )
-            if not sources:
+            if not has_sources:
                 locations = tuple(dict.fromkeys((f.file, f.line_number) for f in group.findings))
                 for file, line in locations if detailed else locations[:2]:
                     sample = next(
@@ -471,7 +434,7 @@ class TextReporter:
                     f"Note: {evidence.omitted_observations} more distinct observations; --view detailed.",
                     stream,
                 )
-            for entity in review_entities(group, detailed=detailed):
+            for entity in review.entities:
                 if len(entity.items) > 4:
                     self._detail(f"{entity.label}: {len(entity.items)} entries", stream)
                     for item in entity.items if detailed else entity.items[:4]:
@@ -486,7 +449,7 @@ class TextReporter:
                 for finding in group.findings:
                     for detail in finding.details:
                         self._detail(detail, stream)
-                    if not sources and finding.line_content:
+                    if not has_sources and finding.line_content:
                         self._line(finding.line_content, stream, indent="  ")
             for rule in rules:
                 definition = rule_definition(rule)

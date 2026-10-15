@@ -7,18 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
-from orchestrator.cli.evidence import review_evidence
 from orchestrator.cli.explanations import (
     COVERAGE_LABELS,
-    explain,
     finding_scope,
-    report_summary,
-    review_entities,
 )
-from orchestrator.cli.groups import ReportView, issue_groups
+from orchestrator.cli.groups import ReportView
 from orchestrator.cli.snippets import finding_message
-from orchestrator.core.models import AnalysisReport, Severity, Violation
-from orchestrator.core.presentation import ReportFragment
+from orchestrator.cli.view_model import SEVERITY_HEADINGS, report_view
+from orchestrator.core.models import AnalysisReport, Violation
 from orchestrator.core.rules import rule_definition
 
 
@@ -146,46 +142,29 @@ class MarkdownReporter:
         *,
         include_outcome: bool = True,
     ) -> str:
-        groups = issue_groups(report)
-        summary = report_summary(report, len(groups))
+        model = report_view(report, view)
+        summary = model.summary
         result = (
             f"**{summary.outcome}**\n\n" if include_outcome else ""
         ) + f"{prose(summary.counts)}\n\n"
-        detailed = view is not ReportView.OVERVIEW
+        detailed = model.detailed
         if detailed:
             result += f"{prose(summary.limitations)}\n\n{prose(summary.policy)}\n\n"
         elif summary.brief_limitations:
             result += f"{prose(summary.brief_limitations)}\n\n"
-        if report.scope:
-            scope = (
-                "Microservice core and supporting declaration checks"
-                if report.scope.value == "core_and_supporting_checks"
-                else "Microservice core checks"
-            )
-            result += f"Scope: {scope}.\n\n"
+        if model.scope is not None:
+            result += f"Scope: {model.scope}.\n\n"
         limits = []
-        detailed = view is not ReportView.OVERVIEW
-        for check in sorted(
-            report.results,
-            key=lambda r: (
-                r.failure_reason is None,
-                r.check_id or r.validator_name,
-                r.validator_name,
-            ),
-        ):
+        for check_view in model.checks:
+            check = check_view.result
             name = prose(check.validator_name)
             if check.failure_reason is not None:
                 limits.append(f"- **Analyzer failure — {name}:** {prose(check.failure_reason)}\n")
             if check.skipped_reason is not None and detailed:
                 limits.append(f"- **Skipped — {name}:** {prose(check.skipped_reason)}\n")
-            for reason in sorted({issue.reason for issue in check.coverage} if detailed else set()):
-                issues = sorted(
-                    (i for i in check.coverage if i.reason is reason),
-                    key=lambda i: (i.file, i.line, i.column, i.detail),
-                )
+            for reason, issues in check_view.coverage:
                 limits.append(f"- **Coverage limit — {name}:** {COVERAGE_LABELS[reason]}\n")
-                visible = issues
-                for issue in visible:
+                for issue in issues:
                     limits.append(
                         f"  - {self._location(issue.file, issue.line)}: {prose(issue.detail)}\n"
                     )
@@ -201,35 +180,28 @@ class MarkdownReporter:
                 + "\n".join(f"- {prose(note)}" for note in report.notes)
                 + "\n\n"
             )
-        if not groups:
+        if not model.groups:
             result += "No findings in the analyzed scope. This does not prove application correctness.\n\n"
         section = None
         shown_rules: set[str] = set()
-        for group in groups:
+        for review in model.groups:
+            group = review.group
             if section is not group.severity:
                 section = group.severity
-                heading = {
-                    Severity.ERROR: "Errors — affect the exit outcome",
-                    Severity.WARNING: "Warnings — review concerns",
-                    Severity.INFO: "Information — supporting observations",
-                }[section]
+                heading = SEVERITY_HEADINGS[section]
                 result += f"### {heading}\n\n"
-            explanation = explain(group)
-            title = (
-                finding_message(group.findings[0], detailed=detailed)
-                if len(group.findings) == 1 and explanation.title == group.findings[0].issue
-                else (ReportFragment(explanation.title),)
-            )
+            explanation = review.explanation
+            title = review.title
             formatted_title = "".join(
                 f"**{prose(part.text)}**" if part.emphasis else prose(part.text) for part in title
             )
-            rules = tuple(dict.fromkeys(f.rule_id or group.check_id for f in group.findings))
+            rules = review.rules
             result += f"#### {group.severity.value}: {formatted_title}\n\n"
             result += "Rules: " + ", ".join(code(rule) for rule in rules) + "\n\n"
-            evidence = review_evidence(group, detailed=detailed)
+            evidence = review.evidence
             if len(group.findings) > 1:
                 result += f"{len(group.findings)} individual findings in this group.\n\n"
-            sources = tuple(source for frame in evidence.frames for source in frame.sources)
+            has_sources = review.has_sources
             for frame in evidence.frames:
                 result += (
                     self._location(
@@ -266,7 +238,7 @@ class MarkdownReporter:
                 result += (
                     f"Note: {evidence.omitted_frames} more source frames; --view detailed.\n\n"
                 )
-            if not sources:
+            if not has_sources:
                 result += "Note: Source excerpt unavailable; inspect the reported declarations.\n\n"
             for finding in evidence.observations:
                 result += (
@@ -280,7 +252,7 @@ class MarkdownReporter:
             if evidence.omitted_observations:
                 result += f"\nNote: {evidence.omitted_observations} more distinct observations; --view detailed.\n"
             result += "\n"
-            for entity in review_entities(group, detailed=detailed):
+            for entity in review.entities:
                 # Lists with structured items support separate paths without splitting
                 # prose or guessing delimiters. Baseline paths remain readable only.
                 values = entity.items or (entity.value,)
@@ -314,7 +286,9 @@ class MarkdownReporter:
                 if omitted_items:
                     result += f"  - {omitted_items} more entries; --view detailed.\n"
             for file, line in (
-                () if sources else dict.fromkeys((f.file, f.line_number) for f in group.findings)
+                ()
+                if has_sources
+                else dict.fromkeys((f.file, f.line_number) for f in group.findings)
             ):
                 sample = next(f for f in group.findings if f.file == file and f.line_number == line)
                 context = finding_scope(sample, group.check_id)
@@ -323,7 +297,6 @@ class MarkdownReporter:
                         result += f"- Scope: {prose(context)}\n"
                 else:
                     result += f"- Location: {self._location(file, line)}\n"
-            rules = tuple(dict.fromkeys(f.rule_id or group.check_id for f in group.findings))
             for rule in rules:
                 definition = rule_definition(rule)
                 if rule in shown_rules:
@@ -343,7 +316,7 @@ class MarkdownReporter:
             if not group.entities:
                 for finding in group.findings:
                     result += "".join(f"- {prose(detail)}\n" for detail in finding.details)
-                    if finding.line_content and not sources:
+                    if finding.line_content and not has_sources:
                         result += "\n" + fenced(finding.line_content)
             result += "\n"
             if detailed:
@@ -354,14 +327,8 @@ class MarkdownReporter:
                 )
         if view is ReportView.DEBUG:
             result += "### Check diagnostics\n\n"
-            for check in sorted(
-                report.results,
-                key=lambda r: (
-                    r.failure_reason is None,
-                    r.check_id or r.validator_name,
-                    r.validator_name,
-                ),
-            ):
+            for check_view in model.checks:
+                check = check_view.result
                 result += f"- **{check.status.value}** {prose(check.validator_name)} ({code(check.check_id or 'identity unavailable')})\n"
                 for issue in check.coverage:
                     result += f"  - {code(issue.reason.value)}: {self._location(issue.file, issue.line)} — {prose(issue.detail)}"

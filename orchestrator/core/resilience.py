@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.config import ABSENT_VALUE, environment_spellings, read_config
 from orchestrator.core.deployment import ServiceContext, current_context
 from orchestrator.core.java_facts import JavaAnnotation, JavaClient, JavaClientMethod, JavaFacts
@@ -260,10 +261,15 @@ def _quarkus_strategy(
 
 
 def extract_resilience(
-    target: Path, services: tuple[Service, ...], java: JavaFacts, rest: RestExtraction
+    target: Path,
+    services: tuple[Service, ...],
+    java: JavaFacts,
+    rest: RestExtraction,
+    *,
+    cache: ExtractionCache | None = None,
 ) -> tuple[ClientResilience, ...]:
-    context = current_context(target)
-    modules = tuple(projects(target))
+    context = current_context(target, cache=cache)
+    modules = tuple(projects(target, cache=cache))
     roots = {s.name: target / s.root for s in services}
     methods = {(c.file, m.first, m.column): (c, m) for c in java.clients for m in c.methods}
     facts = []
@@ -303,7 +309,7 @@ def extract_resilience(
             and not re.fullmatch(r"[\w.-]+", key)
         ):
             gaps.append("Unsupported REST-client configuration key expression.")
-        config = read_config(directory)
+        config = read_config(directory, cache=cache)
         if any(
             key.startswith("smallrye.faulttolerance.")
             or key.endswith(
@@ -368,7 +374,7 @@ def extract_resilience(
                     "Quarkus 3.32.2" if quarkus else "OpenFeign 4.3.0 / Feign 13.6",
                 )
             )
-            config = read_config(directory)
+            config = read_config(directory, cache=cache)
             if quarkus:
                 enabled = _first(
                     config,

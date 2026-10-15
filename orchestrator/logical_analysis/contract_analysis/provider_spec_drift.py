@@ -4,20 +4,18 @@ import re
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.base_validator import BaseValidator, TargetPath
-from orchestrator.core.cache import CURRENT_EXTRACTION
 from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.context import AnalysisContext
+from orchestrator.core.context_validator import ContextValidator
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import JavaEndpoint
 from orchestrator.core.models import Severity, ValidationResult, Violation
+from orchestrator.core.openapi import effective_operation_paths
+from orchestrator.core.openapi import resolve_schema as _resolve
 from orchestrator.core.openapi_generation import GenerationEngine, generation_coverage
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
-    _resolve,
-    effective_operation_paths,
-)
 
 _METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "options", "trace"})
 _PARAMETER = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
@@ -68,24 +66,23 @@ def _inventory(spec: dict[str, Any]) -> tuple[dict[tuple[str, str], str], bool]:
     return result, unknown
 
 
-class ProviderSpecDriftValidator(BaseValidator):
+class ProviderSpecDriftValidator(ContextValidator):
     check_id = LogicalCheckId.PROVIDER_SPEC_DRIFT
     name = "Provider specification drift"
     description = "Compare supported generated operations with current declared documentation."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        target = Path(target_dir).resolve()
-        cache = CURRENT_EXTRACTION.get()
-        if cache is None or cache.target != target:
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target = context.target
+        if not context.has_extraction_context:
             return ValidationResult(
                 validator_name=self.name,
                 check_id=self.check_id,
                 skipped_reason="Provider drift requires prepared declared/generated contract pairs.",
             )
-        declared = {c.service: c for c in cache.declared_contracts}
-        generated = {c.service: c for c in cache.generated_contracts}
-        if len(declared) != len(cache.declared_contracts) or len(generated) != len(
-            cache.generated_contracts
+        declared = {c.service: c for c in context.declared_contracts}
+        generated = {c.service: c for c in context.generated_contracts}
+        if len(declared) != len(context.declared_contracts) or len(generated) != len(
+            context.generated_contracts
         ):
             raise ValueError("Duplicate provider drift contract ownership")
         pairs = sorted(declared.keys() & generated.keys())
@@ -96,7 +93,7 @@ class ProviderSpecDriftValidator(BaseValidator):
                 skipped_reason="No owned declared/generated contract pair is available.",
             )
         findings = []
-        coverage = list(cache.spec_coverage.get(target, ()))
+        coverage = list(context.contract_coverage)
         for service in pairs:
             current, document = generated[service], declared[service]
             location = document.paths[0] if document.paths else current.manifest.path
@@ -114,13 +111,13 @@ class ProviderSpecDriftValidator(BaseValidator):
                     "Compiled-input/source correspondence is not established; operation drift abstains."
                 )
                 continue
-            service_root = next((s.root for s in cache.java_services if s.name == service), None)
+            service_root = next((s.root for s in context.java_services if s.name == service), None)
             selection = (
-                cache.deployment_context.service_for(target / service_root)
-                if cache.deployment_context and service_root is not None
+                context.deployment.service_for(target / service_root)
+                if context.deployment and service_root is not None
                 else None
             )
-            if cache.deployment_context and selection is None:
+            if context.deployment and selection is None:
                 gap("Generation has no matching selected service deployment context.")
                 continue
             if selection is not None and (
@@ -139,7 +136,7 @@ class ProviderSpecDriftValidator(BaseValidator):
                 gap(
                     "Some generated operation templates, references or server bases are ambiguous/unsupported."
                 )
-            endpoints = cache.rest.endpoints if cache.rest else ()
+            endpoints = context.provider_endpoints
             witnesses: dict[str, list[JavaEndpoint]] = {}
             for endpoint in endpoints:
                 if (

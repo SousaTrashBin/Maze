@@ -112,11 +112,17 @@ Tests use isolated fixtures and real analyzers; target applications are not exec
 
 | Package | Responsibility |
 | --- | --- |
-| `orchestrator/core` | Typed facts/results, discovery, adapters and invocation-scoped caches |
+| `orchestrator/core` | Typed facts/results, lazy analysis contexts, discovery and adapters |
 | `orchestrator/logical_analysis` | Validators |
 | `orchestrator/pipeline` | Preparation, artifact codecs, pillars and policy |
 | `orchestrator/cli` | CLI options and human reports |
 | `orchestrator/evaluation` | Labeled static evaluation and separate runtime evidence |
+
+Built-in validators consume an explicit `AnalysisContext`; `validate(path)` and
+existing `BaseValidator` subclasses remain supported. Native inputs load lazily;
+prepared inputs use the immutable `ApplicationModel`. Reuse them with
+`run_validators(checks, target, context=prepared.analysis_context())`. Preparation,
+domain codecs and human report selection have separate owners.
 
 Local research documentation and papers are ignored. Public usage and boundaries
 remain documented here and in the linked guides. Pending research and implementation

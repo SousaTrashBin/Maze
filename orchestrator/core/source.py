@@ -8,6 +8,13 @@ from orchestrator.core.presentation import SourceExcerpt
 RULES_DIRECTORY = Path(__file__).resolve().parent.parent / "rules"
 
 
+def contained(root: Path, relative: str) -> Path:
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("Artifact path escapes source directory")
+    return path
+
+
 def rule_path(filename: str) -> Path:
     path = RULES_DIRECTORY / filename
     if not path.is_file():

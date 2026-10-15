@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.deployment import current_context
 from orchestrator.core.presentation import SourceExcerpt
@@ -76,9 +77,11 @@ def normalize_database(raw_url: str) -> str | None:
         return None
 
 
-async def extract_databases(target: Path, services: tuple[Service, ...]) -> DatabaseExtraction:
+async def extract_databases(
+    target: Path, services: tuple[Service, ...], *, cache: ExtractionCache | None = None
+) -> DatabaseExtraction:
     """Resolve source references, not active profiles or proven runtime connections."""
-    scan = await run_semgrep(target, rule_path("persistency-rules.yml"))
+    scan = await run_semgrep(target, rule_path("persistency-rules.yml"), cache=cache)
     sources: dict[tuple[str, str], list[SourceExcerpt]] = defaultdict(list)
     coverage = []
     for finding in scan.findings:
@@ -121,7 +124,7 @@ async def extract_databases(target: Path, services: tuple[Service, ...]) -> Data
             )
         )
     references, sqlite_coverage = sqlite_references(target, services)
-    context = current_context(target)
+    context = current_context(target, cache=cache)
     selected_inputs = {i.path for i in context.inputs} if context else None
     for reference in references:
         if selected_inputs is not None and reference.file not in selected_inputs:

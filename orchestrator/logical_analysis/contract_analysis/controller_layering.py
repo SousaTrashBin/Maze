@@ -1,11 +1,9 @@
-from pathlib import Path
-
-from orchestrator.core.base_validator import TargetPath, ValidationScope
+from orchestrator.core.base_validator import ValidationScope
 from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.context import AnalysisContext
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
-from orchestrator.core.rest import rest_facts
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
@@ -26,9 +24,9 @@ class ControllerLayeringValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Detects controller repository fields without a detected service/use-case field."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        target = Path(target_dir).resolve()
-        facts = await rest_facts(target)
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target = context.target
+        facts = await context.rest()
         violations = []
         for controller in facts.controllers:
             has_repository = any(

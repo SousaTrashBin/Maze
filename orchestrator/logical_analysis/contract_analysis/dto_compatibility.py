@@ -3,8 +3,8 @@
 from typing import Any
 
 from orchestrator.core.java_facts import JavaDto
+from orchestrator.core.openapi import SchemaDirection
 from orchestrator.core.rest import RestOperation
-from orchestrator.logical_analysis.contract_analysis.openapi_compatibility import SchemaDirection
 from orchestrator.logical_analysis.contract_analysis.wire_compatibility import SCALARS as SCALARS
 from orchestrator.logical_analysis.contract_analysis.wire_compatibility import compare_wire
 

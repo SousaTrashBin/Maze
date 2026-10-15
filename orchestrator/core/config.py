@@ -8,6 +8,7 @@ from typing import Any
 import yaml
 
 from orchestrator.core.base_validator import TargetPath
+from orchestrator.core.cache import ExtractionCache
 from orchestrator.core.deployment import DeploymentContext, ServiceContext, current_context
 
 CONFIG_NAMES = frozenset(
@@ -111,9 +112,9 @@ def _yaml_pairs(text: str) -> Iterator[tuple[str, str]]:
         raise ValueError("Malformed runtime YAML configuration") from exc
 
 
-def read_config(directory: TargetPath) -> dict[str, str]:
+def read_config(directory: TargetPath, *, cache: ExtractionCache | None = None) -> dict[str, str]:
     directory = Path(directory).resolve()
-    context = current_context(directory)
+    context = current_context(directory, cache=cache)
     selected = context.service_for(directory) if context else None
     if context is not None and selected is not None:
         return selected_config(context, selected)

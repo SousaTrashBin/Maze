@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Protocol
 
 from orchestrator.core.base_validator import ValidationScope
-from orchestrator.core.cache import extraction_scope
 from orchestrator.core.checks import LogicalCheckId
 from orchestrator.core.models import AnalysisReport, AnalysisStatus, LogicalScope, ValidationResult
 from orchestrator.core.runner import run_validators
@@ -131,11 +130,9 @@ async def _analyze_logical(
         hub_degree=settings.hub_degree,
         include_supporting_checks=settings.scope is LogicalScope.CORE_AND_SUPPORTING_CHECKS,
     )
-    # Validators read source through invocation-scoped adapters.
-    # This bridge is confined to logical analysis; future pillars receive the model
-    # explicitly and must not depend on the scanner cache or context variables.
-    with extraction_scope(prepared.validator_cache()):
-        raw = await run_validators(validators, prepared.cache.target)
+    raw = await run_validators(
+        validators, prepared.cache.target, context=prepared.analysis_context()
+    )
     scoped_results: list[ValidationResult] = []
     for result, validator in zip(raw.results, validators, strict=True):
         scoped = scope_result(result, prepared, validator.scope)

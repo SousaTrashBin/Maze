@@ -1,17 +1,12 @@
 """Directional compatibility rules; raw OpenAPI schemas retain their external structure."""
 
-from enum import StrEnum
 from typing import Any
 
 from orchestrator.core.models import Severity, Violation
+from orchestrator.core.openapi import SchemaDirection as SchemaDirection
 from orchestrator.core.rules import RuleId
 
 type OpenApiDocument = dict[str, Any]
-
-
-class SchemaDirection(StrEnum):
-    REQUEST = "request"
-    RESPONSE = "response"
 
 
 METHODS = {"get", "put", "post", "delete", "patch", "head", "options", "trace"}

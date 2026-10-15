@@ -3,25 +3,27 @@
 from collections import defaultdict
 from pathlib import Path
 
-from orchestrator.core.base_validator import BaseValidator, TargetPath
 from orchestrator.core.checks import LogicalCheckId
+from orchestrator.core.context import AnalysisContext
+from orchestrator.core.context_validator import ContextValidator
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java_facts import JavaResponseKind
 from orchestrator.core.models import Severity, ValidationResult, Violation
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
-from orchestrator.core.rest import RestOperation, rest_facts
+from orchestrator.core.rest import RestOperation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
 
 
-class ChattyCallsValidator(BaseValidator):
+class ChattyCallsValidator(ContextValidator):
     check_id = LogicalCheckId.CHATTY_CALLS
 
     name = "Graph Analysis: Chatty Call Candidates"
     description = "Warn about supported outbound HTTP call sites inside imperative loops."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        facts = await rest_facts(Path(target_dir).resolve())
+    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+        target_dir = context.target
+        facts = await context.rest()
         violations = []
         coverage = [
             issue for issue in facts.coverage if issue.reason is CoverageReason.UNSUPPORTED_SOURCE

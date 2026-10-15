@@ -3,14 +3,29 @@
 import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 
 from orchestrator.core.base_validator import BaseValidator, TargetPath
+from orchestrator.core.cache import extraction_scope
+from orchestrator.core.context import AnalysisContext
+from orchestrator.core.context_validator import ContextValidator
 from orchestrator.core.models import AnalysisReport, ValidationResult
 
 
-async def _run_validator(validator: BaseValidator, target_dir: TargetPath) -> ValidationResult:
+async def _run_validator(
+    validator: BaseValidator, target_dir: TargetPath, context: AnalysisContext
+) -> ValidationResult:
     try:
-        result = await validator.validate(target_dir)
+        if Path(target_dir).resolve() != context.target:
+            raise ValueError("Analysis context belongs to a different target")
+        if (
+            isinstance(validator, ContextValidator)
+            and getattr(validator.validate, "__func__", None) is ContextValidator.validate
+        ):
+            result = await validator.validate_context(context)
+        else:
+            with extraction_scope(context.legacy_cache()):
+                result = await validator.validate(target_dir)
         if not isinstance(result, ValidationResult):
             raise TypeError("Validator must return ValidationResult")
         if validator.check_id is not None:
@@ -28,9 +43,13 @@ async def _run_validator(validator: BaseValidator, target_dir: TargetPath) -> Va
 
 
 async def run_validators(
-    validators: Sequence[BaseValidator], target_dir: TargetPath
+    validators: Sequence[BaseValidator],
+    target_dir: TargetPath,
+    *,
+    context: AnalysisContext | None = None,
 ) -> AnalysisReport:
+    context = context if context is not None else AnalysisContext.for_target(target_dir)
     results = await asyncio.gather(
-        *(_run_validator(validator, target_dir) for validator in validators)
+        *(_run_validator(validator, target_dir, context) for validator in validators)
     )
     return AnalysisReport(tuple(results))
