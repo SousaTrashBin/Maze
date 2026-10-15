@@ -11,7 +11,7 @@ from orchestrator.core.cache import ExtractionCache, extraction_scope
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.models import AnalysisStatus, Severity
 from orchestrator.core.protobuf import extract_protobuf
-from orchestrator.core.rest import extract_rest
+from orchestrator.core.rest import rest_facts
 from orchestrator.core.scanner import run_semgrep
 from orchestrator.evaluation.__main__ import evaluate
 from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
@@ -25,16 +25,19 @@ from tests.support import BASELINE, PROJECT_ROOT, microservices, require_semgrep
 class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_yaml_refs_are_compatible_but_directional_contract_changes_fail(self) -> None:
         evidence = await evaluate(PROJECT_ROOT / "tests/fixtures/labeled/manifest.json")
-        self.assertEqual(evidence["counts"]["true_positive"], 2)
-        self.assertEqual(evidence["counts"]["true_negative_cases"], 2)
+        self.assertEqual(evidence["counts"]["true_positive"], 3)
+        self.assertEqual(evidence["counts"]["true_negative_cases"], 1)
         self.assertEqual(evidence["counts"]["false_positive"], 0)
         self.assertEqual(evidence["counts"]["false_negative"], 0)
+        self.assertEqual(evidence["counts"]["unevaluated_cases"], 2)
+        self.assertIsNone(evidence["precision"])
+        self.assertIsNone(evidence["recall"])
         with microservices() as target:
             client = target / "orders/src/main/java/BoundedClient.java"
             client.write_text(
                 '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { @GetMapping("/items/{id}") Integer item(@PathVariable("id") String id); }'
             )
-            extraction = extract_rest(target)
+            extraction = await rest_facts(target)
             self.assertTrue(any(op.path == "/items/{id}" for op in extraction.operations))
             proto = target / "orders/schema.proto"
             proto.write_text('syntax="proto3"; package shop; import "other.proto";')
@@ -122,10 +125,12 @@ class StructuralTopologyTests(unittest.IsolatedAsyncioTestCase):
             graph = await GraphAnalysisValidator.get_graph(target)
             self.assertIn(("orders", "payments"), graph.edges)
             self.assertNotIn(("orders", "inventory"), graph.edges)
-            extraction = extract_rest(target)
+            extraction = await rest_facts(target)
             calls = [op for op in extraction.operations if op.source == "orders"]
             self.assertEqual(len(calls), 1)
-            self.assertEqual((calls[0].path, calls[0].response_type), ("/items", "Integer"))
+            self.assertEqual(
+                (calls[0].path, calls[0].response_type), ("/items", "java.lang.Integer")
+            )
             result = await RestCompatibilityValidator().validate(target)
             self.assertTrue(
                 any(

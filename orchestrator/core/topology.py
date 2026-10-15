@@ -182,7 +182,6 @@ async def extract_topology(
                 CommunicationKind.REACTIVE_HTTP,
             )
         )
-    java = await extract_java(target, inventory) if java is None else java
     coverage.extend(java.coverage)
     for issue in java.coverage:
         source = owner(issue.file, inventory)

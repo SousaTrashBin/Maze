@@ -13,7 +13,6 @@ class AnalysisOptions:
     chain_length: int = 4
     hub_degree: int = 5
     no_color: bool = False
-    debug: bool = False
     view: ReportView = ReportView.OVERVIEW
     include_supporting_checks: bool = False
     use_code2dfd: bool = False

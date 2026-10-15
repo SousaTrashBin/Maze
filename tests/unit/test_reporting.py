@@ -108,7 +108,7 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("Skipped: Diff", output)
         self.assertIn("Coverage limit:", output)
         debug = StringIO()
-        TextReporter(debug=True, width=160).render(report, stream=debug)
+        TextReporter(view=ReportView.DEBUG, width=160).render(report, stream=debug)
         for visible in (
             "info:",
             "Reason: UNKNOWN_SCHEMA",
@@ -183,7 +183,7 @@ class ReportingTests(unittest.TestCase):
         self.assertNotIn("Tool message:", output)
         self.assertNotIn("analysis -> history", output)
         debug = StringIO()
-        TextReporter(debug=True, width=160).render(report, stream=debug)
+        TextReporter(view=ReportView.DEBUG, width=160).render(report, stream=debug)
         self.assertIn("Rule: maze:buf-field-same-name", debug.getvalue())
         self.assertIn("Tool message: " + messages[1][1], debug.getvalue())
         self.assertEqual(result.to_dict(), evidence)

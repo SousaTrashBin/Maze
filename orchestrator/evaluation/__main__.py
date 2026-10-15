@@ -23,8 +23,8 @@ from orchestrator.core.scanner import ScanError
 from orchestrator.core.toolchain import ROOT, tool_versions
 from orchestrator.evaluation.manifest import Detector, LabeledCase, load_manifest
 from orchestrator.evaluation.results import CaseResult, Counts, count_case
-from orchestrator.logical_analysis.contract_analysis.grpc_compatibility import (
-    GrpcCompatibilityValidator,
+from orchestrator.logical_analysis.contract_analysis.buf_compatibility import (
+    BufCompatibilityValidator,
 )
 from orchestrator.logical_analysis.contract_analysis.provider_spec_drift import (
     ProviderSpecDriftValidator,
@@ -43,7 +43,7 @@ def detector_for(case: LabeledCase) -> BaseValidator:
     factories: dict[Detector, Callable[[], BaseValidator]] = {
         Detector.REST: RestCompatibilityValidator,
         Detector.PROVIDER_DRIFT: ProviderSpecDriftValidator,
-        Detector.LEGACY_GRPC: GrpcCompatibilityValidator,
+        Detector.GRPC: BufCompatibilityValidator,
         Detector.CYCLE: CyclicDependencyValidator,
         Detector.SHARED_DATABASE: SharedPersistencyValidator,
     }

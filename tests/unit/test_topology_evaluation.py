@@ -62,7 +62,7 @@ class TopologyEvaluationTests(unittest.TestCase):
         failed = TopologyEvaluation((), (), (), (), (), RecoveryCounts(incomplete_cases=1), True)
         self.assertIsNone(changes_from_native(current, failed))
 
-    def test_schema_four_requires_owned_unique_labels_and_keeps_legacy_versions(self):
+    def test_schema_four_requires_owned_unique_labels_and_schema_three_remains_supported(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             for service in ("a", "b"):
@@ -112,8 +112,5 @@ class TopologyEvaluationTests(unittest.TestCase):
                 save(bad)
                 with self.assertRaises(ValueError):
                     load_manifest(manifest)
-            for version in (2, 3):
-                save(row, version)
-                self.assertIsNone(load_manifest(manifest).cases[0].dependencies)
-            save(dict(id="old", target="source", detector="cycle", expected_issues=[]), 1)
+            save(row, 3)
             self.assertIsNone(load_manifest(manifest).cases[0].dependencies)

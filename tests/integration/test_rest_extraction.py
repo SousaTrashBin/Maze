@@ -5,12 +5,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.rest import extract_rest
+from orchestrator.core.rest import rest_facts
 from tests.support import microservices
 
 
-class RestExtractionTests(unittest.TestCase):
-    def test_literal_client_requires_unambiguous_framework_identity(self):
+class RestExtractionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_literal_client_requires_unambiguous_framework_identity(self):
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"
             for prefix, annotation, supported in (
@@ -34,29 +34,29 @@ class RestExtractionTests(unittest.TestCase):
                     client.write_text(
                         f'{prefix}\n@{annotation}(name="payments") interface Client {{ @GetMapping("/items") Integer fetch(); }}'
                     )
-                    rest = extract_rest(target)
+                    rest = await rest_facts(target)
                     self.assertEqual(bool(rest.clients), supported)
                     self.assertEqual(
                         any(op.source == "orders" for op in rest.operations), supported
                     )
                     if not supported:
-                        self.assertTrue(any("qualification" in gap.detail for gap in rest.coverage))
+                        self.assertTrue(any("qualified" in gap.detail for gap in rest.coverage))
 
-    def test_unparseable_recognized_client_has_annotation_coverage(self):
+    async def test_recognized_non_interface_client_has_annotation_coverage(self):
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"
             client.write_text(
                 '\n@org.springframework.cloud.openfeign.FeignClient(name="payments") class Unsupported {}\n'
             )
-            extraction = extract_rest(target)
+            extraction = await rest_facts(target)
             self.assertFalse(any(op.source == "orders" for op in extraction.operations))
             gaps = [g for g in extraction.coverage if g.file.endswith("PaymentsClient.java")]
             self.assertEqual(len(gaps), 1)
-            self.assertIs(gaps[0].reason, CoverageReason.UNSUPPORTED)
+            self.assertIs(gaps[0].reason, CoverageReason.UNSUPPORTED_SOURCE)
             self.assertEqual(gaps[0].line, 2)
-            self.assertIn("could not be parsed", gaps[0].detail)
+            self.assertIn("not on an interface", gaps[0].detail)
 
-    def test_documentation_strings_and_text_blocks_emit_no_rest_evidence(self):
+    async def test_documentation_strings_and_text_blocks_emit_no_rest_evidence(self):
         with TemporaryDirectory(prefix="maze-rest-literals-") as directory:
             target = Path(directory)
             source = target / "src/Documentation.java"
@@ -75,13 +75,11 @@ class Documentation {
     String ordinary = "@org.springframework.cloud.openfeign.FeignClient(name=\"payments\") interface Fake { @GetMapping(\"/removed\") Integer call(); }";
 }
 ''')
-            for services in (None, ()):
-                with self.subTest(services=services):
-                    extraction = extract_rest(target, services)
-                    self.assertEqual(extraction.operations, ())
-                    self.assertEqual(extraction.coverage, ())
+            extraction = await rest_facts(target)
+            self.assertEqual(extraction.operations, ())
+            self.assertEqual(extraction.coverage, ())
 
-    def test_real_client_arguments_survive_masking_with_text_blocks_nearby(self):
+    async def test_real_client_arguments_survive_masking_with_text_blocks_nearby(self):
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"
             client.write_text('''
@@ -103,7 +101,7 @@ class MoreDocumentation {
         """;
 }
 ''')
-            extraction = extract_rest(target)
+            extraction = await rest_facts(target)
             calls = [op for op in extraction.operations if op.file.endswith("PaymentsClient.java")]
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0].destination, "payments")
@@ -111,7 +109,7 @@ class MoreDocumentation {
             self.assertEqual(calls[0].query_parameters, ("filter",))
             self.assertFalse(any(g.file == calls[0].file for g in extraction.coverage))
 
-    def test_fixed_and_unresolved_mapping_conditions_preserve_query_evidence(self):
+    async def test_fixed_and_unresolved_mapping_conditions_preserve_query_evidence(self):
         with microservices() as target:
             client = target / "orders/src/main/java/PaymentsClient.java"
             for mapping, expected, known in (
@@ -126,7 +124,7 @@ class MoreDocumentation {
                         '@org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { '
                         f'@GetMapping(value="/items", {mapping}) Integer items(); }}'
                     )
-                    extraction = extract_rest(target)
+                    extraction = await rest_facts(target)
                     call = next(op for op in extraction.operations if op.source == "orders")
                     self.assertEqual(call.query_parameters, expected)
                     self.assertEqual(call.query_known, known)
@@ -134,10 +132,11 @@ class MoreDocumentation {
                         any(g.file == call.file for g in extraction.coverage), not known
                     )
 
-    def test_multiline_nested_arguments_and_quoted_method_names(self):
+    async def test_multiline_nested_arguments_and_quoted_method_names(self):
         with microservices() as target:
             (target / "orders/src/main/java/PaymentsClient.java").write_text("""
 class Client {
+  org.springframework.web.client.RestTemplate rest;
   void call() {
     rest.postForObject(
         "http://payments/items?filter=",
@@ -147,7 +146,7 @@ class Client {
   }
 }
 """)
-            extraction = extract_rest(target)
+            extraction = await rest_facts(target)
             calls = [call for call in extraction.operations if call.source == "orders"]
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0].method, "POST")
@@ -155,7 +154,7 @@ class Client {
             self.assertEqual(calls[0].response_type, "java.lang.Integer")
             self.assertEqual(calls[0].query_parameters, ("filter",))
 
-    def test_recognized_unparseable_call_has_explicit_coverage(self):
+    async def test_recognized_unparseable_call_has_explicit_coverage(self):
         with microservices() as target:
             (target / "orders/src/main/java/PaymentsClient.java").write_text("""
 class Client { void call() {
@@ -163,8 +162,9 @@ class Client { void call() {
   rest.getForEntity("http://payments/items", broken(;
 } }
 """)
-            extraction = extract_rest(target)
+            extraction = await rest_facts(target)
             self.assertFalse(any(call.source == "orders" for call in extraction.operations))
             gaps = [gap for gap in extraction.coverage if gap.file.startswith("orders/")]
-            self.assertEqual(len(gaps), 2)
+            self.assertEqual(len(gaps), 1)
             self.assertTrue(all(gap.reason is CoverageReason.UNSUPPORTED for gap in gaps))
+            self.assertIn("could not parse source", gaps[0].detail)

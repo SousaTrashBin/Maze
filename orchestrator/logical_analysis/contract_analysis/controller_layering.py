@@ -11,10 +11,10 @@ from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contract_analysis.base_contract import ContractAnalysisValidator
 
 
-class CrudyServiceValidator(ContractAnalysisValidator):
+class ControllerLayeringValidator(ContractAnalysisValidator):
     check_id = LogicalCheckId.CONTROLLER_LAYERING
 
-    """Legacy API name for controller layering, not CRUD service decomposition."""
+    """Declaration-level controller layering candidates."""
 
     scope = ValidationScope.SERVICE
 

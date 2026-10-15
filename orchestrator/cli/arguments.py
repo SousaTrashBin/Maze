@@ -41,9 +41,6 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
         help="Enrich graph analysis with the pinned headless Code2DFD research engine",
     )
     parser.add_argument(
-        "--debug", action="store_true", help="Alias for --view debug; overrides --view"
-    )
-    parser.add_argument(
         "--view",
         type=ReportView,
         choices=list(ReportView),
@@ -87,8 +84,7 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
             chain_length=args.chain_length,
             hub_degree=args.hub_degree,
             no_color=args.no_color,
-            debug=args.debug,
-            view=ReportView.DEBUG if args.debug else args.view,
+            view=args.view,
             include_supporting_checks=args.include_supporting_checks,
             use_code2dfd=args.code2dfd,
         )
