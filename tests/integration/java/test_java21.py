@@ -6,6 +6,7 @@ import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java
@@ -159,7 +160,7 @@ class Java21Tests(unittest.IsolatedAsyncioTestCase):
         for framework in ("spring", "quarkus"):
             with self.subTest(framework=framework), microservices() as target:
                 java21_subject(target, framework)
-                prepared = await prepare(target)
+                prepared = await prepare(target, extraction_mode=ExtractionMode.NATIVE)
                 self.assertIn(("orders", "payments"), prepared.model.edges)
                 artifact = target.parent / "java21.json"
                 prepared.save(artifact)

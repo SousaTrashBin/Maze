@@ -1,4 +1,4 @@
-"""Launch the public CLI in a fresh process, using real scanners and fixture files."""
+"""Native CLI compatibility controls; research defaults have separate real-engine cases."""
 
 import json
 import subprocess
@@ -65,6 +65,8 @@ class CliTests(unittest.TestCase):
                 "--target",
                 str(target),
                 "--all",
+                "--extraction-mode",
+                "native",
                 *(["--include-supporting-checks"] if supporting else []),
                 "--baseline",
                 str(BASELINE),
@@ -95,6 +97,8 @@ class CliTests(unittest.TestCase):
                         "--target",
                         str(target),
                         "--all",
+                        "--extraction-mode",
+                        "native",
                         "--view",
                         view,
                         "--no-color",
@@ -122,6 +126,8 @@ class CliTests(unittest.TestCase):
                     "-m",
                     "orchestrator.pipeline",
                     "run",
+                    "--extraction-mode",
+                    "native",
                     "--target",
                     str(target),
                     "--output",
@@ -235,6 +241,8 @@ class CliTests(unittest.TestCase):
                     "-m",
                     "orchestrator.pipeline",
                     "run",
+                    "--extraction-mode",
+                    "native",
                     "--target",
                     str(target),
                     "--output",

@@ -107,7 +107,12 @@ def verify_binding_agreement(
         if flow.source not in selected or flow.kind is not FlowKind.HTTP:
             continue
         if flow.origin is not ArchitectureOrigin.SUPPLIED_BINDING:
-            raise ValueError("Selected HTTP evidence must identify supplied bindings")
+            if any(
+                (flow.source, location.file, location.line) in expected
+                for location in flow.locations
+            ):
+                raise ValueError("Selected annotated HTTP evidence must identify supplied bindings")
+            continue
         for location in flow.locations:
             key = (flow.source, location.file, location.line)
             if key not in expected or key in observed:

@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from orchestrator.cli.arguments import DiagnosticArgumentParser
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.results import LogicalScope, Severity
@@ -33,6 +34,12 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--output", required=True, type=Path)
         if stage in {"prepare", "run"}:
             command.add_argument(
+                "--extraction-mode",
+                type=ExtractionMode,
+                choices=list(ExtractionMode),
+                default=ExtractionMode.RESEARCH,
+            )
+            command.add_argument(
                 "--deployment-context",
                 type=Path,
                 help="Source-local reviewed profile, environment and routing manifest",
@@ -40,7 +47,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument(
                 "--code2dfd",
                 action="store_true",
-                help="Enrich topology with the pinned headless Code2DFD research engine",
+                help="Compatibility alias for research topology (already the default)",
             )
             command.add_argument(
                 "--java-dependencies",
@@ -56,8 +63,8 @@ def parser() -> argparse.ArgumentParser:
                 "--contract-source",
                 type=ContractSource,
                 choices=list(ContractSource),
-                default=ContractSource.DECLARED,
-                help="Prefer declared contracts (default) or generated provider schemas",
+                default=ContractSource.AUTO,
+                help="Prefer AutoOAS when available (auto), declared contracts or selected generated schemas",
             )
             command.add_argument(
                 "--changed-files",
@@ -208,7 +215,8 @@ async def execute(args: argparse.Namespace) -> int:
         generation_manifest=args.generate_openapi,
         contract_source=args.contract_source,
         java_dependency_manifest=args.java_dependencies,
-        use_code2dfd=args.code2dfd,
+        use_code2dfd=True if args.code2dfd else None,
+        extraction_mode=args.extraction_mode,
         deployment_manifest=args.deployment_context,
     )
     prepared = replace(prepared, sample=args.sample, source_revision=args.revision)

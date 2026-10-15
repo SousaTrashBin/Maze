@@ -4,7 +4,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.communication.topology import CommunicationKind, extract_topology
 from orchestrator.logical_analysis.graph.cyclic_dependency import CyclicDependencyValidator
 from orchestrator.pipeline.preparation.coordinator import prepare
@@ -70,7 +71,11 @@ class MessagingTests(unittest.IsolatedAsyncioTestCase):
                 mp.messaging.outgoing.acks-out.topic=acks
             """,
             )
-            prepared = await prepare(target, changes=("payments/src/main/java/Messaging.java",))
+            prepared = await prepare(
+                target,
+                changes=("payments/src/main/java/Messaging.java",),
+                extraction_mode=ExtractionMode.NATIVE,
+            )
             self.assertEqual(
                 set(prepared.model.edges), {("orders", "payments"), ("payments", "orders")}
             )
@@ -117,7 +122,9 @@ class MessagingTests(unittest.IsolatedAsyncioTestCase):
                     service,
                     "kafka.bootstrap.servers=bus:9092\nmp.messaging.incoming.events.connector=smallrye-kafka\n",
                 )
-            graph = await extract_topology(target)
+            graph = await extract_topology(
+                target, cache=ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+            )
             self.assertEqual(set(graph.edges), {("orders", "payments"), ("orders", "inventory")})
             self.assertFalse(graph.graph["coverage"])
             config(
@@ -125,7 +132,9 @@ class MessagingTests(unittest.IsolatedAsyncioTestCase):
                 "inventory",
                 "kafka.bootstrap.servers=another-bus:9092\nmp.messaging.incoming.events.connector=smallrye-kafka\n",
             )
-            graph = await extract_topology(target)
+            graph = await extract_topology(
+                target, cache=ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+            )
             self.assertEqual(set(graph.edges), {("orders", "payments")})
             self.assertTrue(
                 any(issue.file.startswith("inventory/") for issue in graph.graph["coverage"])
@@ -174,7 +183,11 @@ class MessagingTests(unittest.IsolatedAsyncioTestCase):
             (examples / "Example.java").write_text(
                 'class Example { @Incoming("events") void example(String value) {} }'
             )
-            prepared = await prepare(target, changes=("payments/src/main/java/Messaging.java",))
+            prepared = await prepare(
+                target,
+                changes=("payments/src/main/java/Messaging.java",),
+                extraction_mode=ExtractionMode.NATIVE,
+            )
             self.assertFalse(prepared.model.edges)
             self.assertEqual(prepared.affected, ("inventory", "orders", "payments"))
             self.assertTrue(prepared.model.coverage)
@@ -205,7 +218,9 @@ class MessagingTests(unittest.IsolatedAsyncioTestCase):
             )
             for service in ("orders", "payments"):
                 config(target, service, "spring.kafka.bootstrap-servers=bus:9092\n")
-            graph = await extract_topology(target)
+            graph = await extract_topology(
+                target, cache=ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+            )
             self.assertFalse(graph.edges)
             self.assertTrue(any("shadowed" in issue.detail for issue in graph.graph["coverage"]))
             source(
@@ -219,7 +234,9 @@ class MessagingTests(unittest.IsolatedAsyncioTestCase):
                 "class Configuration { ProducerFactory<String,String> custom; }",
                 name="Configuration.java",
             )
-            graph = await extract_topology(target)
+            graph = await extract_topology(
+                target, cache=ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+            )
             self.assertFalse(graph.edges)
             self.assertTrue(any("Custom" in issue.detail for issue in graph.graph["coverage"]))
             (target / "orders/src/main/java/Configuration.java").unlink()
@@ -228,7 +245,9 @@ class MessagingTests(unittest.IsolatedAsyncioTestCase):
                 "orders",
                 'class Messaging { KafkaTemplate<String,String> kafka; Messaging(KafkaTemplate<String,String> supplied) { this.kafka = supplied; } void publish() { kafka.send("events", "value"); } }',
             )
-            graph = await extract_topology(target)
+            graph = await extract_topology(
+                target, cache=ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+            )
             self.assertFalse(graph.edges)
             self.assertTrue(any("constructor" in issue.detail for issue in graph.graph["coverage"]))
             source(
@@ -236,6 +255,8 @@ class MessagingTests(unittest.IsolatedAsyncioTestCase):
                 "orders",
                 'class Messaging { KafkaTemplate<String,String> kafka; void publish() { kafka.send("events", "value"); } @Bean KafkaTemplate<String,String> custom() { return suppliedTemplate; } }',
             )
-            graph = await extract_topology(target)
+            graph = await extract_topology(
+                target, cache=ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+            )
             self.assertFalse(graph.edges)
             self.assertTrue(any("Custom" in issue.detail for issue in graph.graph["coverage"]))

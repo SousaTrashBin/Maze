@@ -59,7 +59,7 @@ class TopologyComparisonTests(unittest.IsolatedAsyncioTestCase):
                         )
                         self.assertTrue(
                             any(
-                                "lacks a matching supported source HTTP binding" in c.detail
+                                "lacks a qualified source HTTP site and destination" in c.detail
                                 for c in loaded.model.coverage
                             )
                         )

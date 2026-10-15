@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 from rich.text import Text
 
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.results import AnalysisReport
 from orchestrator.logical_analysis.contracts.buf_compatibility import (
     BufCompatibilityValidator,
@@ -41,7 +43,8 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
             contract.write_text(
                 "openapi: 3.0.3\ninfo: {title: Orders, version: 1.0.0}\npaths: {}\n"
             )
-            result = await OpenApiDiffValidator(BASELINE).validate(target)
+            with extraction_scope(ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)):
+                result = await OpenApiDiffValidator(BASELINE).validate(target)
             original = result.to_dict()
             analysis = AnalysisReport((result,))
             self.assertEqual(len(result.violations), 1)

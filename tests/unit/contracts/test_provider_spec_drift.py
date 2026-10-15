@@ -5,13 +5,16 @@ from dataclasses import replace
 from pathlib import Path
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
-from orchestrator.core.application import ContractDocument
+from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.policy import ExtractionMode
+from orchestrator.core.application import ApplicationModel, ContractDocument
 from orchestrator.core.communication.http import RestExtraction
 from orchestrator.core.contracts.generation import (
     GeneratedContract,
     GenerationEngine,
     GenerationInput,
 )
+from orchestrator.core.contracts.protobuf import ProtoBundle
 from orchestrator.core.java.models import JavaEndpoint
 from orchestrator.logical_analysis.contracts.provider_spec_drift import (
     ProviderSpecDriftValidator,
@@ -61,7 +64,9 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
                 declared = spec | {"paths": {"bad": {"get": {}}}}
             elif variant == "trailing-slash":
                 declared = spec | {"paths": {"/items/": {"get": {}}}}
-            cache = ExtractionCache(root)
+            cache = ExtractionCache(
+                root, providers_ready=True, extraction_mode=ExtractionMode.NATIVE
+            )
             cache.generated_contracts = (contract,)
             document = ContractDocument.from_schema(
                 "producer", declared, ("producer/openapi.json",)
@@ -78,11 +83,23 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
             with self.subTest(variant=variant), extraction_scope(cache):
+                context = AnalysisContext(
+                    cache,
+                    model=ApplicationModel(
+                        services=(),
+                        calls=(),
+                        contracts=cache.declared_contracts,
+                        modules=(),
+                        rest=cache.rest,
+                        protobuf=ProtoBundle((), (), False),
+                        generated_contracts=(contract,),
+                    ),
+                )
                 if variant in {"duplicate", "malformed"}:
                     with self.assertRaises(ValueError):
-                        await ProviderSpecDriftValidator().validate(root)
+                        await ProviderSpecDriftValidator().validate_context(context)
                     continue
-                result = await ProviderSpecDriftValidator().validate(root)
+                result = await ProviderSpecDriftValidator().validate_context(context)
                 self.assertEqual(
                     len(result.violations), int(variant in {"positive", "trailing-slash"})
                 )

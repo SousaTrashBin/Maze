@@ -7,10 +7,12 @@ from typing import Any
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.contracts.generation import GenerationEngine, generation_coverage
 from orchestrator.core.contracts.openapi_schema import effective_operation_paths
 from orchestrator.core.contracts.openapi_schema import resolve_schema as _resolve
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.integrations.autooas import AutoOasOperation
 from orchestrator.core.java.models import JavaEndpoint
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
@@ -87,6 +89,7 @@ class ProviderSpecDriftValidator(ContextValidator):
                 check_id=self.check_id,
                 skipped_reason="Provider drift requires prepared declared/generated contract pairs.",
             )
+        await context.ensure_providers()
         declared = {c.service: c for c in context.declared_contracts}
         generated = {c.service: c for c in context.generated_contracts}
         if len(declared) != len(context.declared_contracts) or len(generated) != len(
@@ -98,7 +101,11 @@ class ProviderSpecDriftValidator(ContextValidator):
             return ValidationResult(
                 validator_name=self.name,
                 check_id=self.check_id,
-                skipped_reason="No owned declared/generated contract pair is available.",
+                skipped_reason="No owned declared/generated contract pair is available."
+                if context.provider_selection_failure is None
+                else None,
+                failure_reason=context.provider_selection_failure,
+                coverage=context.contract_coverage,
             )
         findings = []
         coverage = list(context.contract_coverage)
@@ -148,6 +155,20 @@ class ProviderSpecDriftValidator(ContextValidator):
                     "Some generated operation templates, references or server bases are ambiguous/unsupported."
                 )
             endpoints = context.provider_endpoints
+            generated_witnesses: dict[tuple[str, str], list[AutoOasOperation]] = {}
+            for operation in current.operations:
+                item = generated_document["paths"][operation.path]
+                paths, unknown = effective_operation_paths(
+                    generated_document, operation.path, item, item[operation.method.lower()]
+                )
+                if unknown:
+                    continue
+                for route in paths:
+                    normalized = canonical_path(route)
+                    if normalized is not None:
+                        generated_witnesses.setdefault((operation.method, normalized), []).append(
+                            operation
+                        )
             witnesses: dict[tuple[str, str], list[JavaEndpoint]] = {}
             for endpoint in endpoints:
                 if (
@@ -226,13 +247,17 @@ class ProviderSpecDriftValidator(ContextValidator):
                         )
                     )
             for method, path in sorted(observed.keys() - expected.keys()):
-                evidence = witnesses.get((method, path), [])
-                if len(evidence) != 1:
+                inventory_evidence: list[JavaEndpoint] | list[AutoOasOperation] = (
+                    generated_witnesses.get((method, path), [])
+                    if context.cache.extraction_mode is ExtractionMode.RESEARCH
+                    else witnesses.get((method, path), [])
+                )
+                if len(inventory_evidence) != 1:
                     gap(
                         f"{method} {observed[method, path]} lacks an unambiguous supported source declaration."
                     )
                     continue
-                source = evidence[0]
+                source = inventory_evidence[0]
                 findings.append(
                     Violation(
                         severity=Severity.WARNING,
@@ -285,6 +310,7 @@ class ProviderSpecDriftValidator(ContextValidator):
             check_id=self.check_id,
             violations=tuple(findings),
             coverage=tuple(coverage),
+            failure_reason=context.provider_selection_failure,
             notes=(
                 "Current generated → current declared operation inventory and qualified scalar 200 JSON response declarations only; complete schemas, actual serialization and runtime registration are not checked.",
             ),

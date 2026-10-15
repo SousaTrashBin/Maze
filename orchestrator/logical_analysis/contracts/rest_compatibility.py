@@ -80,8 +80,11 @@ class RestCompatibilityValidator(ContextValidator):
 
     async def validate_context(self, context: AnalysisContext) -> ValidationResult:
         target = context.target
-        repository = context.contracts(target)
+        repository = await context.provider_contracts()
         specs = repository.specs
+        selected_sources = {
+            s.service: s.engine.value if s.engine else s.source.value for s in repository.selections
+        }
         findings: list[Violation] = []
         extracted = await context.rest()
         coverage: list[CoverageIssue] = [*extracted.coverage, *repository.coverage]
@@ -114,6 +117,7 @@ class RestCompatibilityValidator(ContextValidator):
                             f"Consumer: {call.source}",
                             f"Producer: {call.destination}",
                             f"Request: {call.method} {call.path}",
+                            f"Provider evidence: {selected_sources.get(call.destination or '', 'unavailable')}",
                         ),
                         rule_id=rule_id
                         or {
@@ -365,5 +369,10 @@ class RestCompatibilityValidator(ContextValidator):
             check_id=self.check_id,
             violations=tuple(findings),
             coverage=tuple(coverage),
+            failure_reason=context.provider_selection_failure,
             capabilities=tuple(c for c in extracted.capabilities if c.check_id == self.check_id),
+            notes=(
+                "Provider evidence: "
+                + ", ".join(f"{s}={kind}" for s, kind in sorted(selected_sources.items())),
+            ),
         )

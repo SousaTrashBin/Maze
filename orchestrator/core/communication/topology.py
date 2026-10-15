@@ -21,6 +21,7 @@ from orchestrator.core.discovery.resolution import ServiceResolver
 from orchestrator.core.discovery.services import Service, discover_services, owner, service_aliases
 from orchestrator.core.integrations.code2dfd import (
     ArchitectureExtraction,
+    ArchitectureOrigin,
     FlowKind,
     extract_code2dfd,
 )
@@ -47,6 +48,12 @@ class ExecutionCondition(StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
+class CallOrigin(StrEnum):
+    NATIVE = "native"
+    CODE2DFD = "code2dfd"
+    SUPPLIED_BINDING = "code2dfd_binding_supplied"
+
+
 @dataclass(frozen=True, slots=True)
 class ServiceCall:
     """A statically recognized call, including unresolved local destinations."""
@@ -58,19 +65,35 @@ class ServiceCall:
     check_id: str
     communication: CommunicationKind = CommunicationKind.UNKNOWN
     condition: ExecutionCondition = ExecutionCondition.UNKNOWN
+    origin: CallOrigin = CallOrigin.NATIVE
 
 
 def architecture_calls(
     facts: ArchitectureExtraction, services: tuple[Service, ...], rest: RestExtraction
 ) -> tuple[ServiceCall, ...]:
-    """Only owned HTTP flows corroborated by supported source declarations enter the graph."""
-    supported = {(c.source, c.file, c.line, c.destination) for c in rest.clients} | {
-        (c.source, c.file, c.line, c.destination) for c in rest.operations
-    }
+    """Owned HTTP flows require source-site and destination evidence, not full contracts."""
+    supported = (
+        {(c.source, c.file, c.line, c.destination) for c in rest.clients}
+        | {(c.source, c.file, c.line, c.destination) for c in rest.operations}
+        | {(c.source, c.file, c.line, c.destination) for c in rest.destination_witnesses}
+    )
     return tuple(
         dict.fromkeys(
             ServiceCall(
-                flow.source, flow.destination, Path(location.file), location.line, "code2dfd.http"
+                flow.source,
+                flow.destination,
+                Path(location.file),
+                location.line,
+                "code2dfd.http",
+                CommunicationKind.SYNCHRONOUS_HTTP
+                if any(
+                    w.file == location.file and w.line == location.line
+                    for w in rest.destination_witnesses
+                )
+                else CommunicationKind.UNKNOWN,
+                origin=CallOrigin.SUPPLIED_BINDING
+                if flow.origin is ArchitectureOrigin.SUPPLIED_BINDING
+                else CallOrigin.CODE2DFD,
             )
             for flow in facts.flows
             for location in flow.locations
@@ -97,7 +120,7 @@ def architecture_call_coverage(
                 CoverageReason.UNSUPPORTED,
                 location.file,
                 location.line,
-                "Code2DFD HTTP relationship lacks a matching supported source HTTP binding and destination; retained as research evidence without an application-call edge.",
+                "Code2DFD HTTP relationship lacks a qualified source HTTP site and destination; retained as research evidence without an application-call edge.",
             )
             for flow in facts.flows
             for location in flow.locations
@@ -117,6 +140,9 @@ async def extract_topology(
 ) -> nx.DiGraph:
     """Extract one topology with provenance without executing target code."""
     target = Path(target_dir).resolve()
+    cache = current_cache(cache)
+    if cache is None or cache.target != target:
+        cache = ExtractionCache(target)
     if inventory is None:
         inventory = discover_services(target, cache=cache)
     services = {service.name: target / service.root for service in inventory}
@@ -216,10 +242,19 @@ async def extract_topology(
         for link in messaging.links
     )
     cache = current_cache(cache)
-    if cache is not None and cache.target == target and cache.use_code2dfd:
+    if cache is not None and cache.target == target and cache.architecture_enabled:
         if cache.architecture is None:
             cache.architecture = await extract_code2dfd(target, inventory, cache=cache)
-        calls.extend(architecture_calls(cache.architecture, inventory, rest))
+        imported = architecture_calls(cache.architecture, inventory, rest)
+        preferred = {(c.source, c.file, c.line, c.destination) for c in imported}
+        recovered = {(c.source, c.file, c.line) for c in imported if c.destination is not None}
+        calls = [
+            c
+            for c in calls
+            if (c.source, c.file, c.line, c.destination) not in preferred
+            and not (c.destination is None and (c.source, c.file, c.line) in recovered)
+        ]
+        calls.extend(imported)
         coverage.extend(architecture_call_coverage(cache.architecture, inventory, rest))
         coverage.extend(cache.architecture.coverage)
     for call in calls:

@@ -1,11 +1,11 @@
 """Dependency recovery evidence, distinct from invocation and runtime correctness."""
 
 from dataclasses import asdict, dataclass
-from enum import StrEnum
 from typing import Any
 
 import networkx as nx
 
+from orchestrator.core.communication.topology import CallOrigin
 from orchestrator.core.discovery.deployment import DestinationKind
 from orchestrator.core.integrations.code2dfd import FlowKind
 from orchestrator.core.results import ValidationResult
@@ -19,12 +19,6 @@ from orchestrator.logical_analysis.graph.cyclic_dependency import cyclic_groups
 from orchestrator.pipeline.preparation.models import PreparedAnalysis
 
 
-class EvidenceOrigin(StrEnum):
-    NATIVE = "native"
-    CODE2DFD = "code2dfd"
-    SUPPLIED_BINDING = "code2dfd_binding_supplied"
-
-
 @dataclass(frozen=True, slots=True)
 class DependencyEvidence:
     source: str
@@ -32,7 +26,7 @@ class DependencyEvidence:
     file: str
     line: int
     check_id: str
-    origin: EvidenceOrigin
+    origin: CallOrigin
     communication: str
     condition: str
     destination_kind: DestinationKind
@@ -130,17 +124,6 @@ def evaluate_topology(
     prepared: PreparedAnalysis, case: LabeledCase | None, result: ValidationResult
 ) -> TopologyEvaluation:
     """Use existing prepared facts; no secondary extraction or configuration parser."""
-    roots = {s.name: s.root for s in prepared.services}
-    selected = (
-        {s.root for s in prepared.cache.deployment_context.services}
-        if prepared.cache.deployment_context
-        else set()
-    )
-    supplied = {
-        (b.source, b.file, b.line)
-        for b in prepared.model.rest.clients
-        if b.check_id == "annotated-http-client" and roots.get(b.source) in selected
-    }
     binding_status = {
         (b.source, b.file, b.line): b.destination_kind for b in prepared.model.rest.clients
     }
@@ -157,13 +140,7 @@ def evaluate_topology(
     evidence = []
     for call in prepared.model.calls:
         file = relative_location(call.file.as_posix(), prepared.cache.target)
-        origin = EvidenceOrigin.NATIVE
-        if call.check_id == "code2dfd.http":
-            origin = (
-                EvidenceOrigin.SUPPLIED_BINDING
-                if (call.source, file, call.line) in supplied
-                else EvidenceOrigin.CODE2DFD
-            )
+        origin = call.origin
         status = (
             DestinationKind.INTERNAL
             if call.destination is not None
@@ -207,7 +184,7 @@ def evaluate_topology(
     imported = {
         (e.source, e.destination, e.file, e.line)
         for e in evidence
-        if e.origin is not EvidenceOrigin.NATIVE
+        if e.origin is not CallOrigin.NATIVE
     }
     relationships = (
         tuple(

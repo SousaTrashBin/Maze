@@ -10,8 +10,10 @@ from typing import TYPE_CHECKING, Any
 import networkx as nx
 
 from orchestrator.core.analysis.cache import ExtractionCache
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.capabilities import EXTRACTION_CHECK_IDS
 from orchestrator.core.communication.topology import (
+    CallOrigin,
     CommunicationKind,
     ExecutionCondition,
     ServiceCall,
@@ -29,7 +31,7 @@ from orchestrator.core.tooling.toolchain import tool_versions
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation.models import PreparedAnalysis
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {
@@ -37,6 +39,7 @@ MODULES = {
     "http": (
         "rest_operations",
         "http_clients",
+        "http_destination_witnesses",
         "client_resilience",
         "java_controllers",
         "java_endpoints",
@@ -69,6 +72,14 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
     target = self.cache.target
     return {
         "schema_version": SCHEMA_VERSION,
+        "extraction_mode": self.cache.extraction_mode,
+        "use_code2dfd": self.cache.use_code2dfd,
+        "generate_providers": self.cache.generate_providers,
+        "generation_manifest": self.cache.generation_manifest.resolve()
+        .relative_to(target)
+        .as_posix()
+        if self.cache.generation_manifest
+        else None,
         "deployment_context": self.cache.deployment_context.metadata()
         if self.cache.deployment_context is not None
         else None,
@@ -87,6 +98,7 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
         "changes": self.changes,
         "rest_operations": [asdict(op) for op in self.model.rest.operations],
         "http_clients": [asdict(client) for client in self.model.rest.clients],
+        "http_destination_witnesses": [asdict(w) for w in self.model.rest.destination_witnesses],
         "client_resilience": [asdict(fact) for fact in self.model.resilience],
         "java_controllers": [asdict(controller) for controller in self.model.rest.controllers],
         "java_endpoints": [asdict(endpoint) for endpoint in self.model.rest.endpoints],
@@ -109,6 +121,7 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
                 "check_id": c.check_id,
                 "communication": c.communication.value,
                 "condition": c.condition.value,
+                "origin": c.origin.value,
             }
             for c in self.model.calls
         ],
@@ -269,7 +282,23 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     baseline = baseline.resolve() if baseline is not None else None
     if (data["baseline_fingerprint"] is not None) != (baseline is not None):
         raise ValueError("Supply the same baseline used during preparation")
-    cache = ExtractionCache(target)
+    cache = ExtractionCache(
+        target, extraction_mode=ExtractionMode(data["extraction_mode"]), providers_ready=True
+    )
+    for key in ("use_code2dfd", "generate_providers"):
+        if data[key] is not None and type(data[key]) is not bool:
+            raise ValueError("Invalid prepared extraction selection")
+    cache.use_code2dfd = data["use_code2dfd"]
+    cache.generate_providers = data["generate_providers"]
+    if data["generation_manifest"] is not None:
+        relative = data["generation_manifest"]
+        if (
+            not isinstance(relative, str)
+            or Path(relative).is_absolute()
+            or ".." in Path(relative).parts
+        ):
+            raise ValueError("Invalid prepared generation manifest path")
+        cache.generation_manifest = contained(target, relative)
     if data["deployment_context"] is not None:
         from orchestrator.core.discovery.deployment import load_context
 
@@ -281,7 +310,6 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     cache.architecture = (
         architecture_from_dict(data["architecture"]) if data["architecture"] is not None else None
     )
-    cache.use_code2dfd = cache.architecture is not None
     for rule, findings in data["scans"].items():
         if rule not in RULES:
             raise ValueError("Unknown prepared rule")
@@ -367,10 +395,13 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
             c["check_id"],
             CommunicationKind(c["communication"]),
             ExecutionCondition(c["condition"]),
+            CallOrigin(c["origin"]),
         )
         for c in data["calls"]
     )
     for call in calls:
+        if (call.check_id == "code2dfd.http") != (call.origin is not CallOrigin.NATIVE):
+            raise ValueError("Prepared call origin disagrees with its evidence")
         contained(target, call.file.as_posix())
     graph.graph["capabilities"] = cache.rest.capabilities
     graph.graph["coverage"] = tuple(
@@ -435,5 +466,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         data["source_revision"],
         ContractSource(data["contract_source"]),
     )
+    cache.declared_contracts = prepared.model.contracts
+    cache.generated_contracts = prepared.model.generated_contracts
     prepared.verify()
     return prepared

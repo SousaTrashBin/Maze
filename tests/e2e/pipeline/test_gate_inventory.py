@@ -25,7 +25,9 @@ class GateInventoryCliTests(unittest.TestCase):
                     timeout=90,
                 )
 
-            run = command("run", "--target", target, "--output", output)
+            run = command(
+                "run", "--target", target, "--output", output, "--extraction-mode", "native"
+            )
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             report_path = output / "logical/report.json"
             original = json.loads(report_path.read_text())
@@ -79,6 +81,8 @@ class GateInventoryCliTests(unittest.TestCase):
 
             run = command(
                 "run",
+                "--extraction-mode",
+                "native",
                 "--target",
                 target,
                 "--output",

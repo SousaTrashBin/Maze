@@ -14,10 +14,42 @@ from orchestrator.core.results import AnalysisReport, Severity, ValidationResult
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.reporting import write_pillar
 from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.markdown import MarkdownReporter
 from orchestrator.reporting.terminal import TextReporter
 
 
 class ReportingTests(unittest.TestCase):
+    def test_missing_generation_inputs_render_incomplete_reports_in_every_view(self):
+        report = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="REST compatibility",
+                    failure_reason="Provider generation selections are missing.",
+                    coverage=(
+                        CoverageIssue(
+                            CoverageReason.MISSING_GENERATION_INPUT,
+                            "producer",
+                            0,
+                            "Select reviewed provider inputs.",
+                        ),
+                    ),
+                ),
+            )
+        )
+        for view in ReportView:
+            with self.subTest(view=view):
+                output = StringIO()
+                TextReporter(view=view).render(report, stream=output)
+                markdown = MarkdownReporter().render(report, view)
+                self.assertIn("Provider generation selections are missing", output.getvalue())
+                self.assertIn("Provider generation selections are missing", markdown)
+                self.assertIn("partial", output.getvalue())
+                if view is not ReportView.OVERVIEW:
+                    self.assertIn(
+                        "Reviewed provider generation inputs unavailable", output.getvalue()
+                    )
+                    self.assertIn("Reviewed provider generation inputs unavailable", markdown)
+
     def test_saved_reports_share_findings_and_preserve_coverage_evidence(self) -> None:
         analysis = AnalysisReport(
             (

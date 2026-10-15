@@ -66,6 +66,7 @@ COVERAGE_LABELS = {
     CoverageReason.UNSUPPORTED_SOURCE: "Source without a supported extractor",
     CoverageReason.DYNAMIC_DESTINATION: "Unresolved destinations or paths",
     CoverageReason.MISSING_CONTRACT: "Contracts or comparisons unavailable",
+    CoverageReason.MISSING_GENERATION_INPUT: "Reviewed provider generation inputs unavailable",
     CoverageReason.AMBIGUOUS_SERVICE: "Ambiguous service or operation identity",
     CoverageReason.UNKNOWN_SCHEMA: "Unresolved payload, media or routing evidence",
 }
