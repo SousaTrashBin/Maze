@@ -35,6 +35,165 @@ class BufFacts:
     coverage: tuple[CoverageIssue, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class RpcMethod:
+    rpc_service: str
+    name: str
+    file: str
+
+    @property
+    def identity(self) -> str:
+        return f"{self.rpc_service}/{self.name}"
+
+
+def _rpc_methods(image: ProtoImage, identity: str | None = None) -> tuple[RpcMethod, ...]:
+    """Validate descriptor identities before comparing operation availability."""
+    try:
+        document: Any = json.loads(image.document)
+    except (ValueError, TypeError) as exc:
+        raise ScanError("Invalid RPC method descriptor document") from exc
+    if not isinstance(document, dict) or not isinstance(document.get("file"), list):
+        raise ScanError("Invalid RPC method descriptor files")
+    if (
+        not image.files
+        or len(image.source_names) != len(image.files)
+        or len(set(image.source_names)) != len(image.source_names)
+        or any(
+            not isinstance(path, str)
+            or not path
+            or Path(path).is_absolute()
+            or ".." in Path(path).parts
+            for path in (*image.files, *image.source_names)
+        )
+    ):
+        raise ScanError("Invalid RPC method source mapping")
+    locations = dict(zip(image.source_names, image.files, strict=True))
+    methods: list[RpcMethod] = []
+    files: set[str] = set()
+    services: set[str] = set()
+    for file in document["file"]:
+        if not isinstance(file, dict) or not isinstance(file.get("name"), str):
+            raise ScanError("Invalid RPC method descriptor file")
+        name = file["name"]
+        if not name or name in files or Path(name).is_absolute() or ".." in Path(name).parts:
+            raise ScanError("Invalid or duplicate RPC descriptor path")
+        files.add(name)
+        package, rows = file.get("package", ""), file.get("service", [])
+        if not isinstance(package, str) or not isinstance(rows, list):
+            raise ScanError("Invalid RPC service inventory")
+        for service in rows:
+            if (
+                not isinstance(service, dict)
+                or not isinstance(service.get("name"), str)
+                or not service["name"]
+            ):
+                raise ScanError("Invalid RPC service name")
+            qualified = ".".join(filter(None, (package, service["name"])))
+            if qualified in services:
+                raise ScanError("Duplicate RPC service identity")
+            services.add(qualified)
+            inventory = service.get("method", [])
+            if not isinstance(inventory, list):
+                raise ScanError("Invalid RPC method inventory")
+            seen: set[str] = set()
+            for method in inventory:
+                if (
+                    not isinstance(method, dict)
+                    or not isinstance(method.get("name"), str)
+                    or not method["name"]
+                    or method["name"] in seen
+                ):
+                    raise ScanError("Invalid or duplicate RPC method identity")
+                seen.add(method["name"])
+                if identity is None or qualified == identity:
+                    if name not in locations:
+                        raise ScanError("RPC method lacks owned source mapping")
+                    methods.append(RpcMethod(qualified, method["name"], locations[name]))
+    if (
+        tuple(sorted(services)) != image.rpc_services
+        or identity is not None
+        and identity not in services
+        or not set(locations).issubset(files)
+    ):
+        raise ScanError("RPC method inventory disagrees with service/source identities")
+    return tuple(sorted(methods, key=lambda method: method.identity))
+
+
+def _method_removals(
+    left: ProtoImage, right: ProtoImage, identity: str, *, severity: Severity
+) -> tuple[Violation, ...]:
+    retained = {method.name for method in _rpc_methods(right, identity)}
+    findings = []
+    for method in _rpc_methods(left, identity):
+        if method.name in retained:
+            continue
+        findings.append(
+            Violation(
+                severity=severity,
+                file=_rpc_service_file(right, identity),
+                line_number=0,
+                line_content=method.identity,
+                rule_id=RuleId.GRPC_METHOD,
+                issue=f"RPC method {method.identity} is absent from {right.service}'s compared contract.",
+                details=(
+                    f"Reference contract: {left.service}; declaration: {method.file}",
+                    f"Compared contracts: {', '.join(right.files)}",
+                    "Operation availability comparison; not a WIRE_JSON encoding finding.",
+                    "Client/server roles and actual invocation remain unresolved."
+                    if severity is Severity.WARNING
+                    else "Baseline method retention policy; deployed consumer use and invocation are not established.",
+                ),
+                presentation=FindingPresentation(
+                    identity=(
+                        "replica" if severity is Severity.WARNING else "baseline",
+                        left.service,
+                        right.service,
+                        method.identity,
+                    ),
+                    title="gRPC method missing from compared contract",
+                    category="RPC method availability",
+                    entities=(
+                        ReportEntity("Reference service", left.service),
+                        ReportEntity("Compared service", right.service),
+                        ReportEntity("RPC method", method.identity),
+                        ReportEntity("Reference declaration", method.file),
+                        ReportEntity("Compared contracts", ", ".join(right.files)),
+                    ),
+                ),
+            )
+        )
+    return tuple(findings)
+
+
+def _rpc_service_file(image: ProtoImage, identity: str) -> str:
+    """Locate the retained service, including a valid service with no methods."""
+    locations = dict(zip(image.source_names, image.files, strict=True))
+    document: Any = json.loads(image.document)
+    for file in document["file"]:
+        for service in file.get("service", []):
+            qualified = ".".join(filter(None, (file.get("package", ""), service["name"])))
+            if qualified == identity:
+                return locations.get(file["name"], f"{image.service} protobuf module")
+    raise ScanError("Compared RPC service is absent from descriptor inventory")
+
+
+async def _validate_image(image: ProtoImage) -> None:
+    """Let pinned Buf validate all descriptor fields, even without a comparison."""
+    _rpc_methods(image)
+    with tempfile.TemporaryDirectory(prefix="maze-buf-validation-") as directory:
+        root = Path(directory)
+        descriptor = root / "image.json"
+        descriptor.write_text(image.document)
+        await run_tool(
+            "buf",
+            "build",
+            str(descriptor),
+            "--as-file-descriptor-set",
+            "--output",
+            str(root / "validated.binpb"),
+        )
+
+
 def proto_source_path(relative: Path) -> Path:
     for prefix in ("src/main/proto", "src/main/protobuf", "proto", "protos"):
         if relative.is_relative_to(prefix):
@@ -121,6 +280,7 @@ async def extract_buf(target: Path, inventory: tuple[Service, ...] | None = None
 async def _compare(
     left: ProtoImage, right: ProtoImage, identity: str, *, severity: Severity
 ) -> tuple[Violation, ...]:
+    availability = _method_removals(left, right, identity, severity=severity)
     with tempfile.TemporaryDirectory(prefix="maze-buf-diff-") as directory:
         root = Path(directory)
         base = root / "base.json"
@@ -223,12 +383,14 @@ async def _compare(
                     ),
                 )
             )
-        return tuple(findings)
+        return (*availability, *findings)
 
 
 async def compare_buf(
     facts: BufFacts,
 ) -> tuple[tuple[Violation, ...], tuple[CoverageIssue, ...], int]:
+    for image in (*facts.images, *facts.baseline_images):
+        await _validate_image(image)
     findings: list[Violation] = []
     coverage = list(facts.coverage)
     compared = 0
