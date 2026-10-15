@@ -60,7 +60,13 @@ jobs:
           uv run --no-sync python -m orchestrator.pipeline run \
             --target tests/fixtures/microservices --baseline tests/fixtures/openapi/baseline \
             --output reports --revision "$GITHUB_SHA" \
-            --chain-length 6 --hub-degree 8 --code2dfd
+            --chain-length 6 --hub-degree 8 --extraction-mode native
+      - name: Exercise default research-engine pipeline
+        run: |
+          uv run --no-sync python -m orchestrator.pipeline run \
+            --target tests/fixtures/labeled/integrations/spring-aligned-clean \
+            --deployment-context tests/fixtures/labeled/integrations/spring-aligned-clean/context.json \
+            --output research-reports --revision "$GITHUB_SHA"
       - name: Publish static report summaries
         if: always()
         run: |
@@ -80,5 +86,7 @@ jobs:
         if: always()
         with:
           name: fixture-pipeline-reports
-          path: reports/
+          path: |
+            reports/
+            research-reports/
           retention-days: 14
