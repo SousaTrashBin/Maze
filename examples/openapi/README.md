@@ -95,7 +95,7 @@ license, third-party notices and [academic citation](https://github.com/MSA-API-
 
 ## Prepared artifacts and formats
 
-Preparation schema 22 defaults to a directory:
+Preparation schema 24 defaults to a directory:
 
 ```text
 prepared/
@@ -149,7 +149,7 @@ Recognized Spring/Quarkus Jackson dependencies establish a bounded default model
 not an observed runtime serializer. JSON-B/competing dependencies, source mapper
 customizations, profiled/excluded dependencies and serializer configuration retain
 gaps. Comments and string/text-block examples do not create mapper evidence.
-Preparation schema 22 preserves typed fields, resolved element types and selected
+Preparation schema 24 preserves typed fields, resolved element types and selected
 serializer evidence; reload rechecks dependency/source applicability without
 rerunning analyzers. Older preparations must be regenerated.
 

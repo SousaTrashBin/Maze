@@ -198,3 +198,5 @@ modules use their direct owners above.
 | `orchestrator.pipeline.java_dependencies` | `orchestrator.pipeline.preparation.java_dependencies` |
 | `orchestrator.pipeline.preparation` | `orchestrator.pipeline.preparation.coordinator` |
 | `orchestrator.pipeline.prepared` | `orchestrator.pipeline.preparation.models` |
+
+Code2DFD headless protocol 2 now requires preparation schema 24; regenerate older bundles.

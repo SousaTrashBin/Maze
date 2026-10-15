@@ -37,7 +37,7 @@ omission counts. Detailed/debug retain every finding and location.
 
 Presentation metadata does not change finding equality, severity, policy or raw
 messages. Canonical `maze:<rule-key>` finding IDs are distinct from validator
-`check_id`s. Pillar schema is **4**; preparation schema is **22**. Incompatible or
+`check_id`s. Pillar schema is **4**; preparation schema is **24**. Incompatible or
 stale preparations/reports must be regenerated. Source excerpts are retained
 snapshots, including verified AST-owned HTTP/path spans for routing disagreements;
 renderers do not reread changed files or infer positions from prose.

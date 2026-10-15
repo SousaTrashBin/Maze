@@ -68,15 +68,19 @@ def architecture_calls(
         (c.source, c.file, c.line, c.destination) for c in rest.operations
     }
     return tuple(
-        ServiceCall(flow.source, flow.destination, Path(flow.file), flow.line, "code2dfd.http")
-        for flow in facts.flows
-        if flow.kind is FlowKind.HTTP
-        and flow.source is not None
-        and flow.file is not None
-        and flow.line > 0
-        and Path(flow.file).suffix == ".java"
-        and owner(flow.file, services) == flow.source
-        and (flow.source, flow.file, flow.line, flow.destination) in supported
+        dict.fromkeys(
+            ServiceCall(
+                flow.source, flow.destination, Path(location.file), location.line, "code2dfd.http"
+            )
+            for flow in facts.flows
+            for location in flow.locations
+            if flow.kind is FlowKind.HTTP
+            and flow.source is not None
+            and location.line > 0
+            and Path(location.file).suffix == ".java"
+            and owner(location.file, services) == flow.source
+            and (flow.source, location.file, location.line, flow.destination) in supported
+        )
     )
 
 
@@ -88,16 +92,18 @@ def architecture_call_coverage(
         for c in architecture_calls(facts, services, rest)
     }
     return tuple(
-        CoverageIssue(
-            CoverageReason.UNSUPPORTED,
-            flow.file,
-            flow.line,
-            "Code2DFD HTTP relationship lacks a matching supported source HTTP binding and destination; retained as research evidence without an application-call edge.",
+        dict.fromkeys(
+            CoverageIssue(
+                CoverageReason.UNSUPPORTED,
+                location.file,
+                location.line,
+                "Code2DFD HTTP relationship lacks a matching supported source HTTP binding and destination; retained as research evidence without an application-call edge.",
+            )
+            for flow in facts.flows
+            for location in flow.locations
+            if flow.kind is FlowKind.HTTP
+            and (flow.source, location.file, location.line, flow.destination) not in admitted
         )
-        for flow in facts.flows
-        if flow.kind is FlowKind.HTTP
-        and flow.file is not None
-        and (flow.source, flow.file, flow.line, flow.destination) not in admitted
     )
 
 

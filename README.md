@@ -69,7 +69,7 @@ disagree with documented 200 schemas. This requires a unique method-specific
 source witness and agreeing generated/source types; unsupported serialization,
 status, media and schema shapes retain coverage limits. It does not establish
 runtime converter output, full schemas, presence or nullability. Preparation
-schema 23 rejects older bundles; regenerate them after this change.
+schema 24 rejects older bundles; regenerate them after this change.
 
 ## Reports and CI decisions
 
@@ -94,7 +94,7 @@ Security and energy reports remain `NOT_IMPLEMENTED` with null metrics; the defa
 policy requires logical analysis. Missing, duplicate, contradictory or wrong-revision
 reports fail validation. Identity checks do not authenticate reports.
 
-Preparation uses **schema 22** and pillar reports **schema 4**. Changed source,
+Preparation uses **schema 24** and pillar reports **schema 4**. Changed source,
 baseline, rules, analyzer code or tool identities require fresh preparation. Scoping
 local findings preserves global topology, coupling and contract context.
 
@@ -152,4 +152,4 @@ work is tracked in [the roadmap](https://github.com/SousaTrashBin/Maze/issues/35
   `OpenApiSpecRepository` lives in `core.contracts.openapi_repository`.
 - Use asynchronous `rest_facts(target)`; low-level `extract_rest` requires explicit services and JavaParser facts.
 - Evaluation accepts manifest **3** and topology manifest **4**. Migrate older labels to explicit rationale, frameworks, findings and coverage. The `grpc` detector uses Buf, including both replica directions and explicit source-binding uncertainty.
-- Regenerate prepared bundles after this cleanup; their fingerprints change even though schema 22 remains unchanged. Historical reports remain records of their original analyzers.
+- Regenerate prepared bundles after analyzer changes. The cleanup kept schema 22; current schema 24 requires new bundles. Historical reports retain their original analyzer identities.

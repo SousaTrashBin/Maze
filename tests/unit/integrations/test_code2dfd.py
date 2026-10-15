@@ -1,6 +1,8 @@
 """External architecture evidence must retain relationship meaning and ownership."""
 
 import copy
+import hashlib
+import json
 import tempfile
 import unittest
 from dataclasses import replace
@@ -16,6 +18,36 @@ from orchestrator.core.integrations.code2dfd import (
 )
 
 
+def protocol_flow(row, locations=None):
+    row = {**row, "origin": "upstream", "metadata_scope": "relationship"}
+    witnesses = (
+        locations
+        if locations is not None
+        else [{"file": row["file"], "line": row["line"], "span": None}]
+    )
+
+    def digest(value):
+        return hashlib.sha256(
+            json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+
+    identity = digest(
+        [
+            row["sender"],
+            row["receiver"],
+            sorted(row["stereotypes"]),
+            row["origin"],
+            row["metadata_scope"],
+            witnesses,
+        ]
+    )
+    return {
+        **row,
+        "relationship_id": identity,
+        "locations": [{**w, "evidence_id": digest([identity, w])} for w in witnesses],
+    }
+
+
 class ArchitectureEvidenceTests(unittest.TestCase):
     def test_relationships_and_unresolved_calls_remain_distinct(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -25,7 +57,7 @@ class ArchitectureEvidenceTests(unittest.TestCase):
             (root / "compose.yaml").write_text("services: {}\n")
             services = (Service("consumer", "consumer"), Service("provider", "provider"))
             data = {
-                "schema_version": 1,
+                "schema_version": 2,
                 "engine": "code2dfd",
                 "nodes": [
                     {
@@ -59,6 +91,7 @@ class ArchitectureEvidenceTests(unittest.TestCase):
                 ],
                 "coverage": [{"file": ".", "line": 0, "detail": "Bounded engine coverage."}],
             }
+            data["flows"] = [protocol_flow(row) for row in data["flows"]]
             facts = parse_engine_output(data, root, services, "source")
             self.assertEqual(
                 [f.kind for f in facts.flows],
@@ -105,7 +138,7 @@ class ArchitectureEvidenceTests(unittest.TestCase):
             root = Path(temporary).resolve()
             facts = parse_engine_output(
                 {
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "engine": "code2dfd",
                     "nodes": [],
                     "flows": [],
@@ -119,3 +152,85 @@ class ArchitectureEvidenceTests(unittest.TestCase):
             self.assertEqual(
                 architecture_calls(facts, (Service("app", "."),), RestExtraction(())), ()
             )
+
+    def test_all_owned_witnesses_are_checked_and_preserved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "consumer").mkdir()
+            for name in ("A", "B"):
+                (root / f"consumer/{name}.java").write_text("class Client {}\n")
+            (root / "provider").mkdir()
+            (root / "provider/C.java").write_text("class Other {}\n")
+            locations = [
+                {"file": f"consumer/{name}.java", "line": 1, "span": [0, 5]} for name in ("A", "B")
+            ]
+            row = protocol_flow(
+                {
+                    "sender": "consumer",
+                    "receiver": "provider",
+                    "stereotypes": ["restful_http"],
+                    "file": "consumer/A.java",
+                    "line": 1,
+                },
+                locations,
+            )
+            data = {
+                "schema_version": 2,
+                "engine": "code2dfd",
+                "nodes": [
+                    {
+                        "name": name,
+                        "root": name,
+                        "stereotypes": ["internal"],
+                        "file": None,
+                        "line": 0,
+                    }
+                    for name in ("consumer", "provider")
+                ],
+                "flows": [row],
+                "coverage": [{"file": ".", "line": 0, "detail": "Bounded."}],
+            }
+            services = (Service("consumer", "consumer"), Service("provider", "provider"))
+            facts = parse_engine_output(data, root, services, "source")
+            self.assertEqual(len(facts.flows[0].locations), 2)
+            rest = RestExtraction(
+                (),
+                clients=tuple(
+                    HttpClientBinding("consumer", "provider", w["file"], 1) for w in locations
+                ),
+            )
+            self.assertEqual(len(architecture_calls(facts, services, rest)), 2)
+            verify_architecture(root, facts, services, "source")
+            for mutation in (
+                "duplicate",
+                "id",
+                "scope",
+                "primary",
+                "foreign",
+                "span",
+                "empty",
+                "version",
+            ):
+                damaged = copy.deepcopy(data)
+                flow = damaged["flows"][0]
+                if mutation == "duplicate":
+                    damaged["flows"].append(copy.deepcopy(flow))
+                elif mutation == "id":
+                    flow["locations"][1]["evidence_id"] = "0" * 64
+                elif mutation == "scope":
+                    flow["metadata_scope"] = "declaration"
+                elif mutation == "primary":
+                    flow["file"] = "consumer/B.java"
+                elif mutation == "foreign":
+                    foreign = [{**w, "file": "provider/C.java"} for w in locations[:1]]
+                    damaged["flows"][0] = protocol_flow(
+                        {**flow, "file": "provider/C.java"}, foreign
+                    )
+                elif mutation == "span":
+                    flow["locations"][0]["span"] = [True, 5]
+                elif mutation == "empty":
+                    flow["locations"] = []
+                else:
+                    damaged["schema_version"] = 1
+                with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                    parse_engine_output(damaged, root, services, "source")

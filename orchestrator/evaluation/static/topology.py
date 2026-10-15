@@ -47,6 +47,11 @@ class RelationshipEvidence:
     line: int
     destination_kind: str
     imported_as_call: bool
+    relationship_id: str
+    evidence_id: str | None
+    span: tuple[int, int] | None
+    origin: str
+    metadata_scope: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,8 +146,9 @@ def evaluate_topology(
     }
     flow_status = (
         {
-            (f.source, f.destination, f.file, f.line): f.destination_kind
+            (f.source, f.destination, location.file, location.line): f.destination_kind
             for f in prepared.model.architecture.flows
+            for location in f.locations
             if f.kind is FlowKind.HTTP
         }
         if prepared.model.architecture
@@ -209,12 +215,20 @@ def evaluate_topology(
                 f.source,
                 f.destination,
                 f.kind.value,
-                f.file,
-                f.line,
+                location.file if location else None,
+                location.line if location else 0,
                 f.destination_kind.value,
-                f.kind is FlowKind.HTTP and (f.source, f.destination, f.file, f.line) in imported,
+                f.kind is FlowKind.HTTP
+                and location is not None
+                and (f.source, f.destination, location.file, location.line) in imported,
+                f.relationship_id,
+                location.evidence_id if location else None,
+                location.span if location else None,
+                f.origin.value,
+                f.metadata_scope.value,
             )
             for f in prepared.model.architecture.flows
+            for location in f.locations or (None,)
         )
         if prepared.model.architecture
         else ()

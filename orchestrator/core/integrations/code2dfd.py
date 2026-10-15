@@ -1,5 +1,6 @@
 """Typed adapter for the pinned Code2DFD fork's local, headless extraction."""
 
+import hashlib
 import json
 import shutil
 import tempfile
@@ -28,6 +29,25 @@ class FlowKind(StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
+class ArchitectureOrigin(StrEnum):
+    UPSTREAM = "upstream"
+    QUARKUS = "quarkus"
+    SUPPLIED_BINDING = "supplied_binding"
+
+
+class MetadataScope(StrEnum):
+    RELATIONSHIP = "relationship"
+    DECLARATION = "declaration"
+
+
+@dataclass(frozen=True, slots=True)
+class ArchitectureLocation:
+    evidence_id: str
+    file: str
+    line: int
+    span: tuple[int, int] | None
+
+
 @dataclass(frozen=True, slots=True)
 class ArchitectureNode:
     name: str
@@ -48,6 +68,10 @@ class ArchitectureFlow:
     stereotypes: tuple[str, ...]
     file: str | None
     line: int
+    relationship_id: str
+    locations: tuple[ArchitectureLocation, ...]
+    origin: ArchitectureOrigin
+    metadata_scope: MetadataScope
     destination_kind: DestinationKind = DestinationKind.UNKNOWN
     resolution_detail: str = ""
 
@@ -82,22 +106,25 @@ def verify_binding_agreement(
     for flow in facts.flows:
         if flow.source not in selected or flow.kind is not FlowKind.HTTP:
             continue
-        key = (flow.source, flow.file, flow.line)
-        if key not in expected or key in observed:
-            raise ValueError("Code2DFD selected HTTP evidence lacks a unique shared binding")
-        binding = expected[key]
-        if (flow.destination, flow.destination_kind, flow.resolution_detail) != (
-            binding.destination,
-            binding.destination_kind,
-            binding.resolution_detail,
-        ) and not (
-            flow.destination is None
-            and flow.destination_kind is DestinationKind.UNKNOWN
-            and flow.resolution_detail
-            == "Explicit destination has no unique recovered engine node."
-        ):
-            raise ValueError("Code2DFD and shared client-binding evidence disagree")
-        observed[key] = flow
+        if flow.origin is not ArchitectureOrigin.SUPPLIED_BINDING:
+            raise ValueError("Selected HTTP evidence must identify supplied bindings")
+        for location in flow.locations:
+            key = (flow.source, location.file, location.line)
+            if key not in expected or key in observed:
+                raise ValueError("Code2DFD selected HTTP evidence lacks a unique shared binding")
+            binding = expected[key]
+            if (flow.destination, flow.destination_kind, flow.resolution_detail) != (
+                binding.destination,
+                binding.destination_kind,
+                binding.resolution_detail,
+            ) and not (
+                flow.destination is None
+                and flow.destination_kind is DestinationKind.UNKNOWN
+                and flow.resolution_detail
+                == "Explicit destination has no unique recovered engine node."
+            ):
+                raise ValueError("Code2DFD and shared client-binding evidence disagree")
+            observed[key] = flow
     for key, binding in expected.items():
         if sum(n.service == binding.source for n in facts.nodes) == 1 and key not in observed:
             raise ValueError("Code2DFD omitted a selected source-owned client binding")
@@ -133,6 +160,61 @@ def _location(file: Any, line: Any, target: Path) -> tuple[str | None, int]:
     return relative.as_posix(), line
 
 
+def _digest(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _flow_locations(row: dict[str, Any], target: Path) -> tuple[ArchitectureLocation, ...]:
+    values = row["locations"]
+    if not isinstance(values, list):
+        raise ValueError("Code2DFD locations must be a list")
+    locations = []
+    for value in values:
+        if not isinstance(value, dict) or set(value) != {"evidence_id", "file", "line", "span"}:
+            raise ValueError("Invalid Code2DFD witness schema")
+        file, line = _location(value["file"], value["line"], target)
+        if file is None:
+            raise ValueError("Code2DFD witness must identify a file")
+        span = value["span"]
+        if span is not None and (
+            not isinstance(span, list)
+            or len(span) != 2
+            or any(type(v) is not int for v in span)
+            or not 0 <= span[0] <= span[1]
+        ):
+            raise ValueError("Invalid Code2DFD witness span")
+        locations.append(
+            ArchitectureLocation(
+                _text(value["evidence_id"]), file, line, tuple(span) if span is not None else None
+            )
+        )
+    plain = [{"file": w.file, "line": w.line, "span": w.span} for w in locations]
+    ordered = sorted(plain, key=lambda w: (w["file"], w["line"], w["span"] or (-1, -1)))
+    if plain != ordered or len(set(locations)) != len(locations):
+        raise ValueError("Code2DFD witnesses must be ordered and distinct")
+    identity = _digest(
+        [
+            row["sender"],
+            row["receiver"],
+            _labels(row["stereotypes"]),
+            row["origin"],
+            row["metadata_scope"],
+            plain,
+        ]
+    )
+    if row["relationship_id"] != identity or any(
+        w.evidence_id != _digest([identity, value])
+        for w, value in zip(locations, plain, strict=True)
+    ):
+        raise ValueError("Code2DFD evidence identity does not match its contents")
+    primary = (locations[0].file, locations[0].line) if locations else (None, 0)
+    if (row["file"], row["line"]) != primary:
+        raise ValueError("Code2DFD primary location disagrees with witnesses")
+    return tuple(locations)
+
+
 def _kind(labels: tuple[str, ...], file: str | None) -> FlowKind:
     # Some upstream broker links also carry restful_http. Preserve their real kind.
     if any("message_" in label for label in labels):
@@ -157,7 +239,7 @@ def parse_engine_output(
     if (
         not isinstance(data, dict)
         or type(data.get("schema_version")) is not int
-        or data["schema_version"] != 1
+        or data["schema_version"] != 2
         or data.get("engine") != "code2dfd"
         or any(not isinstance(data.get(key), list) for key in ("nodes", "flows", "coverage"))
         or not data["coverage"]
@@ -199,11 +281,21 @@ def parse_engine_output(
         return next(iter(candidates)) if len(candidates) == 1 else None
 
     flows: list[ArchitectureFlow] = []
+    relationship_ids: set[str] = set()
     for row in data["flows"]:
         sender = _text(row["sender"])
         receiver = _text(row["receiver"]) if row["receiver"] is not None else None
         file, line = _location(row["file"], row["line"], target)
         labels = _labels(row["stereotypes"])
+        locations = _flow_locations(row, target)
+        relationship_id = _text(row["relationship_id"])
+        if relationship_id in relationship_ids:
+            raise ValueError("Duplicate Code2DFD relationship identity")
+        relationship_ids.add(relationship_id)
+        origin = ArchitectureOrigin(row["origin"])
+        scope = MetadataScope(row["metadata_scope"])
+        if (origin is ArchitectureOrigin.UPSTREAM) != (scope is MetadataScope.RELATIONSHIP):
+            raise ValueError("Code2DFD metadata scope disagrees with its origin")
         source, destination = mapped(sender), mapped(receiver)
         kind = _kind(labels, file)
         status = DestinationKind(
@@ -215,27 +307,53 @@ def parse_engine_output(
         ):
             raise ValueError("Inconsistent Code2DFD destination classification")
         if kind is FlowKind.HTTP and source is not None:
-            if file is None or line < 1 or owner(file, services) != source:
+            if not locations:
                 coverage.append(
                     CoverageIssue(
                         CoverageReason.AMBIGUOUS_SERVICE,
-                        file or ".",
-                        line,
+                        ".",
+                        0,
                         "Code2DFD HTTP flow has no source-owned call evidence; graph edge omitted.",
                     )
                 )
-            elif destination is None:
-                coverage.append(
-                    CoverageIssue(
-                        CoverageReason.DYNAMIC_DESTINATION,
-                        file,
-                        line,
-                        detail or "Code2DFD HTTP destination is external, unresolved or ambiguous.",
+            for witness in locations:
+                if owner(witness.file, services) != source:
+                    raise ValueError("Code2DFD HTTP witness is owned by another service")
+                if witness.line < 1:
+                    coverage.append(
+                        CoverageIssue(
+                            CoverageReason.AMBIGUOUS_SERVICE,
+                            witness.file,
+                            witness.line,
+                            "Code2DFD HTTP witness lacks a known source line; graph edge omitted.",
+                        )
                     )
-                )
+                elif destination is None:
+                    coverage.append(
+                        CoverageIssue(
+                            CoverageReason.DYNAMIC_DESTINATION,
+                            witness.file,
+                            witness.line,
+                            detail
+                            or "Code2DFD HTTP destination is external, unresolved or ambiguous.",
+                        )
+                    )
         flows.append(
             ArchitectureFlow(
-                sender, receiver, source, destination, kind, labels, file, line, status, detail
+                sender,
+                receiver,
+                source,
+                destination,
+                kind,
+                labels,
+                file,
+                line,
+                relationship_id,
+                locations,
+                origin,
+                scope,
+                status,
+                detail,
             )
         )
     for row in data["coverage"]:
@@ -339,6 +457,14 @@ def architecture_from_dict(data: dict[str, Any]) -> ArchitectureExtraction:
                     "kind": FlowKind(f["kind"]),
                     "stereotypes": tuple(f["stereotypes"]),
                     "destination_kind": DestinationKind(f["destination_kind"]),
+                    "locations": tuple(
+                        ArchitectureLocation(
+                            **{**w, "span": tuple(w["span"]) if w["span"] is not None else None}
+                        )
+                        for w in f["locations"]
+                    ),
+                    "origin": ArchitectureOrigin(f["origin"]),
+                    "metadata_scope": MetadataScope(f["metadata_scope"]),
                 }
             )
             for f in data["flows"]
@@ -361,7 +487,7 @@ def verify_architecture(
         raise ValueError("Prepared Code2DFD identity changed; rerun preparation")
     raw = {
         "context_fingerprint": facts.context_fingerprint,
-        "schema_version": 1,
+        "schema_version": 2,
         "engine": "code2dfd",
         "nodes": [
             {key: value for key, value in asdict(n).items() if key != "service"}
