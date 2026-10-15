@@ -49,6 +49,19 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
                 root = Path(directory).resolve()
                 target = root / "source"
                 shutil.copytree(CORPUS / f"{framework}-undocumented", target)
+                # Qualify imports in the isolated subject, without changing labels.
+                provider = target / "producer/src/main/java/example/Provider.java"
+                provider.write_text(
+                    provider.read_text()
+                    .replace(
+                        "import org.springframework.web.bind.annotation.*;",
+                        "import org.springframework.web.bind.annotation.RestController;\nimport org.springframework.web.bind.annotation.GetMapping;",
+                    )
+                    .replace(
+                        "import jakarta.ws.rs.*;",
+                        "import jakarta.ws.rs.Path;\nimport jakarta.ws.rs.Produces;\nimport jakarta.ws.rs.GET;",
+                    )
+                )
                 before = fingerprint(target)
                 prepared = await prepare(
                     target,

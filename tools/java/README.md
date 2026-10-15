@@ -21,6 +21,7 @@ adapter protocol. JSON object member order is not part of that protocol.
 | `maze.facts.FactDocument` | Typed JSON records, observation kinds and receiver states |
 | `maze.facts.AstValues`, `RouteAnnotations` | Bounded AST values and routing/media annotations |
 | `maze.facts.HttpDeclarationExtractor` | Controllers, routes, clients, declared responses and source coverage |
+| `maze.facts.ProviderResponseFacts` | Qualified method identity and bounded scalar/JSON provider declarations |
 | `maze.facts.HttpCallExtractor`, `HttpReceiverResolver` | Loop calls, HTTP calls and receiver provenance |
 | `maze.facts.RequestExtractor` | Request-body and validation facts |
 | `maze.facts.MessagingExtractor` | Messaging bindings and explicit unsupported patterns |
@@ -56,5 +57,11 @@ DTO wire facts include qualified Jackson property names, ignore/access direction
 recursive concrete object/array/List/Set types and explicit unknown elements.
 Beans, inheritance, maps and arbitrary generic DTOs retain limits. Python binds
 those facts to service-owned serializer dependency/customization evidence; the
-Java helper does not establish runtime converter selection. Preparation schema 22
-requires the new fields and rejects incompatible older bundles.
+Java helper does not establish runtime converter selection. Preparation schema 23
+also requires explicit nullable provider method, response-type and media fields;
+native and portable decoders reject missing/malformed fields and older bundles.
+Method identity is independent of scalar eligibility. Scalar comparison requires
+one method-specific source witness, default Jackson context, explicit JSON and a
+generated 200 schema agreeing with the source declaration. Wrappers, status/media
+uncertainty and serializer customization abstain; these are documentation warnings,
+not runtime response guarantees.

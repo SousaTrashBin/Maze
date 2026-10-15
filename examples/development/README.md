@@ -65,9 +65,10 @@ uv run --locked --no-sync python -m unittest tests.unit.analysis.test_analysis_c
 ## Python import migration
 
 Old import paths are removed without compatibility shims. Class names, validator
-methods and command-line behavior remain unchanged. Preparation schema 22 and pillar
-schema 4 remain unchanged, but implementation fingerprints change: regenerate
-prepared artifacts. Historical reports retain their original identities.
+methods and command-line behavior remain unchanged. The package migration itself
+kept preparation schema 22 and pillar schema 4; subsequent provider-response facts
+advance preparation to 23. Regenerate older bundles and stale implementation
+fingerprints. Pillar schema 4 and historical report identities remain unchanged.
 
 Use explicit owners rather than previous convenience exports:
 

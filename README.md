@@ -48,8 +48,8 @@ Select `--all` or at least one group. Each command's `--help` lists its options.
 | Area | Implemented checks | Main boundary |
 | --- | --- | --- |
 | REST | Consumer routes, methods, required parameters and directional request/response shapes | Supported client patterns and owned OpenAPI; bounded Jackson/nested object/collection evidence |
-| Provider documentation | Generated operations missing from declared OpenAPI | Supported source-owned AutoOAS operations; no full implementation/schema agreement |
-| Evolution | OpenAPI baseline changes and Buf gRPC replica/baseline compatibility | Existing contracts; gRPC source client/server roles remain unknown |
+| Provider documentation | Method-specific generated operations missing from declared OpenAPI; qualified scalar 200 JSON drift | Supported source-owned declarations; no full schema or runtime agreement |
+| Evolution | OpenAPI baseline changes, RPC-method availability and Buf WIRE_JSON replica/baseline payload compatibility | Existing contracts; gRPC source client/server roles and actual use remain unknown |
 | Topology | Cycles, long paths, hubs and HTTP calls inside loops | Possible dependencies; no measured traffic, request chains or energy |
 | Coupling | Shared database/library references and hardcoded endpoints | Static identities and declarations; deployment/dependency uncertainty stays explicit |
 | Supporting checks | OpenAPI tooling, protobuf declarations, JSON validation annotations and controller layering | Optional local hygiene; no proof of cross-service failure |
@@ -58,6 +58,18 @@ Service ownership, ambiguous aliases, dynamic configuration and unsupported sour
 retain coverage gaps. Nested wire checks do not establish runtime values, presence,
 nullability, coercion or arbitrary serializer behavior. A clean result applies only
 to the analyzed scope.
+
+OpenAPI evolution findings include conservative source-operation consumer context
+where method, owned route and selected server prefix uniquely match. Declarations
+and call sites are labeled separately; reachability and actual field use remain
+unknown. No local match suppresses an API-wide breaking change.
+
+Provider drift also warns on qualified scalar JSON response declarations that
+disagree with documented 200 schemas. This requires a unique method-specific
+source witness and agreeing generated/source types; unsupported serialization,
+status, media and schema shapes retain coverage limits. It does not establish
+runtime converter output, full schemas, presence or nullability. Preparation
+schema 23 rejects older bundles; regenerate them after this change.
 
 ## Reports and CI decisions
 

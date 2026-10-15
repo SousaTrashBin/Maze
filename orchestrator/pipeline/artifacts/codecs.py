@@ -129,9 +129,15 @@ def decode_http(
         JavaController(**{**row, "fields": tuple(row["fields"])})
         for row in data["java_controllers"]
     )
-    endpoints = tuple(
-        JavaEndpoint(**{**row, "paths": tuple(row["paths"])}) for row in data["java_endpoints"]
-    )
+    endpoints = tuple(JavaEndpoint.parse(row) for row in data["java_endpoints"])
+    for endpoint in endpoints:
+        contained(target, endpoint.file)
+        if (
+            Path(endpoint.file).is_absolute()
+            or owner(endpoint.file, tuple(Service(s["name"], s["root"]) for s in data["services"]))
+            != endpoint.service
+        ):
+            raise ValueError("Prepared Java/HTTP provenance is inconsistent for endpoint")
     loops = tuple(JavaLoopCall(**row) for row in data["java_loops"])
     capabilities = tuple(
         ExtractionCapability(

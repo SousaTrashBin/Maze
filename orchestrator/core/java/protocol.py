@@ -213,23 +213,17 @@ def decode_java(
                     )
                 )
             elif key == "endpoints":
-                if (
-                    not isinstance(row.get("paths"), list)
-                    or not all(isinstance(p, str) for p in row["paths"])
-                    or type(row.get("versioned")) is not bool
-                    or type(row.get("uncertain")) is not bool
-                ):
-                    raise ScanError("JavaParser returned invalid endpoint")
-                endpoints.append(
-                    JavaEndpoint(
-                        service.name,
-                        relative,
-                        row["line"],
-                        tuple(row["paths"]),
-                        row["versioned"],
-                        row["uncertain"],
+                try:
+                    endpoint = JavaEndpoint.parse(
+                        {**row, "file": relative, "service": service.name}
                     )
-                )
+                    if serializer is not SerializerKind.JACKSON:
+                        from dataclasses import replace
+
+                        endpoint = replace(endpoint, response_type=None, response_media=None)
+                    endpoints.append(endpoint)
+                except (TypeError, ValueError) as exc:
+                    raise ScanError("JavaParser returned invalid endpoint") from exc
             elif key == "loops":
                 if (
                     not isinstance(row.get("name"), str)

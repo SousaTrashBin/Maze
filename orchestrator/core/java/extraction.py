@@ -32,7 +32,7 @@ from orchestrator.core.java.models import (
     JavaResponse,
 )
 from orchestrator.core.java.protocol import decode_java
-from orchestrator.core.java.serialization import serializer_context
+from orchestrator.core.java.serialization import SerializerKind, serializer_context
 from orchestrator.core.tooling.toolchain import run_tool
 
 
@@ -42,6 +42,7 @@ def verify_serializers(
     services: tuple[Service, ...],
     *,
     cache: ExtractionCache | None = None,
+    endpoints: tuple[JavaEndpoint, ...] = (),
 ) -> None:
     """Bind saved model selection to the dependency evidence rather than trusting a label."""
     contexts = {s.name: serializer_context(root, s, services, cache=cache) for s in services}
@@ -49,6 +50,12 @@ def verify_serializers(
         kind, evidence = contexts[dto.service]
         if dto.serializer_evidence != evidence or dto.serializer is not kind:
             raise ValueError("Prepared serializer selection disagrees with its source evidence")
+    for endpoint in endpoints:
+        if endpoint.response_type is not None or endpoint.response_media is not None:
+            if contexts[endpoint.service][0] is not SerializerKind.JACKSON:
+                raise ValueError(
+                    "Prepared provider serializer selection disagrees with source evidence"
+                )
 
 
 async def extract_java(
