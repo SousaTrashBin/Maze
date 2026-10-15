@@ -1,0 +1,1 @@
+"""Java behavior checks."""

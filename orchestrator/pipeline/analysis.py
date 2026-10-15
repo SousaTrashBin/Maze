@@ -4,16 +4,16 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from orchestrator.core.base_validator import ValidationScope
-from orchestrator.core.checks import LogicalCheckId
-from orchestrator.core.models import AnalysisReport, AnalysisStatus, LogicalScope, ValidationResult
-from orchestrator.core.runner import run_validators
-from orchestrator.core.services import owner
-from orchestrator.core.settings import LogicalAnalysisSettings
-from orchestrator.core.toolchain import tool_versions
+from orchestrator.core.analysis.base_validator import ValidationScope
+from orchestrator.core.analysis.checks import LogicalCheckId
+from orchestrator.core.analysis.runner import run_validators
+from orchestrator.core.analysis.settings import LogicalAnalysisSettings
+from orchestrator.core.discovery.services import owner
+from orchestrator.core.results import AnalysisReport, AnalysisStatus, LogicalScope, ValidationResult
+from orchestrator.core.tooling.toolchain import tool_versions
 from orchestrator.logical_analysis.registry import build_validators
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
-from orchestrator.pipeline.preparation import PreparedAnalysis
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
 
 
 def scope_result(

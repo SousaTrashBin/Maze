@@ -14,18 +14,18 @@ from tempfile import TemporaryDirectory
 from rich.console import Console
 from rich.text import Text
 
-from orchestrator.core.base_validator import BaseValidator
-from orchestrator.core.models import AnalysisReport, AnalysisStatus, ValidationResult
-from orchestrator.core.runner import run_validators
-from orchestrator.logical_analysis.contract_analysis.buf_compatibility import (
+from orchestrator.core.analysis.base_validator import BaseValidator
+from orchestrator.core.analysis.runner import run_validators
+from orchestrator.core.results import AnalysisReport, AnalysisStatus, ValidationResult
+from orchestrator.logical_analysis.contracts.buf_compatibility import (
     BufCompatibilityValidator,
 )
-from orchestrator.logical_analysis.contract_analysis.openapi_diff import OpenApiDiffValidator
-from orchestrator.logical_analysis.contract_analysis.rest_compatibility import (
+from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
+from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.logical_analysis.graph_analysis.cyclic_dependency import CyclicDependencyValidator
-from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
+from orchestrator.logical_analysis.graph.cyclic_dependency import CyclicDependencyValidator
+from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus

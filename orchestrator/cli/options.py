@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestrator.cli.groups import ReportView
-from orchestrator.logical_analysis.registry import AnalysisGroup as AnalysisGroup
+from orchestrator.logical_analysis.registry import AnalysisGroup
+from orchestrator.reporting.grouping import ReportView
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

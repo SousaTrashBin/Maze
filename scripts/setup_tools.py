@@ -14,8 +14,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.java_tools import JAVA_HELPERS
-from orchestrator.core.toolchain import source_tool_identity
+from orchestrator.core.tooling.java_helpers import JAVA_HELPERS
+from orchestrator.core.tooling.toolchain import source_tool_identity
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / ".tools"

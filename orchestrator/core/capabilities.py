@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 
 if TYPE_CHECKING:
-    from orchestrator.core.services import Service
+    from orchestrator.core.discovery.services import Service
 
 
 class CapabilityStatus(StrEnum):
@@ -81,7 +81,7 @@ def extraction_capabilities(
     BOUNDED records an applicable adapter, not exhaustive construct coverage.
     Unsupported owned source contributes a gap even alongside supported Java.
     """
-    from orchestrator.core.services import IGNORED, owner
+    from orchestrator.core.discovery.services import IGNORED, owner
 
     sources: dict[str, dict[str, str]] = {s.name: {} for s in services}
     for file in sorted(target.rglob("*")):

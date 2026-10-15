@@ -1,0 +1,156 @@
+"""Semgrep process adapter. Raw JSON is decoded into typed findings here."""
+
+import asyncio
+import json
+import shutil
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from orchestrator.core.analysis.base_validator import TargetPath
+from orchestrator.core.analysis.cache import ExtractionCache, current_cache
+from orchestrator.core.presentation import FindingPresentation
+from orchestrator.core.results import Severity, Violation
+from orchestrator.core.rules import RuleId, external_rule_id
+from orchestrator.core.source import read_source_line, source_excerpt
+from orchestrator.core.tooling.errors import ScanError
+
+SCAN_TIMEOUT_SECONDS = 180
+SCAN_EXCLUSIONS = (
+    "**/.github/**",
+    "**/.git/**",
+    "**/src/test/**",
+    "**/tests/**",
+    "**/test/**",
+    "**/target/**",
+    "**/build/**",
+    "**/node_modules/**",
+    "**/.venv/**",
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SemgrepFinding:
+    path: Path
+    line: int
+    message: str
+    severity: Severity
+    check_id: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "path", self.path.resolve())
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "SemgrepFinding":
+        """Convert the external tool's schema at the process boundary."""
+        path = Path(data["path"]).resolve()
+        line = data["start"]["line"]
+        if not isinstance(line, int) or line < 1:
+            raise ValueError("Finding line must be a positive integer")
+        return cls(
+            path=path,
+            line=line,
+            message=str(data["extra"]["message"]),
+            severity=Severity(data["extra"]["severity"]),
+            check_id=str(data["check_id"]),
+        )
+
+    def to_violation(self, *, relative_to: TargetPath | None = None) -> Violation:
+        file = (
+            self.path.relative_to(Path(relative_to).resolve())
+            if relative_to is not None
+            else self.path
+        )
+        return Violation(
+            severity=self.severity,
+            file=str(file),
+            line_number=self.line,
+            line_content=read_source_line(self.path, self.line),
+            issue=self.message,
+            rule_id=(
+                RuleId.HARDCODED_ENDPOINT
+                if self.check_id.rsplit(".", 1)[-1]
+                in {"hardcoded-ip-or-localhost-java", "hardcoded-ip-python", "hardcoded-properties"}
+                else external_rule_id("semgrep", self.check_id.rsplit(".", 1)[-1])
+            ),
+            tool_message=self.message,
+            presentation=FindingPresentation(
+                identity=None,
+                title=self.message,
+                category=self.check_id,
+                sources=tuple(
+                    replace(source, file=str(file))
+                    for source in source_excerpt(self.path.parent, self.path.name, self.line)
+                ),
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SemgrepScan:
+    findings: tuple[SemgrepFinding, ...]
+
+
+async def run_semgrep(
+    target_dir: TargetPath, rules_path: TargetPath, *, cache: ExtractionCache | None = None
+) -> SemgrepScan:
+    cache = current_cache(cache)
+    key = Path(rules_path).name
+    if cache is not None and Path(target_dir).resolve() == cache.target:
+        async with cache.scan_locks.setdefault(key, asyncio.Lock()):
+            if key not in cache.scans:
+                cache.scans[key] = await _scan(target_dir, rules_path)
+            return cache.scans[key]
+    return await _scan(target_dir, rules_path)
+
+
+async def _scan(target_dir: TargetPath, rules_path: TargetPath) -> SemgrepScan:
+    executable = shutil.which("semgrep")
+    if not executable:
+        raise ScanError("Semgrep is not available on PATH. Install the project dependencies.")
+    target = Path(target_dir).resolve()
+    cmd = [
+        executable,
+        "scan",
+        "--config",
+        str(rules_path),
+        "--json",
+        "--quiet",
+        "--metrics=off",
+        "--strict",
+    ]
+    for pattern in SCAN_EXCLUSIONS:
+        cmd.extend(["--exclude", pattern])
+    cmd.append(str(target))
+    process = await asyncio.create_subprocess_exec(
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=SCAN_TIMEOUT_SECONDS)
+    except (TimeoutError, asyncio.CancelledError):
+        if process.returncode is None:
+            process.kill()
+        await process.communicate()
+        raise
+    if process.returncode != 0:
+        # Tool diagnostics may include source containing database credentials.
+        raise ScanError(
+            f"Semgrep failed with exit code {process.returncode}; check rules and target parsing."
+        )
+    try:
+        result = json.loads(stdout)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ScanError("Semgrep returned invalid JSON.") from exc
+    if not isinstance(result, dict) or not isinstance(result.get("results"), list):
+        raise ScanError("Semgrep returned an invalid result structure.")
+    if result.get("errors"):
+        raise ScanError(
+            f"Semgrep reported {len(result['errors'])} scan error(s); analysis is incomplete."
+        )
+    try:
+        return SemgrepScan(
+            tuple(SemgrepFinding.from_json(finding) for finding in result["results"])
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ScanError("Semgrep returned a malformed finding.") from exc

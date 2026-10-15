@@ -35,7 +35,7 @@ Nullable fields retain unknown information; never replace unknown types, media o
 body presence with guessed successful facts. Parse failures remain explicit facts,
 and invalid/ambiguous dependency or compiled inputs terminate the helper.
 
-`orchestrator/core/java_tools.py` defines each helper's source inventory and isolated
+`orchestrator/core/tooling/java_helpers.py` defines each helper's source inventory and isolated
 compiled output under `.tools/classes/<tool>/`. Installation checks hash all source
 modules and all compiled files, including nested classes, with portable relative
 paths. Setup clears each helper's compiled directory before rebuilding. Preparation

@@ -9,18 +9,18 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from orchestrator.core.openapi_generation import GeneratedContract
+    from orchestrator.core.contracts.generation import GeneratedContract
 
-from orchestrator.core.buf_contracts import BufFacts
-from orchestrator.core.code2dfd import ArchitectureExtraction
+from orchestrator.core.communication.http import RestExtraction
+from orchestrator.core.communication.resilience import ClientResilience
+from orchestrator.core.communication.topology import ServiceCall
+from orchestrator.core.contracts.buf import BufFacts
+from orchestrator.core.contracts.protobuf import ProtoBundle
 from orchestrator.core.coverage import CoverageIssue
-from orchestrator.core.java_inputs import JavaAnalysisInputs
-from orchestrator.core.maven import MavenDependency, MavenPlugin
-from orchestrator.core.protobuf import ProtoBundle
-from orchestrator.core.resilience import ClientResilience
-from orchestrator.core.rest import RestExtraction
-from orchestrator.core.services import Service
-from orchestrator.core.topology import ServiceCall
+from orchestrator.core.discovery.maven import MavenDependency, MavenPlugin
+from orchestrator.core.discovery.services import Service
+from orchestrator.core.integrations.code2dfd import ArchitectureExtraction
+from orchestrator.core.java.inputs import JavaAnalysisInputs
 
 
 @dataclass(frozen=True, slots=True)

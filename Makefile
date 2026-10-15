@@ -17,13 +17,13 @@ typecheck:
 	uv run --locked --no-sync mypy
 
 unit:
-	uv run --locked --no-sync python -m unittest discover -s tests/unit -v
+	uv run --locked --no-sync python -m unittest discover -s tests/unit -t . -v
 
 integration:
-	uv run --locked --no-sync python -m unittest discover -s tests/integration -v
+	uv run --locked --no-sync python -m unittest discover -s tests/integration -t . -v
 
 e2e:
-	uv run --locked --no-sync python -m unittest discover -s tests/e2e -v
+	uv run --locked --no-sync python -m unittest discover -s tests/e2e -t . -v
 
 test: unit integration e2e
 

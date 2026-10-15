@@ -6,10 +6,10 @@ from io import StringIO
 from pathlib import Path
 from typing import TextIO
 
-from orchestrator.cli.groups import ReportView
-from orchestrator.cli.markdown import MarkdownReporter, SourceLinks, code, prose
-from orchestrator.cli.reporting import TextReporter
 from orchestrator.pipeline.models import GateDecision, PillarReport
+from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.markdown import MarkdownReporter, SourceLinks, code, prose
+from orchestrator.reporting.terminal import TextReporter
 
 
 def render_pillar(

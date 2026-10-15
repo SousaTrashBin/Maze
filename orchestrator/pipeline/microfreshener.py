@@ -6,18 +6,19 @@ from io import StringIO
 from pathlib import Path
 from time import perf_counter
 
-from orchestrator.cli.groups import ReportView
-from orchestrator.cli.markdown import MarkdownReporter, code, prose
-from orchestrator.cli.reporting import TextReporter
-from orchestrator.core.databases import DatabaseExtraction
-from orchestrator.core.microfreshener import CHECK_ID, SKIPPED_DETECTORS, analyze_microfreshener
-from orchestrator.core.models import AnalysisReport, ValidationResult
-from orchestrator.core.scanner import ScanError
-from orchestrator.core.toolchain import tool_versions
-from orchestrator.logical_analysis.infra_analysis.shared_persistency import (
+from orchestrator.core.integrations.microfreshener.adapter import analyze_microfreshener
+from orchestrator.core.integrations.microfreshener.models import CHECK_ID, SKIPPED_DETECTORS
+from orchestrator.core.persistence.databases import DatabaseExtraction
+from orchestrator.core.results import AnalysisReport, ValidationResult
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import tool_versions
+from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
-from orchestrator.pipeline.preparation import PreparedAnalysis
+from orchestrator.pipeline.preparation.models import PreparedAnalysis
+from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.markdown import MarkdownReporter, code, prose
+from orchestrator.reporting.terminal import TextReporter
 
 
 async def run_pilot(

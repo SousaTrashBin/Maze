@@ -112,17 +112,20 @@ Tests use isolated fixtures and real analyzers; target applications are not exec
 
 | Package | Responsibility |
 | --- | --- |
-| `orchestrator/core` | Typed facts/results, lazy analysis contexts, discovery and adapters |
+| `orchestrator/core` | Shared facts/results and feature packages for analysis, discovery, Java, communication, contracts, persistence, integrations and tooling |
 | `orchestrator/logical_analysis` | Validators |
 | `orchestrator/pipeline` | Preparation, artifact codecs, pillars and policy |
-| `orchestrator/cli` | CLI options and human reports |
-| `orchestrator/evaluation` | Labeled static evaluation and separate runtime evidence |
+| `orchestrator/reporting` | Shared human report selection and terminal/Markdown rendering |
+| `orchestrator/cli` | Native CLI options and execution |
+| `orchestrator/evaluation` | Separate static evaluation and runtime experiment packages |
 
 Built-in validators consume an explicit `AnalysisContext`; `validate(path)` and
 existing `BaseValidator` subclasses remain supported. Native inputs load lazily;
 prepared inputs use the immutable `ApplicationModel`. Reuse them with
 `run_validators(checks, target, context=prepared.analysis_context())`. Preparation,
-domain codecs and human report selection have separate owners.
+domain codecs and human report selection have separate owners. See the
+[development package guide](examples/development/README.md) for ownership,
+extension points, test organization and the complete Python import migration.
 
 Local research documentation and papers are ignored. Public usage and boundaries
 remain documented here and in the linked guides. Pending research and implementation
@@ -131,7 +134,10 @@ work is tracked in [the roadmap](https://github.com/SousaTrashBin/Maze/issues/35
 ## Cleanup migration
 
 - Replace `--debug` with `--view debug` in either CLI.
-- Python callers use `ControllerLayeringValidator` and `core.contracts.OpenApiSpecRepository`.
+- Python import paths have moved without compatibility shims; use the
+  [migration map](examples/development/README.md#python-import-migration).
+  `ControllerLayeringValidator` lives in `logical_analysis.contracts.controller_layering`;
+  `OpenApiSpecRepository` lives in `core.contracts.openapi_repository`.
 - Use asynchronous `rest_facts(target)`; low-level `extract_rest` requires explicit services and JavaParser facts.
 - Evaluation accepts manifest **3** and topology manifest **4**. Migrate older labels to explicit rationale, frameworks, findings and coverage. The `grpc` detector uses Buf, including both replica directions and explicit source-binding uncertainty.
 - Regenerate prepared bundles after this cleanup; their fingerprints change even though schema 22 remains unchanged. Historical reports remain records of their original analyzers.
