@@ -7,15 +7,16 @@ from pathlib import Path
 import networkx as nx
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.communication.http import extract_rest, with_java_facts
 from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.communication.topology import extract_topology
 from orchestrator.core.contracts.buf import extract_buf
 from orchestrator.core.contracts.generation import (
     ContractSource,
-    generate_contracts,
-    generation_coverage,
     generation_requests,
+    verify_generation_context,
 )
 from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
 from orchestrator.core.contracts.protobuf import extract_protobuf
@@ -38,15 +39,26 @@ async def prepare(
     changes: tuple[str, ...] | None = None,
     *,
     generation_manifest: Path | None = None,
-    contract_source: ContractSource = ContractSource.DECLARED,
+    contract_source: ContractSource = ContractSource.AUTO,
     java_dependency_manifest: Path | None = None,
-    use_code2dfd: bool = False,
+    use_code2dfd: bool | None = None,
+    extraction_mode: ExtractionMode = ExtractionMode.RESEARCH,
+    generate_providers: bool | None = None,
     deployment_manifest: Path | None = None,
 ) -> PreparedAnalysis:
     target = target.resolve()
     contract_source = ContractSource(contract_source)
-    if contract_source is ContractSource.GENERATED and generation_manifest is None:
-        raise ValueError("Generated contract selection requires --generate-openapi")
+    extraction_mode = ExtractionMode(extraction_mode)
+    if use_code2dfd and extraction_mode is ExtractionMode.NATIVE:
+        raise ValueError("--code2dfd conflicts with --extraction-mode native")
+    if (
+        contract_source is ContractSource.GENERATED
+        and generation_manifest is None
+        and deployment_manifest is None
+    ):
+        raise ValueError(
+            "Generated contract selection requires --generate-openapi or --deployment-context"
+        )
     if not target.is_dir():
         raise ValueError("Source directory does not exist")
     baseline = baseline.resolve() if baseline is not None else None
@@ -55,6 +67,9 @@ async def prepare(
     before = fingerprint(target)
     baseline_hash = fingerprint(baseline) if baseline else None
     cache = ExtractionCache(target)
+    cache.extraction_mode = extraction_mode
+    cache.generation_manifest = generation_manifest
+    cache.generate_providers = generate_providers
     cache.deployment_context = (
         load_context(target, deployment_manifest) if deployment_manifest else None
     )
@@ -74,39 +89,16 @@ async def prepare(
                 ):
                     raise ValueError("Selected configuration belongs to another service")
                 read_config(target / selected_service.root, cache=cache)
-            if generation_manifest:
-                _, requests = generation_requests(target, services, generation_manifest)
-                roots = {s.name: target / s.root for s in services}
-                for request in requests:
-                    selection = selected.service_for(roots[request.service])
-                    if selection is None or (request.profile, request.framework) != (
-                        selection.profile,
-                        selection.framework,
-                    ):
-                        raise ValueError(
-                            "Generated provider and deployment profile selections disagree"
-                        )
-                    config = read_config(roots[request.service], cache=cache)
-                    prefix = config.get(
-                        "quarkus.http.root-path"
-                        if selection.framework == "quarkus"
-                        else "server.servlet.context-path",
-                        "/",
-                    )
-                    if prefix.rstrip("/") != request.context_path.rstrip("/"):
-                        raise ValueError(
-                            "Generated provider and selected HTTP context paths disagree"
-                        )
+        if generation_manifest is not None:
+            _, requests = generation_requests(target, services, generation_manifest)
+            verify_generation_context(target, services, requests, cache)
         await asyncio.gather(*(run_semgrep(target, rule_path(rule), cache=cache) for rule in RULES))
         cache.java_inputs = select_java_inputs(target, services, java_dependency_manifest)
-        generated = (
-            await generate_contracts(target, services, generation_manifest)
-            if generation_manifest
-            else ()
-        )
         java = await extract_java(target, services, cache=cache)
         rest = extract_rest(target, services, java, cache=cache)
         cache.rest = with_java_facts(rest, java)
+        await AnalysisContext(cache, contract_source=contract_source).ensure_providers()
+        generated = cache.generated_contracts
         cache.resilience = extract_resilience(target, services, java, cache.rest, cache=cache)
         cache.graph = await extract_topology(target, services, cache.rest, java, cache=cache)
         if cache.deployment_context is not None:
@@ -127,10 +119,6 @@ async def prepare(
         repository.load(target)
         if baseline is not None:
             repository.load(baseline)
-        cache.spec_coverage[target] = (
-            *cache.spec_coverage.get(target, ()),
-            *(generation_coverage(c) for c in generated),
-        )
     affected = {s.name for s in services}
     if changes is not None:
         affected = set()

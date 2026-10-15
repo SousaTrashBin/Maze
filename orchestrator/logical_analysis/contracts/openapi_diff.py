@@ -44,6 +44,11 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             replace(issue, detail="Baseline contract: " + issue.detail)
             for issue in baseline_facts.coverage
         )
+        provider_failure = None
+        try:
+            await context.ensure_providers()
+        except Exception as exc:
+            provider_failure = f"Provider source extraction incomplete ({type(exc).__name__}: {exc}); retained declared-contract comparison."
         current_facts = context.contracts(target_dir)
         current = current_facts.specs
         if not baseline and baseline_coverage:
@@ -57,16 +62,22 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             raise ValueError("No OpenAPI specifications found in baseline.")
         operations: tuple[RestOperation, ...] = ()
         rest_coverage: tuple[CoverageIssue, ...] = ()
-        failure_reason = None
+        failure_reason = provider_failure or context.provider_selection_failure
+        if provider_failure:
+            rest_coverage = (CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, provider_failure),)
         try:
             rest = await context.rest()
             operations = rest.operations
-            rest_coverage = rest.coverage
+            rest_coverage = (*rest_coverage, *rest.coverage)
         except Exception as exc:
             # Supplemental extraction must not hide independent contract
             # diagnostics. Cancellation/interrupts are BaseException and propagate.
-            failure_reason = f"Source consumer context incomplete ({type(exc).__name__}: {exc})"
-            rest_coverage = (CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, failure_reason),)
+            consumer_failure = f"Source consumer context incomplete ({type(exc).__name__}: {exc})"
+            failure_reason = "; ".join(filter(None, (failure_reason, consumer_failure)))
+            rest_coverage = (
+                *rest_coverage,
+                CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, consumer_failure),
+            )
         return ValidationResult(
             validator_name=self.name,
             check_id=self.check_id,
@@ -81,5 +92,11 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             failure_reason=failure_reason,
             notes=(
                 "Compared local contracts with pinned oasdiff and added supported source-operation consumer context. Actual invocation, field use and external/unsupported consumers remain unknown.",
+                "Current contract evidence: "
+                + ", ".join(
+                    f"{s.service}={s.engine.value if s.engine else s.source.value}"
+                    for s in current_facts.selections
+                )
+                + "; baseline evidence: declared.",
             ),
         )

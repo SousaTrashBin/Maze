@@ -6,18 +6,25 @@ from types import MappingProxyType
 from typing import Any
 
 from orchestrator.core.capabilities import CapabilityStatus, ExtractionCapability
-from orchestrator.core.communication.http import HttpClientBinding, RestExtraction, RestOperation
+from orchestrator.core.communication.http import (
+    HttpClientBinding,
+    HttpDestinationWitness,
+    RestExtraction,
+    RestOperation,
+)
 from orchestrator.core.communication.resilience import ClientResilience
 from orchestrator.core.contracts.buf import BufFacts, ProtoImage, proto_source_path
 from orchestrator.core.contracts.generation import (
     GeneratedContract,
     GenerationEngine,
     GenerationInput,
+    GenerationSelection,
 )
 from orchestrator.core.contracts.protobuf import ProtoBundle
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.maven import MavenDependency, MavenPlugin, MavenProject
 from orchestrator.core.discovery.services import Service, owner
+from orchestrator.core.integrations.autooas import AutoOasOperation
 from orchestrator.core.java.inputs import (
     JavaAnalysisInputs,
     JavaDependencyArtifact,
@@ -26,6 +33,7 @@ from orchestrator.core.java.inputs import (
     JavaResolutionState,
 )
 from orchestrator.core.java.models import (
+    HttpReceiverKind,
     JavaController,
     JavaDto,
     JavaEndpoint,
@@ -71,6 +79,7 @@ def decode_http(
                 "query_parameters": tuple(op["query_parameters"]),
                 "header_parameters": tuple(op["header_parameters"]),
                 "response_kind": JavaResponseKind(op["response_kind"]),
+                "receiver": HttpReceiverKind(op["receiver"]),
                 "contract_coverage_reason": CoverageReason(op["contract_coverage_reason"])
                 if op["contract_coverage_reason"] is not None
                 else None,
@@ -110,7 +119,13 @@ def decode_http(
     from orchestrator.core.discovery.deployment import DestinationKind
 
     clients = tuple(
-        HttpClientBinding(**{**row, "destination_kind": DestinationKind(row["destination_kind"])})
+        HttpClientBinding(
+            **{
+                **row,
+                "destination_kind": DestinationKind(row["destination_kind"]),
+                "receiver": HttpReceiverKind(row["receiver"]),
+            }
+        )
         for row in data["http_clients"]
     )
     from orchestrator.core.communication.resilience import ClientResilience, ProtectionEvidence
@@ -160,6 +175,7 @@ def decode_http(
         loops,
         payloads,
         capabilities,
+        tuple(HttpDestinationWitness(**row) for row in data["http_destination_witnesses"]),
     )
     for dto in dtos:
         contained(target, dto.file)
@@ -249,6 +265,8 @@ def decode_java(
                 "manifest": GenerationInput(**row["manifest"]),
                 "engine": GenerationEngine(row["engine"]),
                 "coverage": tuple(row["coverage"]),
+                "selection": GenerationSelection(row["selection"]),
+                "operations": tuple(AutoOasOperation.parse(o) for o in row["operations"]),
             }
         )
         for row in data["generated_contracts"]

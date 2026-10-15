@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestrator.core.analysis.policy import ExtractionMode
+from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.logical_analysis.registry import AnalysisGroup
 from orchestrator.reporting.grouping import ReportView
 
@@ -15,7 +17,11 @@ class AnalysisOptions:
     no_color: bool = False
     view: ReportView = ReportView.OVERVIEW
     include_supporting_checks: bool = False
-    use_code2dfd: bool = False
+    use_code2dfd: bool | None = None
+    extraction_mode: ExtractionMode = ExtractionMode.RESEARCH
+    contract_source: ContractSource = ContractSource.AUTO
+    generation_manifest: Path | None = None
+    deployment_manifest: Path | None = None
 
     def __post_init__(self) -> None:
         if self.chain_length < 2:

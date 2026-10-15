@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
+from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from orchestrator.core.analysis.cache import ExtractionCache, current_cache
 from orchestrator.core.coverage import CoverageIssue
@@ -18,6 +20,7 @@ from orchestrator.core.java.inputs import (
     verify_inputs,
 )
 from orchestrator.core.java.models import (
+    HttpReceiverKind,
     JavaClient,
     JavaClientMethod,
     JavaController,
@@ -34,7 +37,11 @@ from orchestrator.core.java.models import (
 )
 from orchestrator.core.java.protocol import decode_java
 from orchestrator.core.java.serialization import SerializerKind, serializer_context
-from orchestrator.core.tooling.toolchain import run_tool
+from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import TIMEOUT_SECONDS, run_tool, tool_command
+
+if TYPE_CHECKING:
+    from orchestrator.core.communication.http import RestExtraction
 
 
 def verify_serializers(
@@ -170,3 +177,81 @@ async def _extract_java(
         tuple(customizations),
         tuple(source_methods),
     )
+
+
+def source_witness_facts(
+    root: Path, services: tuple[Service, ...], files: frozenset[str], cache: ExtractionCache
+) -> JavaFacts:
+    """Revalidate witness-owning services with their full source-resolution context."""
+    cache.verify_java_context()
+    if cache.java is not None:
+        return cache.java
+    if cache.witness_java is not None and files.issubset(cache.witness_java_files):
+        return cache.witness_java
+    files = files | cache.witness_java_files
+    inputs = cache.java_inputs if cache.java_inputs is not None else source_inputs(root, services)
+    verify_inputs(root, inputs, services)
+    methods: list[JavaSourceMethod] = []
+    calls: list[JavaHttpCall] = []
+    parsed_files: set[str] = set()
+    for service, selected in zip(services, inputs, strict=True):
+        if not any(i.path in files for i in selected.sources):
+            continue
+        source_files = [root / i.path for i in selected.sources]
+        parsed_files.update(i.path for i in selected.sources)
+        with tempfile.TemporaryDirectory(prefix="maze-witness-inputs-") as temporary:
+            boundary = Path(temporary) / "inputs.json"
+            boundary.write_text(
+                json.dumps(
+                    {
+                        "source_roots": [str(root / p) for p in selected.source_roots],
+                        "sources": [str(p) for p in source_files],
+                        "dependencies": [str(root / p.path) for p in selected.dependencies],
+                    }
+                )
+            )
+            try:
+                result = subprocess.run(
+                    (*tool_command("javaparser"), str(root / service.root), str(boundary)),
+                    capture_output=True,
+                    timeout=TIMEOUT_SECONDS,
+                    check=True,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ScanError(
+                    "Static source witness verification failed; analysis is incomplete"
+                ) from exc
+            facts = decode_java(
+                json.loads(result.stdout),
+                root,
+                root / service.root,
+                service,
+                services,
+                SerializerKind.UNKNOWN,
+                (),
+            )
+        methods.extend(facts.source_methods)
+        calls.extend(facts.http_calls)
+    verify_inputs(root, inputs, services)
+    cache.witness_java = JavaFacts(http_calls=tuple(calls), source_methods=tuple(methods))
+    cache.witness_java_files = frozenset(parsed_files)
+    return cache.witness_java
+
+
+def verify_http_receivers(
+    root: Path, services: tuple[Service, ...], rest: RestExtraction, cache: ExtractionCache
+) -> None:
+    files = frozenset(w.file for w in rest.destination_witnesses)
+    if not files:
+        return
+    facts = source_witness_facts(root, services, files, cache)
+    counts = Counter((c.file, c.line) for c in facts.http_calls)
+    supported = {
+        (c.file, c.line, c.column, c.name)
+        for c in facts.http_calls
+        if c.receiver is HttpReceiverKind.SUPPORTED and counts[c.file, c.line] == 1
+    }
+    if any((w.file, w.line, w.column, w.name) not in supported for w in rest.destination_witnesses):
+        raise ValueError(
+            "Prepared destination witness disagrees with source HTTP receiver qualification"
+        )

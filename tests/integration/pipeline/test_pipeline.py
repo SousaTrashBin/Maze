@@ -7,6 +7,7 @@ import shutil
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.models import JavaResponseKind
 from orchestrator.core.tooling.semgrep import _scan
@@ -39,7 +40,10 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "orchestrator.core.tooling.semgrep._scan", new=AsyncMock(wraps=_scan)
             ) as scanner:
                 prepared = await prepare(
-                    target, BASELINE, ("payments/src/main/java/InventoryClient.java",)
+                    target,
+                    BASELINE,
+                    ("payments/src/main/java/InventoryClient.java",),
+                    extraction_mode=ExtractionMode.NATIVE,
                 )
                 self.assertEqual(scanner.await_count, 3)
             self.assertEqual(prepared.affected, ("orders", "payments"))
@@ -118,7 +122,9 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             # No usable baseline is one explicit OpenAPI skip, not an extra result.
             empty_baseline = target.parent / "empty-baseline"
             empty_baseline.mkdir()
-            empty_prepared = await prepare(target, empty_baseline)
+            empty_prepared = await prepare(
+                target, empty_baseline, extraction_mode=ExtractionMode.NATIVE
+            )
             empty_report = await analyze(empty_prepared, Pillar.LOGICAL)
             self.assertEqual(len(empty_report.analysis.results), 12)
             skipped_diff = next(

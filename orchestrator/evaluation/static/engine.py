@@ -12,6 +12,7 @@ from typing import Any
 from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.integrations.microfreshener.adapter import analyze_microfreshener
 from orchestrator.core.persistence.databases import DatabaseExtraction
@@ -88,6 +89,7 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
                 try:
                     prepared = await prepare(
                         target,
+                        extraction_mode=ExtractionMode.NATIVE,
                         deployment_manifest=target / case.deployment_context
                         if case.deployment_context
                         else None,
@@ -119,6 +121,7 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
                 try:
                     prepared = await prepare(
                         target,
+                        extraction_mode=ExtractionMode.NATIVE,
                         generation_manifest=target / case.generation_manifest
                         if case.generation_manifest
                         else None,
@@ -142,7 +145,9 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
                 report = await run_validators(
                     (detector_for(isolated),),
                     target,
-                    context=AnalysisContext(ExtractionCache(target)),
+                    context=AnalysisContext(
+                        ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+                    ),
                 )
                 result = report.results[0]
             seconds = perf_counter() - started

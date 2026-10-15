@@ -1,7 +1,8 @@
 """Bounded Java REST call extraction; unsupported expressions remain coverage gaps."""
 
+import hashlib
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -63,6 +64,7 @@ class RestOperation:
     contract_detail: str | None = None
     contract_coverage_reason: CoverageReason | None = None
     routing_sources: tuple[SourceExcerpt, ...] = ()
+    receiver: HttpReceiverKind = HttpReceiverKind.UNKNOWN
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +77,20 @@ class HttpClientBinding:
     column: int = 0
     destination_kind: DestinationKind = DestinationKind.UNKNOWN
     resolution_detail: str = ""
+    receiver: HttpReceiverKind = HttpReceiverKind.UNKNOWN
+
+
+@dataclass(frozen=True, slots=True)
+class HttpDestinationWitness:
+    """Source-qualified destination evidence without a complete consumer contract."""
+
+    source: str
+    destination: str
+    file: str
+    line: int
+    column: int
+    name: str
+    argument_sha256: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +104,7 @@ class RestExtraction:
     loops: tuple[JavaLoopCall, ...] = ()
     payloads: tuple[JavaPayload, ...] = ()
     capabilities: tuple[ExtractionCapability, ...] = ()
+    destination_witnesses: tuple[HttpDestinationWitness, ...] = ()
 
 
 _QUOTED = re.compile(
@@ -109,6 +126,13 @@ _CLIENT_TYPES = {
     "FeignClient": "org.springframework.cloud.openfeign.FeignClient",
     "RegisterRestClient": "org.eclipse.microprofile.rest.client.inject.RegisterRestClient",
 }
+
+
+def literal_destination(argument: str) -> str | None:
+    """Only unescaped string-literal concatenation qualifies independent topology."""
+    if not re.fullmatch(r'"[^"\\\r\n]*"(?:\s*\+\s*"[^"\\\r\n]*")*', argument):
+        return None
+    return "".join(re.findall(r'"([^"\\]*)"', argument))
 
 
 def _uncomment(text: str) -> str:
@@ -729,12 +753,105 @@ def extract_rest(
             clients.extend(bindings)
             coverage.extend(gaps)
     capabilities, applicability_coverage = extraction_capabilities(target, inventory)
+    sites = Counter((c.file, c.line) for c in java.http_calls)
+    witnesses = []
+    for call in java.http_calls:
+        source = owner(call.file, inventory)
+        if (
+            source is None
+            or sites[call.file, call.line] != 1
+            or call.receiver is not HttpReceiverKind.SUPPORTED
+            or call.name not in {"getForObject", "exchange"}
+            or not call.arguments
+        ):
+            continue
+        value = literal_destination(call.arguments[0])
+        destination = resolver.resolve(source, value) if value is not None else None
+        if destination is not None and value is not None:
+            witnesses.append(
+                HttpDestinationWitness(
+                    source,
+                    destination,
+                    call.file,
+                    call.line,
+                    call.column,
+                    call.name,
+                    hashlib.sha256(value.encode()).hexdigest(),
+                )
+            )
     return RestExtraction(
         tuple(operations),
         (*coverage, *applicability_coverage),
         clients=tuple(clients),
         capabilities=capabilities,
+        destination_witnesses=tuple(witnesses),
     )
+
+
+def verify_destinations(
+    target: Path, services: tuple[Service, ...], rest: RestExtraction, *, cache: ExtractionCache
+) -> None:
+    resolver = ServiceResolver(
+        {s.name: read_config(target / s.root, cache=cache) for s in services},
+        aliases=service_aliases(target, services),
+        blocked_aliases=frozenset(s.name for s in read_compose(target).services if s.root is None),
+        cache=cache,
+    )
+    qualified = {
+        (op.source, op.file, op.line, op.column, op.call_name)
+        for op in rest.operations
+        if op.receiver is HttpReceiverKind.SUPPORTED
+    } | {
+        (b.source, b.file, b.line, b.column, "exchange")
+        for b in rest.clients
+        if b.check_id == "rest-exchange" and b.receiver is HttpReceiverKind.SUPPORTED
+    }
+    for witness in rest.destination_witnesses:
+        if (
+            witness.source,
+            witness.file,
+            witness.line,
+            witness.column,
+            witness.name,
+        ) not in qualified:
+            raise ValueError("Prepared destination witness lacks a qualified HTTP receiver")
+        text = _uncomment((target / witness.file).read_text())
+        lines = text.splitlines(keepends=True)
+        if (
+            witness.line > len(lines)
+            or witness.column < 1
+            or owner(witness.file, services) != witness.source
+        ):
+            raise ValueError(
+                "Prepared destination witness has invalid source ownership or location"
+            )
+        prefix = (
+            lines[witness.line - 1]
+            .encode("utf-16-le")[: (witness.column - 1) * 2]
+            .decode("utf-16-le")
+        )
+        start = sum(len(line) for line in lines[: witness.line - 1]) + len(prefix)
+        source_line = _QUOTED.sub(lambda m: " " * len(m[0]), lines[witness.line - 1])
+        if (
+            len(
+                re.findall(
+                    r"\b(?:getForObject|getForEntity|postForObject|postForEntity|put|delete|headForHeaders|optionsForAllow|exchange|execute|patchForObject|retrieve|bodyToMono|bodyToFlux)\s*\(",
+                    source_line,
+                )
+            )
+            != 1
+        ):
+            raise ValueError("Prepared destination witness has ambiguous same-line HTTP sites")
+        candidate = re.match(re.escape(witness.name) + r"\s*\(", text[start:])
+        args = _arguments(text, start + candidate.end()) if candidate else None
+        value = literal_destination(args[0].strip()) if args else None
+        if (
+            witness.name not in {"getForObject", "exchange"}
+            or value is None
+            or hashlib.sha256(value.encode()).hexdigest() != witness.argument_sha256
+            or resolver.resolve(witness.source, value) != witness.destination
+        ):
+            raise ValueError("Prepared destination witness disagrees with source/configuration")
 
 
 def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
@@ -775,7 +892,11 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
         if kind is HttpReceiverKind.OTHER:
             continue
         clients.append(
-            binding if kind is HttpReceiverKind.SUPPORTED else replace(binding, destination=None)
+            replace(
+                binding,
+                receiver=kind,
+                destination=binding.destination if kind is HttpReceiverKind.SUPPORTED else None,
+            )
         )
     for operation in rest.operations:
         if (
@@ -789,6 +910,7 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
             )
             if kind is HttpReceiverKind.OTHER:
                 continue
+            operation = replace(operation, receiver=kind)
             if kind is HttpReceiverKind.UNKNOWN:
                 coverage.append(
                     CoverageIssue(

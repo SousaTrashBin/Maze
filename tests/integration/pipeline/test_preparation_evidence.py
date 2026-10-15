@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 import yaml
 
-from orchestrator.core.analysis.cache import extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.contracts.buf import compare_buf
 from orchestrator.core.results import AnalysisReport, LogicalScope
@@ -95,12 +96,13 @@ service Shop { rpc Kept(Request) returns(Reply); rpc Removed(Request) returns(Re
             shutil.copytree(BASELINE, baseline)
             document = yaml.safe_load((baseline / "orders/openapi.yaml").read_text())
             (baseline / "unknown-service-openapi.json").write_text(json.dumps(document))
-            direct = await OpenApiDiffValidator(baseline).validate(target)
+            with extraction_scope(ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)):
+                direct = await OpenApiDiffValidator(baseline).validate(target)
             self.assertFalse(direct.violations)
             self.assertEqual(len(direct.coverage), 1)
             self.assertEqual(direct.coverage[0].file, "unknown-service-openapi.json")
             self.assertIn("Baseline contract", direct.coverage[0].detail)
-            prepared = await prepare(target, baseline)
+            prepared = await prepare(target, baseline, extraction_mode=ExtractionMode.NATIVE)
             self.assertEqual(len(prepared.model.baseline_contract_coverage), 1)
             artifact = target.parent / "baseline.json"
             prepared.save(artifact)

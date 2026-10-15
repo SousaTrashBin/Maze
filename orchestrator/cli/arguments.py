@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import NoReturn
 
 from orchestrator.cli.options import AnalysisOptions
+from orchestrator.core.analysis.policy import ExtractionMode
+from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.results import Severity
 from orchestrator.logical_analysis.registry import AnalysisGroup
 from orchestrator.reporting.grouping import ReportView
@@ -39,8 +41,22 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
     parser.add_argument(
         "--code2dfd",
         action="store_true",
-        help="Enrich graph analysis with the pinned headless Code2DFD research engine",
+        help="Compatibility alias for research topology (already the default)",
     )
+    parser.add_argument(
+        "--extraction-mode",
+        type=ExtractionMode,
+        choices=list(ExtractionMode),
+        default=ExtractionMode.RESEARCH,
+    )
+    parser.add_argument(
+        "--contract-source",
+        type=ContractSource,
+        choices=list(ContractSource),
+        default=ContractSource.AUTO,
+    )
+    parser.add_argument("--generate-openapi", type=Path)
+    parser.add_argument("--deployment-context", type=Path)
     parser.add_argument(
         "--view",
         type=ReportView,
@@ -77,6 +93,8 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
         parser.error("No validators selected. Use --infra, --contract, --graph, or --all.")
     if args.code2dfd and AnalysisGroup.GRAPH not in groups:
         parser.error("--code2dfd requires --graph or --all.")
+    if args.code2dfd and args.extraction_mode is ExtractionMode.NATIVE:
+        parser.error("--code2dfd conflicts with --extraction-mode native.")
     try:
         return AnalysisOptions(
             target=target,
@@ -87,7 +105,11 @@ def parse_options(argv: Sequence[str] | None = None) -> AnalysisOptions:
             no_color=args.no_color,
             view=args.view,
             include_supporting_checks=args.include_supporting_checks,
-            use_code2dfd=args.code2dfd,
+            use_code2dfd=True if args.code2dfd else None,
+            extraction_mode=args.extraction_mode,
+            contract_source=args.contract_source,
+            generation_manifest=args.generate_openapi,
+            deployment_manifest=args.deployment_context,
         )
     except ValueError as exc:
         parser.error(str(exc))

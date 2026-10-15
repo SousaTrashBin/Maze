@@ -3,20 +3,29 @@
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from orchestrator.core.application import ContractDocument
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.services import Service, owner
-from orchestrator.core.integrations.autooas import generate_autooas
+from orchestrator.core.integrations.autooas import (
+    AutoOasOperation,
+    generate_autooas,
+    parse_operations,
+    source_files,
+)
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import run_tool, tool_versions
 
+if TYPE_CHECKING:
+    from orchestrator.core.analysis.cache import ExtractionCache
+
 
 class ContractSource(StrEnum):
+    AUTO = "auto"
     DECLARED = "declared"
     GENERATED = "generated"
 
@@ -24,6 +33,11 @@ class ContractSource(StrEnum):
 class GenerationEngine(StrEnum):
     SMALLRYE = "smallrye"
     AUTOOAS = "autooas"
+
+
+class GenerationSelection(StrEnum):
+    MANIFEST = "manifest"
+    DEPLOYMENT = "deployment"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +71,8 @@ class GeneratedContract:
     engine: GenerationEngine = GenerationEngine.SMALLRYE
     profile: str = "default"
     coverage: tuple[str, ...] = ()
+    selection: GenerationSelection = GenerationSelection.MANIFEST
+    operations: tuple[AutoOasOperation, ...] = ()
 
     def decode(self) -> dict[str, Any]:
         value = json.loads(self.document)
@@ -207,23 +223,160 @@ def generation_requests(
     return manifest, tuple(requests)
 
 
+def selected_generation_requests(
+    root: Path, services: tuple[Service, ...], cache: "ExtractionCache"
+) -> tuple[GenerationInput | None, tuple[GenerationRequest, ...], tuple[CoverageIssue, ...]]:
+    """Derive requests only from reviewed deployment and owned source selections."""
+    from orchestrator.core.discovery.config import read_config
+    from orchestrator.core.discovery.resolution import expand
+
+    providers = {e.service for e in cache.rest.endpoints} if cache.rest else set()
+    if cache.rest:
+        providers.update(c.service for c in cache.rest.controllers)
+    requests = []
+    coverage = []
+    context = cache.deployment_context
+    inputs = {i.service: i for i in cache.java_inputs or ()}
+    for service in services:
+        if service.name not in providers:
+            continue
+        selection = context.service_for(root / service.root) if context else None
+        source = inputs.get(service.name)
+        detail = "AutoOAS requires reviewed framework/profile/prefix and owned Java sources; supply --generate-openapi or --deployment-context."
+        if selection is None or source is None or not source.sources:
+            coverage.append(
+                CoverageIssue(CoverageReason.MISSING_GENERATION_INPUT, service.root, 0, detail)
+            )
+            continue
+        config = read_config(root / service.root, cache=cache)
+        key = (
+            "quarkus.http.root-path"
+            if selection.framework == "quarkus"
+            else "server.servlet.context-path"
+        )
+        prefix = expand(config, config.get(key, "/"))
+        other_prefixes = (
+            ("quarkus.rest.path", "quarkus.resteasy.path", "quarkus.resteasy-reactive.path")
+            if selection.framework == "quarkus"
+            else ("spring.mvc.servlet.path", "spring.webflux.base-path")
+        )
+        if (
+            prefix is None
+            or not re.fullmatch(r"/[A-Za-z0-9._~!&'()*+,;=:@%/-]*", prefix)
+            or prefix.startswith("//")
+            or any(config.get(k, "/") != "/" for k in other_prefixes)
+        ):
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.MISSING_GENERATION_INPUT,
+                    service.root,
+                    0,
+                    "AutoOAS deployment prefix is unresolved or composed; supply an explicit generation manifest.",
+                )
+            )
+            continue
+        requests.append(
+            GenerationRequest(
+                service.name,
+                GenerationEngine.AUTOOAS,
+                selection.framework,
+                tuple(i.path for i in source.sources),
+                (),
+                "Reviewed deployment and owned Java source inputs; no target build or execution",
+                prefix,
+                selection.profile,
+            )
+        )
+    manifest = input_identity(root, context.manifest) if context else None
+    return manifest, tuple(requests), tuple(coverage)
+
+
+def generation_selection_coverage(
+    services: tuple[Service, ...], generated_services: frozenset[str], cache: "ExtractionCache"
+) -> tuple[CoverageIssue, ...]:
+    if cache.generation_manifest is None:
+        return selected_generation_requests(cache.target, services, cache)[2]
+    providers = {e.service for e in cache.rest.endpoints} if cache.rest else set()
+    if cache.rest:
+        providers.update(c.service for c in cache.rest.controllers)
+    return tuple(
+        CoverageIssue(
+            CoverageReason.MISSING_GENERATION_INPUT,
+            s.root,
+            0,
+            "Provider is absent from explicit generation selection; declared documentation and native witnesses remain partial evidence.",
+        )
+        for s in services
+        if s.name in providers - generated_services
+    )
+
+
+def verify_generation_context(
+    root: Path,
+    services: tuple[Service, ...],
+    requests: tuple[GenerationRequest, ...],
+    cache: "ExtractionCache | None",
+) -> None:
+    from orchestrator.core.discovery.config import read_config
+    from orchestrator.core.discovery.resolution import expand
+
+    if cache is None or cache.deployment_context is None:
+        return
+    context = cache.deployment_context
+    context.verify()
+    roots = {s.name: root / s.root for s in services}
+    for request in requests:
+        selection = context.service_for(roots[request.service])
+        if selection is None or (request.profile, request.framework) != (
+            selection.profile,
+            selection.framework,
+        ):
+            raise ValueError("Generated provider and deployment profile selections disagree")
+        config = read_config(roots[request.service], cache=cache)
+        key = (
+            "quarkus.http.root-path"
+            if selection.framework == "quarkus"
+            else "server.servlet.context-path"
+        )
+        prefix = expand(config, config.get(key, "/"))
+        if prefix.rstrip("/") != request.context_path.rstrip("/"):
+            raise ValueError("Generated provider and selected HTTP context paths disagree")
+
+
 async def generate_contracts(
-    root: Path, services: tuple[Service, ...], manifest_path: Path
+    root: Path,
+    services: tuple[Service, ...],
+    manifest_path: Path | None,
+    *,
+    cache: "ExtractionCache | None" = None,
 ) -> tuple[GeneratedContract, ...]:
     root = root.resolve()
-    manifest, requests = generation_requests(root, services, manifest_path)
+    manifest: GenerationInput | None
+    selection = GenerationSelection.MANIFEST
+    if manifest_path is not None:
+        manifest, requests = generation_requests(root, services, manifest_path)
+    elif cache is not None:
+        selection = GenerationSelection.DEPLOYMENT
+        manifest, requests, _ = selected_generation_requests(root, services, cache)
+        if manifest is None:
+            return ()
+    else:
+        raise ValueError("Generation requires reviewed inputs")
+    verify_generation_context(root, services, requests, cache)
     result = []
     for request in requests:
         paths = (*request.sources, *request.dependencies)
         suffix = ".java" if request.engine is GenerationEngine.AUTOOAS else ".class"
         identities = tuple(input_identity(root, p, suffix=suffix) for p in paths)
         coverage: tuple[str, ...] = ()
+        operations: tuple[AutoOasOperation, ...] = ()
         if request.engine is GenerationEngine.AUTOOAS:
             generated = await generate_autooas(
                 root, request.sources, request.framework, request.context_path, request.profile
             )
             schema = json.loads(generated.document)
             coverage = generated.coverage
+            operations = generated.operations
         else:
             output = await run_tool(
                 "smallrye",
@@ -247,6 +400,7 @@ async def generate_contracts(
             raise ScanError(f"{request.engine} returned no supported OpenAPI operations")
         schema.setdefault("info", {"title": request.service, "version": "generated"})
         document = ContractDocument.from_schema(request.service, schema)
+        assert manifest is not None
         result.append(
             GeneratedContract(
                 request.service,
@@ -260,18 +414,30 @@ async def generate_contracts(
                 request.engine,
                 request.profile,
                 coverage,
+                selection,
+                operations,
             )
         )
     return tuple(result)
 
 
 def verify_generated(
-    root: Path, contracts: tuple[GeneratedContract, ...], services: tuple[Service, ...]
+    root: Path,
+    contracts: tuple[GeneratedContract, ...],
+    services: tuple[Service, ...],
+    *,
+    cache: "ExtractionCache | None" = None,
 ) -> None:
     if len({c.service for c in contracts}) != len(contracts):
         raise ValueError("Duplicate generated contract owner")
     for contract in contracts:
-        manifest, requests = generation_requests(root, services, root / contract.manifest.path)
+        if contract.selection is GenerationSelection.DEPLOYMENT:
+            if cache is None:
+                raise ValueError("Deployment-derived generation lacks reviewed context")
+            manifest, requests, _ = selected_generation_requests(root, services, cache)
+        else:
+            manifest, requests = generation_requests(root, services, root / contract.manifest.path)
+        verify_generation_context(root, services, requests, cache)
         request = next((r for r in requests if r.service == contract.service), None)
         if (
             request is None
@@ -290,8 +456,52 @@ def verify_generated(
                 isinstance(c, str) and c.strip() for c in contract.coverage
             ):
                 raise ValueError("Generated AutoOAS evidence lacks coverage")
+            parse_operations(
+                [asdict(o) for o in contract.operations],
+                source_files(root, request.sources),
+                contract.decode(),
+            )
+            if any(
+                owner(o.file, services) != contract.service
+                or o.line > len((root / o.file).read_text().splitlines())
+                for o in contract.operations
+            ):
+                raise ValueError("Generated operation source is not owned by its provider")
+            from orchestrator.core.analysis.cache import ExtractionCache
+            from orchestrator.core.java.extraction import source_witness_facts
+
+            facts = source_witness_facts(
+                root,
+                services,
+                frozenset(o.file for o in contract.operations),
+                cache if cache is not None else ExtractionCache(root),
+            )
+            for operation in contract.operations:
+                methods = [
+                    m
+                    for m in facts.source_methods
+                    if (m.file, m.line, m.declaring_type.replace("$", "."))
+                    == (operation.file, operation.line, operation.declaring_type.replace("$", "."))
+                ]
+                signature = operation.method_signature
+                parameters = signature.partition("(")[2].removesuffix(")")
+                arity = len(parameters.split(",")) if parameters else 0
+                if not any(
+                    signature.split("(", 1)[0] == method.name
+                    and arity == method.parameter_count
+                    and (
+                        method.signature is None
+                        or method.signature.replace("$", ".") == signature.replace("$", ".")
+                    )
+                    for method in methods
+                ):
+                    raise ValueError(
+                        "Generated operation witness disagrees with its qualified source method"
+                    )
         elif contract.coverage:
             raise ValueError("SmallRye evidence contains unknown generator metadata")
+        elif contract.operations:
+            raise ValueError("SmallRye evidence cannot claim source witnesses")
         suffix = ".java" if request.engine is GenerationEngine.AUTOOAS else ".class"
         if any(input_identity(root, i.path, suffix=suffix) != i for i in contract.inputs):
             raise ValueError("Generated OpenAPI input changed; rerun preparation")

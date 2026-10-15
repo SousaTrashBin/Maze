@@ -2,19 +2,24 @@
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.application import ApplicationModel, ContractDocument, MavenModule
+from orchestrator.core.communication.http import verify_destinations
 from orchestrator.core.communication.resilience import verify_resilience
 from orchestrator.core.communication.topology import architecture_call_coverage, architecture_calls
 from orchestrator.core.contracts.buf import BufFacts
 from orchestrator.core.contracts.generation import (
     ContractSource,
     generation_coverage,
+    generation_requests,
+    generation_selection_coverage,
+    selected_generation_requests,
     verify_generated,
 )
 from orchestrator.core.discovery.deployment import context_coverage
@@ -38,7 +43,7 @@ class PreparedAnalysis:
     baseline: Path | None
     sample: str = "local"
     source_revision: str = "local"
-    contract_source: ContractSource = ContractSource.DECLARED
+    contract_source: ContractSource = ContractSource.AUTO
 
     @property
     def services(self) -> tuple[Service, ...]:
@@ -51,13 +56,17 @@ class PreparedAnalysis:
         return hashlib.sha256(canonical.encode()).hexdigest()
 
     def analysis_context(self) -> AnalysisContext:
-        cache = ExtractionCache(self.cache.target, deployment_context=self.cache.deployment_context)
+        cache = ExtractionCache(
+            self.cache.target,
+            deployment_context=self.cache.deployment_context,
+            extraction_mode=self.cache.extraction_mode,
+        )
         cache.scans.update(self.cache.scans)
         cache.java_inputs = self.model.java_inputs
         cache.java_services = self.model.services
         cache.java_fingerprint = tuple(i.fingerprint for i in self.model.java_inputs)
         return AnalysisContext(
-            cache, self.model, self.baseline, self.contract_source is ContractSource.GENERATED
+            cache, self.model, self.baseline, contract_source=self.contract_source
         )
 
     def validator_cache(self) -> ExtractionCache:
@@ -65,7 +74,52 @@ class PreparedAnalysis:
         return self.analysis_context().legacy_cache()
 
     def verify(self) -> None:
-        from orchestrator.core.java.extraction import verify_serializers
+        from orchestrator.core.java.extraction import verify_http_receivers, verify_serializers
+
+        if fingerprint(self.cache.target) != self.source_fingerprint:
+            raise ValueError("Prepared source changed; rerun preparation")
+        if rules_fingerprint() != self.rule_fingerprint:
+            raise ValueError("Prepared rules changed; rerun preparation")
+        if self.baseline is not None and fingerprint(self.baseline) != self.baseline_fingerprint:
+            raise ValueError("Prepared baseline changed; rerun preparation")
+        if self.cache.architecture_enabled != (self.model.architecture is not None):
+            raise ValueError("Prepared architecture evidence disagrees with extraction selection")
+        generation_enabled = (
+            self.cache.generate_providers
+            if self.cache.generate_providers is not None
+            else self.cache.extraction_mode is ExtractionMode.RESEARCH
+        )
+        if self.cache.generation_manifest is not None:
+            _, requests = generation_requests(
+                self.cache.target, self.services, self.cache.generation_manifest
+            )
+        elif generation_enabled:
+            _, requests, _ = selected_generation_requests(
+                self.cache.target, self.services, self.cache
+            )
+        else:
+            requests = ()
+        if {r.service for r in requests} != {c.service for c in self.model.generated_contracts}:
+            raise ValueError(
+                "Prepared provider inventory disagrees with reviewed generation selection"
+            )
+        selection_cache = replace(
+            self.cache,
+            rest=self.model.rest,
+            java_inputs=self.model.java_inputs,
+            java_services=self.services,
+        )
+        missing = (
+            generation_selection_coverage(
+                self.services,
+                frozenset(c.service for c in self.model.generated_contracts),
+                selection_cache,
+            )
+            if (self.cache.generation_manifest or generation_enabled)
+            else ()
+        )
+        if any(issue not in self.model.contract_coverage for issue in missing):
+            raise ValueError("Prepared provider selection coverage is incomplete")
 
         verify_serializers(
             self.cache.target,
@@ -75,6 +129,8 @@ class PreparedAnalysis:
             endpoints=self.model.rest.endpoints,
         )
         verify_resilience(self.cache.target, self.services, self.model.rest, self.model.resilience)
+        verify_destinations(self.cache.target, self.services, self.model.rest, cache=self.cache)
+        verify_http_receivers(self.cache.target, self.services, self.model.rest, self.cache)
         if self.cache.deployment_context is not None:
             self.cache.deployment_context.verify()
             if any(
@@ -82,8 +138,6 @@ class PreparedAnalysis:
                 for c in context_coverage(self.cache.deployment_context)
             ):
                 raise ValueError("Prepared deployment coverage is incomplete")
-        if fingerprint(self.cache.target) != self.source_fingerprint:
-            raise ValueError("Prepared source changed; rerun preparation")
         for operation in self.model.rest.operations:
             for source in operation.routing_sources:
                 if source.line < operation.line or source_excerpt(
@@ -94,12 +148,16 @@ class PreparedAnalysis:
                     end_line=source.line + len(source.content.splitlines()) - 1,
                 ) != (source,):
                     raise ValueError("Prepared REST routing excerpt disagrees with its source")
-        if rules_fingerprint() != self.rule_fingerprint:
-            raise ValueError("Prepared rules changed; rerun preparation")
-        if self.baseline is not None and fingerprint(self.baseline) != self.baseline_fingerprint:
-            raise ValueError("Prepared baseline changed; rerun preparation")
-        verify_generated(self.cache.target, self.model.generated_contracts, self.services)
+        verify_generated(
+            self.cache.target, self.model.generated_contracts, self.services, cache=self.cache
+        )
         verify_java_inputs(self.cache.target, self.model.java_inputs, self.services)
+        if any(
+            issue not in self.model.rest.coverage or issue not in self.model.coverage
+            for inputs in self.model.java_inputs
+            for issue in dependency_coverage(inputs)
+        ):
+            raise ValueError("Prepared Java dependency coverage is incomplete")
         if self.model.architecture is not None:
             verify_architecture(
                 self.cache.target,
@@ -133,12 +191,6 @@ class PreparedAnalysis:
                 raise ValueError("Prepared Code2DFD graph evidence or coverage is inconsistent")
         elif any(c.check_id == "code2dfd.http" for c in self.model.calls):
             raise ValueError("Prepared Code2DFD calls lack engine evidence")
-        if any(
-            issue not in self.model.rest.coverage or issue not in self.model.coverage
-            for inputs in self.model.java_inputs
-            for issue in dependency_coverage(inputs)
-        ):
-            raise ValueError("Prepared Java dependency coverage is incomplete")
         if any(
             generation_coverage(c) not in self.model.contract_coverage
             for c in self.model.generated_contracts

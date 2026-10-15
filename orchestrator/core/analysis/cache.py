@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from orchestrator.core.analysis.policy import ExtractionMode
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -43,12 +45,19 @@ class ExtractionCache:
     buf: BufFacts | None = None
     spec_coverage: dict[Path, tuple[CoverageIssue, ...]] = field(default_factory=dict)
     graph: nx.DiGraph | None = None
-    use_code2dfd: bool = False
+    use_code2dfd: bool | None = None
+    extraction_mode: ExtractionMode = ExtractionMode.RESEARCH
+    generation_manifest: Path | None = None
+    generate_providers: bool | None = None
+    providers_ready: bool = False
+    provider_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     architecture: ArchitectureExtraction | None = None
     resilience: tuple[ClientResilience, ...] = ()
     declared_contracts: tuple[ContractDocument, ...] = ()
     generated_contracts: tuple[GeneratedContract, ...] = ()
     java: JavaFacts | None = None
+    witness_java: JavaFacts | None = None
+    witness_java_files: frozenset[str] = frozenset()
     java_services: tuple[Service, ...] = ()
     java_inputs: tuple[JavaAnalysisInputs, ...] | None = None
     java_fingerprint: tuple[str, ...] = ()
@@ -56,6 +65,14 @@ class ExtractionCache:
     rest_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     graph_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     scan_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
+
+    @property
+    def architecture_enabled(self) -> bool:
+        return (
+            self.use_code2dfd
+            if self.use_code2dfd is not None
+            else self.extraction_mode is ExtractionMode.RESEARCH
+        )
 
     def verify_java_context(self) -> None:
         """Cached derived facts must not hide changed dependency or source inputs."""

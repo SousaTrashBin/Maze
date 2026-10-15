@@ -52,13 +52,15 @@ class ApiVersioningValidator(ContractAnalysisValidator):
         versioned = self._versioned_services(target, context=context)
         services = context.services()
         facts = await context.rest()
+        endpoints = await context.provider_inventory()
         coverage = [
             c
             for c in facts.coverage
             if "JavaParser" in c.detail or c.reason is CoverageReason.UNSUPPORTED_SOURCE
         ]
+        coverage.extend(context.contract_coverage)
         violations = []
-        for endpoint in facts.endpoints:
+        for endpoint in endpoints:
             service_root = next(
                 (target / s.root for s in services if s.name == endpoint.service), target
             )
@@ -118,6 +120,7 @@ class ApiVersioningValidator(ContractAnalysisValidator):
             capabilities=tuple(c for c in facts.capabilities if c.check_id == self.check_id),
             violations=tuple(violations),
             coverage=tuple(coverage),
+            failure_reason=context.provider_selection_failure,
             notes=(
                 "Version checks support numeric URI segments, X-API-Version/API-Version/Version routing conditions, and versioned media types; custom strategies remain outside this bounded policy.",
             ),

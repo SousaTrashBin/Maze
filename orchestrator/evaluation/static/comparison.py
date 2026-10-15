@@ -10,6 +10,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.contracts.generation import (
     ContractSource,
@@ -91,6 +92,10 @@ async def compare(
                 try:
                     prepared = await prepare(
                         target,
+                        generate_providers=generated,
+                        extraction_mode=ExtractionMode.NATIVE
+                        if variant is Variant.NATIVE
+                        else ExtractionMode.RESEARCH,
                         use_code2dfd=variant in {Variant.CODE2DFD, Variant.COMBINED},
                         generation_manifest=target / case.generation_manifest
                         if generated and case.generation_manifest

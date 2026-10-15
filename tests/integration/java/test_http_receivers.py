@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.capabilities import CapabilityStatus, extraction_capabilities
 from orchestrator.core.communication.http import extract_rest, rest_facts, with_java_facts
 from orchestrator.core.coverage import CoverageReason
@@ -167,7 +168,8 @@ paths:
             result = await RestCompatibilityValidator().validate(target)
             self.assertFalse(result.coverage)
             self.assertFalse(result.violations)
-            graph = await GraphAnalysisValidator.get_graph(target)
+            with extraction_scope(ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)):
+                graph = await GraphAnalysisValidator.get_graph(target)
             self.assertFalse(graph.graph["coverage"])
             self.assertFalse(graph.graph["calls"])
 

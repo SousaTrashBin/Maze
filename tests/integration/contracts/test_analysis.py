@@ -4,6 +4,8 @@ import unittest
 
 import yaml
 
+from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.communication.http import rest_facts
 from orchestrator.core.contracts.protobuf import extract_protobuf
 from orchestrator.core.results import AnalysisStatus, Severity
@@ -36,7 +38,8 @@ class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(bundle.coverage)
             self.assertEqual(bundle.contracts, ())
             validator = OpenApiDiffValidator(BASELINE)
-            compatible = await validator.validate(target)
+            with extraction_scope(ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)):
+                compatible = await validator.validate(target)
             self.assertIs(compatible.status, AnalysisStatus.PASSED)
             self.assertEqual(compatible.violations_count, 0)
             path = target / "orders/src/main/resources/openapi.yaml"
@@ -49,7 +52,8 @@ class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ]["schema"]
             response["properties"]["state"]["enum"] = ["pending", "paid"]
             path.write_text(yaml.safe_dump(spec))
-            breaking = await validator.validate(target)
+            with extraction_scope(ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)):
+                breaking = await validator.validate(target)
             self.assertIs(breaking.status, AnalysisStatus.FAILED)
             self.assertEqual(breaking.violations_count, 3)
             self.assertTrue(all(v.severity is Severity.ERROR for v in breaking.violations))
