@@ -352,6 +352,36 @@ class JavaClient:
 
 
 @dataclass(frozen=True, slots=True)
+class JavaSourceMethod:
+    file: str
+    line: int
+    declaring_type: str
+    name: str
+    parameter_count: int
+    signature: str | None
+
+    @classmethod
+    def parse(cls, value: Any) -> JavaSourceMethod:
+        if (
+            not isinstance(value, dict)
+            or set(value)
+            != {"file", "line", "declaring_type", "name", "parameter_count", "signature"}
+            or any(
+                not isinstance(value[k], str) or not value[k]
+                for k in ("file", "declaring_type", "name")
+            )
+            or type(value["line"]) is not int
+            or value["line"] < 1
+            or type(value["parameter_count"]) is not int
+            or value["parameter_count"] < 0
+            or value["signature"] is not None
+            and not isinstance(value["signature"], str)
+        ):
+            raise ValueError("Invalid Java source method witness")
+        return cls(**value)
+
+
+@dataclass(frozen=True, slots=True)
 class JavaFacts:
     dtos: tuple[JavaDto, ...] = ()
     responses: tuple[JavaResponse, ...] = ()
@@ -366,3 +396,4 @@ class JavaFacts:
     client_methods: tuple[JavaClientMethod, ...] = ()
     clients: tuple[JavaClient, ...] = ()
     customizations: tuple[CoverageIssue, ...] = ()
+    source_methods: tuple[JavaSourceMethod, ...] = ()

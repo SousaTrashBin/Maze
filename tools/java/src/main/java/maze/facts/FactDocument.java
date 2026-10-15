@@ -18,6 +18,9 @@ final class FactDocument {
   @SerializedName("http_calls")
   final List<HttpCall> httpCalls = new ArrayList<>();
 
+  @SerializedName("source_methods")
+  final List<SourceMethod> sourceMethods = new ArrayList<>();
+
   final List<Client> clients = new ArrayList<>();
   final List<Coverage> customizations = new ArrayList<>();
   final List<Coverage> coverage = new ArrayList<>();
@@ -91,6 +94,14 @@ final class FactDocument {
       String name,
       HttpReceiverKind receiver,
       List<String> arguments) {}
+
+  record SourceMethod(
+      String file,
+      int line,
+      @SerializedName("declaring_type") String declaringType,
+      String name,
+      @SerializedName("parameter_count") int parameterCount,
+      String signature) {}
 
   record Annotation(String name, @SerializedName("qualified_name") String qualifiedName, int line, @SerializedName("end_line") int endLine, String arguments) {}
 

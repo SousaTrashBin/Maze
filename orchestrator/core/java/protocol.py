@@ -24,6 +24,7 @@ from orchestrator.core.java.models import (
     JavaRequest,
     JavaResponse,
     JavaResponseKind,
+    JavaSourceMethod,
 )
 from orchestrator.core.java.serialization import SerializerKind
 from orchestrator.core.tooling.errors import ScanError
@@ -57,6 +58,19 @@ def decode_java(
         or not isinstance(data.get("responses"), list)
     ):
         raise ScanError("JavaParser returned invalid facts")
+    source_methods = []
+    if not isinstance(data.get("source_methods"), list):
+        raise ScanError("JavaParser returned invalid source method witnesses")
+    for row in data["source_methods"]:
+        method = JavaSourceMethod.parse(row)
+        path = (directory / method.file).resolve()
+        if not path.is_relative_to(target) or not path.is_file():
+            raise ScanError("Java source method witness escapes source")
+        relative = path.relative_to(target).as_posix()
+        if owner(relative, services) == service.name:
+            from dataclasses import replace
+
+            source_methods.append(replace(method, file=relative))
     if not isinstance(data.get("http_calls"), list):
         raise ScanError("JavaParser returned invalid HTTP receiver facts")
     for row in data["http_calls"]:
@@ -408,4 +422,5 @@ def decode_java(
         tuple(client_methods),
         tuple(clients),
         tuple(customizations),
+        tuple(source_methods),
     )

@@ -30,6 +30,7 @@ from orchestrator.core.java.models import (
     JavaPayload,
     JavaRequest,
     JavaResponse,
+    JavaSourceMethod,
 )
 from orchestrator.core.java.protocol import decode_java
 from orchestrator.core.java.serialization import SerializerKind, serializer_context
@@ -108,6 +109,7 @@ async def _extract_java(
     client_methods: list[JavaClientMethod] = []
     clients: list[JavaClient] = []
     customizations: list[CoverageIssue] = []
+    source_methods: list[JavaSourceMethod] = []
     coverage: list[CoverageIssue] = []
     controllers: list[JavaController] = []
     endpoints: list[JavaEndpoint] = []
@@ -150,6 +152,7 @@ async def _extract_java(
         client_methods.extend(facts.client_methods)
         clients.extend(facts.clients)
         customizations.extend(facts.customizations)
+        source_methods.extend(facts.source_methods)
     verify_inputs(target, inputs, services)
     return JavaFacts(
         tuple(dtos),
@@ -165,4 +168,5 @@ async def _extract_java(
         tuple(client_methods),
         tuple(clients),
         tuple(customizations),
+        tuple(source_methods),
     )
