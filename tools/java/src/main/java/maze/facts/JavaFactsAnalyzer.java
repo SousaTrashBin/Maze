@@ -2,11 +2,13 @@ package maze.facts;
 
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.google.gson.GsonBuilder;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.StringJoiner;
 
 /** Coordinates parsing and independent extractors, preserving the JSON protocol. */
 public final class JavaFactsAnalyzer {
@@ -29,6 +31,25 @@ public final class JavaFactsAnalyzer {
         var name = declaration.getFullyQualifiedName();
         if (name.isPresent() && !sourceClasses.add(name.get()))
           throw new IllegalArgumentException("Ambiguous source class: " + name.get());
+      }
+      for (MethodDeclaration method : unit.findAll(MethodDeclaration.class)) {
+        if (!(method.getParentNode().orElse(null) instanceof TypeDeclaration<?> declaring))
+          continue;
+        var owner = declaring.getFullyQualifiedName();
+        if (owner.isEmpty()) continue;
+        String signature = null;
+        try {
+          StringJoiner parameters = new StringJoiner(",", method.getNameAsString() + "(", ")");
+          for (var parameter : method.getParameters())
+            parameters.add(parameter.getType().resolve().erasure().describe()
+                + (parameter.isVarArgs() ? "[]" : ""));
+          signature = parameters.toString();
+        } catch (RuntimeException unresolved) {
+          // Unresolved parameter types retain method ownership without guessing a signature.
+        }
+        facts.sourceMethods.add(new FactDocument.SourceMethod(
+            file, AstValues.line(method), owner.get(), method.getNameAsString(),
+            method.getParameters().size(), signature));
       }
       MessagingExtractor.messaging(unit, file, facts.messages);
       HttpDeclarationExtractor.extract(unit, file, facts);
