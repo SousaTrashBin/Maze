@@ -38,10 +38,12 @@ uv run --locked python -m orchestrator.pipeline analyze \
   --pillar logical --output /tmp/maze-logical
 ```
 
-The same generation options work with `run`. Defaults retain an existing declared
-contract and use generated evidence when no declared contract exists for that
-service. `--contract-source generated` explicitly prefers generated evidence for
-the selected services. Other services retain their declared contracts. Baselines
+The same generation options work with both CLIs. Research mode defaults to
+`--contract-source auto`, preferring available AutoOAS provider evidence over
+declared documentation. Explicit `declared` prefers existing declarations;
+`generated` prefers the selected generator, including explicitly supplied SmallRye
+inputs. Services without generated evidence retain declared contracts and
+missing provider selections retain coverage gaps. Baselines
 continue to use their supplied contracts; comparing a generated candidate to a
 declared baseline is schema comparison between those evidence sources, not proof
 of declared-contract evolution or runtime behavior.
@@ -55,7 +57,21 @@ retain explicit coverage limits; strict coverage does not treat these as complet
 
 ## Source-only AutoOAS generation
 
-The pinned [AutoOAS fork](https://github.com/SousaTrashBin/AutoOAS/tree/2c881a508037779d3e1f420662e89d9491a64637)
+Without `--generate-openapi`, research mode derives AutoOAS requests only for
+recognized providers with reviewed `--deployment-context` selections and owned
+Java source inputs. It uses the selected framework/profile and resolved HTTP prefix;
+unresolved environment substitutions or composed prefixes require an explicit
+generation manifest. An explicit manifest takes precedence and is checked against
+any supplied deployment selection. Missing inputs mark affected checks incomplete.
+The schema-1 manifest's existing SmallRye default is preserved; select
+`"generator": "autooas"` explicitly in those manifests.
+
+AutoOAS protocol 2 carries source file/line, qualified declaring type and method
+signature for every generated operation, including multiple witnesses. Generated
+routes supply the provider inventory; native response/routing and serializer facts
+remain qualified supporting evidence. Incomplete or unowned witnesses fail closed.
+
+The pinned [AutoOAS fork](https://github.com/SousaTrashBin/AutoOAS/tree/34ad9f97aa2ca95531efcaf237bcceb5ae18d4e1)
 reuses its source analysis for Spring MVC and Jakarta-based Quarkus. Choose
 `"generator": "autooas"` instead of the default `"smallrye"`; different services
 can select different generators in the same manifest. Copy
@@ -95,7 +111,7 @@ license, third-party notices and [academic citation](https://github.com/MSA-API-
 
 ## Prepared artifacts and formats
 
-Preparation schema 24 defaults to a directory:
+Preparation schema 25 defaults to a directory:
 
 ```text
 prepared/
@@ -149,11 +165,13 @@ Recognized Spring/Quarkus Jackson dependencies establish a bounded default model
 not an observed runtime serializer. JSON-B/competing dependencies, source mapper
 customizations, profiled/excluded dependencies and serializer configuration retain
 gaps. Comments and string/text-block examples do not create mapper evidence.
-Preparation schema 24 preserves typed fields, resolved element types and selected
+Preparation schema 25 preserves typed fields, resolved element types and selected
 serializer evidence; reload rechecks dependency/source applicability without
-rerunning analyzers. Older preparations must be regenerated.
+rerunning AutoOAS or Code2DFD. Witness-owning services are statically reparsed with their full owned source
+inventory to check qualified method and receiver identities; pillar checks reuse the verified
+facts. Older preparations must be regenerated.
 
-The published AutoOAS revision `2c881a508037779d3e1f420662e89d9491a64637` is
+The published AutoOAS revision `34ad9f97aa2ca95531efcaf237bcceb5ae18d4e1` is
 checksum-pinned. It preserves read/write flags, honors `JsonIgnore(false)` and
 extracts record components without synthetic properties. Regenerate artifacts
 after installing the updated engine with `make setup`.

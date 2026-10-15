@@ -36,12 +36,25 @@ Useful options:
 | `--all` | Run the 12 core logical checks |
 | `--infra`, `--contract`, `--graph` | Select logical groups |
 | `--baseline PATH` | Compare existing baseline contracts |
+| `--extraction-mode research\|native` | Research engines by default; native mode for comparisons |
+| `--deployment-context PATH`, `--generate-openapi PATH` | Select reviewed provider/deployment inputs |
+| `--contract-source auto\|declared\|generated` | AutoOAS provider contracts preferred by default |
 | `--include-supporting-checks` | Add four declaration/tooling checks |
 | `--view overview\|detailed\|debug` | Choose report detail; overview is the default |
 | `--chain-length N`, `--hub-degree N` | Set graph thresholds; defaults are 4 and 5 |
 | `--no-color` | Disable colors; `NO_COLOR` is also respected |
 
 Select `--all` or at least one group. Each command's `--help` lists its options.
+
+Research mode uses Code2DFD for topology and AutoOAS for supported provider
+operations and schemas. AutoOAS requires an explicit generation manifest or a
+reviewed deployment selection with owned Java sources and a resolvable prefix.
+Missing selections retain available documentation findings with incomplete
+coverage. Declared contracts remain separate for drift and baseline comparison.
+Native consumer types, serializer direction, routing/response witnesses and loop
+locations remain complementary facts. `--code2dfd` is a compatibility alias and
+conflicts with native mode; infrastructure-only CLI selection does not acquire
+provider or architecture engines.
 
 ## What MAZE checks
 
@@ -69,7 +82,7 @@ disagree with documented 200 schemas. This requires a unique method-specific
 source witness and agreeing generated/source types; unsupported serialization,
 status, media and schema shapes retain coverage limits. It does not establish
 runtime converter output, full schemas, presence or nullability. Preparation
-schema 24 rejects older bundles; regenerate them after this change.
+schema 25 rejects older bundles; regenerate them after this change.
 
 ## Reports and CI decisions
 
@@ -94,7 +107,7 @@ Security and energy reports remain `NOT_IMPLEMENTED` with null metrics; the defa
 policy requires logical analysis. Missing, duplicate, contradictory or wrong-revision
 reports fail validation. Identity checks do not authenticate reports.
 
-Preparation uses **schema 24** and pillar reports **schema 4**. Changed source,
+Preparation uses **schema 25** and pillar reports **schema 4**. Changed source,
 baseline, rules, analyzer code or tool identities require fresh preparation. Scoping
 local findings preserves global topology, coupling and contract context.
 
@@ -152,4 +165,4 @@ work is tracked in [the roadmap](https://github.com/SousaTrashBin/Maze/issues/35
   `OpenApiSpecRepository` lives in `core.contracts.openapi_repository`.
 - Use asynchronous `rest_facts(target)`; low-level `extract_rest` requires explicit services and JavaParser facts.
 - Evaluation accepts manifest **3** and topology manifest **4**. Migrate older labels to explicit rationale, frameworks, findings and coverage. The `grpc` detector uses Buf, including both replica directions and explicit source-binding uncertainty.
-- Regenerate prepared bundles after analyzer changes. The cleanup kept schema 22; current schema 24 requires new bundles. Historical reports retain their original analyzer identities.
+- Regenerate prepared bundles after analyzer changes. The cleanup kept schema 22; current schema 25 requires new bundles. Historical reports retain their original analyzer identities.

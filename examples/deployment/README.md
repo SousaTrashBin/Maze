@@ -18,7 +18,7 @@ uv run python -m orchestrator.pipeline run \
 Both `prepare` and `run` accept `--deployment-context`. `analyze` loads and
 verifies the same selection from its prepared bundle. Commands without the flag
 retain default configuration behavior. Context-sensitive artifacts use preparation
-schema 24; regenerate older artifacts. Output must be outside the target.
+schema 25; regenerate older artifacts. Output must be outside the target.
 
 This example uses hypothetical service roots; replace the paths and values with
 reviewed evidence from your checkout:
