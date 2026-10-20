@@ -1,5 +1,6 @@
 """Install checksum-pinned analyzer tools; never read or build a target application."""
 
+import argparse
 import hashlib
 import io
 import json
@@ -21,11 +22,28 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / ".tools"
 
 
-def download(entry: dict[str, str]) -> bytes:
+def download(entry: dict[str, str], cache: Path | None = None) -> bytes:
+    cached = cache / entry["sha256"] if cache is not None else None
+    if cached is not None:
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        if cached.is_file() and not cached.is_symlink():
+            data = cached.read_bytes()
+            if hashlib.sha256(data).hexdigest() == entry["sha256"]:
+                return data
+        cached.unlink(missing_ok=True)
     with urllib.request.urlopen(entry["url"], timeout=120) as response:
         data = response.read()
     if hashlib.sha256(data).hexdigest() != entry["sha256"]:
         raise ValueError("Analyzer download checksum mismatch")
+    if cached is not None:
+        with tempfile.NamedTemporaryFile(dir=cached.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            try:
+                stream.write(data)
+                stream.close()
+                temporary.replace(cached)
+            finally:
+                temporary.unlink(missing_ok=True)
     return data
 
 
@@ -50,10 +68,14 @@ def jdk() -> Path:
     raise RuntimeError("Install JDK 21+ or set JAVA_HOME to build the MAZE analyzers")
 
 
-def install_source_archive(name: str, entry: dict[str, str]) -> Path:
+def install_source_archive(
+    name: str, entry: dict[str, str], download_cache: Path | None = None
+) -> Path:
     destination = TOOLS / name
     with tempfile.TemporaryDirectory(prefix="analyzer-install-", dir=TOOLS) as temporary:
-        with tarfile.open(fileobj=io.BytesIO(download(entry)), mode="r:gz") as archive:
+        with tarfile.open(
+            fileobj=io.BytesIO(download(entry, download_cache)), mode="r:gz"
+        ) as archive:
             archive.extractall(temporary, filter="data")
         roots = tuple(Path(temporary).iterdir())
         if len(roots) != 1 or not roots[0].is_dir():
@@ -64,10 +86,10 @@ def install_source_archive(name: str, entry: dict[str, str]) -> Path:
     return destination
 
 
-def install_autooas(entry: dict[str, Any], java: Path) -> str:
+def install_autooas(entry: dict[str, Any], java: Path, download_cache: Path | None = None) -> str:
     """Compile only the pinned analyzer, using checksum-locked tooling JARs."""
     directory = TOOLS / "autooas"
-    source = install_source_archive("autooas/source", entry)
+    source = install_source_archive("autooas/source", entry, download_cache)
     library = directory / "lib"
     library.mkdir(exist_ok=True)
     entries = entry["jars"]
@@ -82,7 +104,7 @@ def install_autooas(entry: dict[str, Any], java: Path) -> str:
             not destination.is_file()
             or hashlib.sha256(destination.read_bytes()).hexdigest() != dependency["sha256"]
         ):
-            destination.write_bytes(download(dependency))
+            destination.write_bytes(download(dependency, download_cache))
         jars.append(destination)
     classes = directory / "classes"
     if classes.exists():
@@ -115,6 +137,10 @@ def install_autooas(entry: dict[str, Any], java: Path) -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=("full", "runtime"), default="full")
+    parser.add_argument("--download-cache", type=Path)
+    args = parser.parse_args()
     lock = json.loads((ROOT / "toolchain.lock.json").read_text())
     architecture = {"aarch64": "arm64", "AMD64": "x86_64"}.get(
         platform.machine(), platform.machine()
@@ -124,7 +150,7 @@ def main() -> None:
     (TOOLS / "lib").mkdir(exist_ok=True)
     for name in ("oasdiff", "buf"):
         entry = lock[name]["platforms"][key]
-        data = download(entry)
+        data = download(entry, args.download_cache)
         if name == "oasdiff":
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
                 matches = [
@@ -142,14 +168,14 @@ def main() -> None:
     for entry in [
         *lock["javaparser"]["jars"],
         *lock["smallrye"]["jars"],
-        *lock["smallrye"]["fixture_jars"],
+        *(lock["smallrye"]["fixture_jars"] if args.profile == "full" else []),
     ]:
         destination = TOOLS / "lib" / entry["name"]
         if (
             not destination.exists()
             or hashlib.sha256(destination.read_bytes()).hexdigest() != entry["sha256"]
         ):
-            destination.write_bytes(download(entry))
+            destination.write_bytes(download(entry, args.download_cache))
     java = jdk()
     identities = {
         name: hashlib.sha256((TOOLS / "bin" / name).read_bytes()).hexdigest()
@@ -184,33 +210,19 @@ def main() -> None:
         )
         installation[helper.source_key] = helper.source_fingerprint(ROOT)
         identities[helper.identity_key] = helper.class_fingerprint(TOOLS)
-    engine = lock["code2dfd"]
-    for name in ("code2dfd", "microfreshener"):
-        destination = install_source_archive(name, lock[name])
+    engines = ("code2dfd", "microfreshener") if args.profile == "full" else ("code2dfd",)
+    for name in engines:
+        destination = install_source_archive(name, lock[name], args.download_cache)
         subprocess.run(
-            ["uv", "sync", "--locked", "--directory", str(destination)],
+            ["uv", "sync", "--locked", "--no-dev", "--directory", str(destination)],
             check=True,
             env={key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"},
         )
         identities[name] = source_tool_identity(destination)
-    identities["autooas"] = install_autooas(lock["autooas"], java)
+    identities["autooas"] = install_autooas(lock["autooas"], java, args.download_cache)
     (TOOLS / "installation.json").write_text(json.dumps(installation, indent=2) + "\n")
-    print(
-        "Installed oasdiff "
-        + lock["oasdiff"]["version"]
-        + ", Buf "
-        + lock["buf"]["version"]
-        + ", JavaParser "
-        + lock["javaparser"]["version"]
-        + ", SmallRye OpenAPI "
-        + lock["smallrye"]["version"]
-        + ", Code2DFD "
-        + engine["version"]
-        + ", AutoOAS "
-        + lock["autooas"]["version"]
-        + ", microFreshener "
-        + lock["microfreshener"]["version"]
-    )
+    names = ("oasdiff", "buf", "javaparser", "smallrye", "autooas", *engines)
+    print("Installed " + ", ".join(f"{name} {lock[name]['version']}" for name in names))
 
 
 if __name__ == "__main__":

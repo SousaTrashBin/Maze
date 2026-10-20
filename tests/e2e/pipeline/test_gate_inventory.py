@@ -11,6 +11,53 @@ from tests.support.paths import PROJECT_ROOT
 
 
 class GateInventoryCliTests(unittest.TestCase):
+    def test_run_strict_coverage_matches_standalone_gate(self):
+        with microservices() as target:
+            output = target.parent / "strict-run"
+
+            def command(*args):
+                return subprocess.run(
+                    [sys.executable, "-m", "orchestrator.pipeline", *map(str, args)],
+                    cwd=PROJECT_ROOT,
+                    env=tool_environment(),
+                    capture_output=True,
+                    text=True,
+                    timeout=90,
+                )
+
+            result = command(
+                "run",
+                "--target",
+                target,
+                "--output",
+                output,
+                "--extraction-mode",
+                "native",
+                "--require-complete-coverage",
+            )
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            decision = json.loads((output / "decision/unified.json").read_text())["decision"]
+            expected = target.parent / "expected.json"
+            expected.write_text(json.dumps({"local": "local"}))
+            for strict in (False, True):
+                gated_output = target.parent / f"gate-{strict}"
+                gated = command(
+                    "gate",
+                    "--input",
+                    output,
+                    "--output",
+                    gated_output,
+                    "--expected",
+                    expected,
+                    *(["--require-complete-coverage"] if strict else []),
+                )
+                self.assertEqual(gated.returncode, int(strict), gated.stdout + gated.stderr)
+                if strict:
+                    self.assertEqual(
+                        json.loads((gated_output / "unified.json").read_text())["decision"],
+                        decision,
+                    )
+
     def test_gate_rejects_missing_and_duplicate_checks_from_real_reports(self):
         with microservices() as target:
             output = target.parent / "reports"

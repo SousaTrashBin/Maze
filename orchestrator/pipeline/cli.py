@@ -32,6 +32,8 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--target", required=True, type=Path)
         command.add_argument("--baseline", type=Path)
         command.add_argument("--output", required=True, type=Path)
+        if stage == "run":
+            command.add_argument("--require-complete-coverage", action="store_true")
         if stage in {"prepare", "run"}:
             command.add_argument(
                 "--extraction-mode",
@@ -255,9 +257,10 @@ async def execute(args: argparse.Namespace) -> int:
             use_color=sys.stdout.isatty() and not args.no_color,
         )
     serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]
-    decision = DecisionPolicy(expected_settings=settings or LogicalAnalysisSettings()).evaluate(
-        serialized, {args.sample: args.revision}
-    )
+    decision = DecisionPolicy(
+        require_complete_coverage=args.require_complete_coverage,
+        expected_settings=settings or LogicalAnalysisSettings(),
+    ).evaluate(serialized, {args.sample: args.revision})
     write_decision(decision, args.output / "decision", serialized)
     print((args.output / "decision/summary.md").read_text())
     return int(not decision.allowed)

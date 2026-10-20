@@ -1,4 +1,4 @@
-.PHONY: setup check lint typecheck unit integration e2e test workflows setup-tools
+.PHONY: setup setup-runtime check lint typecheck unit integration e2e test workflows setup-tools
 
 setup:
 	uv sync --locked
@@ -6,6 +6,10 @@ setup:
 
 setup-tools:
 	uv run --locked --no-sync python -m scripts.setup_tools
+
+setup-runtime:
+	uv sync --locked --no-dev
+	uv run --locked --no-sync python -m scripts.setup_tools --profile runtime
 
 check: lint typecheck test workflows
 
