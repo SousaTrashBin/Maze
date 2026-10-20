@@ -26,6 +26,8 @@ def protocol_flow(row, locations=None):
         else [{"file": row["file"], "line": row["line"], "span": None}]
     )
 
+    witnesses = [{"scope": "call", **w} for w in witnesses]
+
     def digest(value):
         return hashlib.sha256(
             json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
@@ -49,6 +51,110 @@ def protocol_flow(row, locations=None):
 
 
 class ArchitectureEvidenceTests(unittest.TestCase):
+    def test_foreign_relationship_metadata_retains_qualified_call_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            services = tuple(
+                Service(name, name) for name in ("consumer", "provider", "gateway", "prometheus")
+            )
+            for service in services:
+                (root / service.root).mkdir()
+            (root / "consumer/Client.java").write_text("class Client {}\n")
+            for foreign in ("gateway/application.properties", "prometheus/Dockerfile"):
+                (root / foreign).write_text("# Relationship metadata\n")
+                locations = [
+                    {"file": "consumer/Client.java", "line": 1, "span": None, "scope": "call"},
+                    {"file": foreign, "line": 1, "span": None, "scope": "relationship"},
+                ]
+                row = {
+                    "sender": "consumer",
+                    "receiver": "provider",
+                    "stereotypes": ["restful_http"],
+                    "file": "consumer/Client.java",
+                    "line": 1,
+                }
+                data = {
+                    "schema_version": 3,
+                    "engine": "code2dfd",
+                    "nodes": [
+                        {
+                            "name": s.name,
+                            "root": s.root,
+                            "stereotypes": ["internal"],
+                            "file": None,
+                            "line": 0,
+                        }
+                        for s in services
+                    ],
+                    "flows": [protocol_flow(row, locations)],
+                    "coverage": [{"file": ".", "line": 0, "detail": "Bounded."}],
+                }
+                with self.subTest(foreign=foreign):
+                    facts = parse_engine_output(data, root, services, "source")
+                    self.assertEqual(len(facts.flows[0].locations), 2)
+                    rest = RestExtraction(
+                        (),
+                        clients=(
+                            HttpClientBinding("consumer", "provider", "consumer/Client.java", 1),
+                        ),
+                    )
+                    calls = architecture_calls(facts, services, rest)
+                    self.assertEqual(
+                        [(c.file.as_posix(), c.destination) for c in calls],
+                        [("consumer/Client.java", "provider")],
+                    )
+                    self.assertEqual(architecture_calls(facts, services, RestExtraction(())), ())
+                    verify_architecture(root, facts, services, "source")
+                    forged = copy.deepcopy(locations)
+                    forged[1]["scope"] = "call"
+                    data["flows"] = [protocol_flow(row, forged)]
+                    with self.assertRaises(ValueError):
+                        parse_engine_output(data, root, services, "source")
+
+    def test_relationship_locations_never_authorize_graph_calls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            services = (Service("consumer", "consumer"), Service("provider", "provider"))
+            for service in services:
+                (root / service.root).mkdir()
+                (root / service.root / "Client.java").write_text("class Client {}\n")
+            for file in ("consumer/Client.java", "provider/Client.java"):
+                data = {
+                    "schema_version": 3,
+                    "engine": "code2dfd",
+                    "nodes": [
+                        {
+                            "name": s.name,
+                            "root": s.root,
+                            "stereotypes": ["internal"],
+                            "file": None,
+                            "line": 0,
+                        }
+                        for s in services
+                    ],
+                    "flows": [
+                        protocol_flow(
+                            {
+                                "sender": "consumer",
+                                "receiver": "provider",
+                                "stereotypes": ["restful_http"],
+                                "file": file,
+                                "line": 1,
+                            },
+                            [{"file": file, "line": 1, "span": None, "scope": "relationship"}],
+                        )
+                    ],
+                    "coverage": [{"file": ".", "line": 0, "detail": "Bounded."}],
+                }
+                with self.subTest(file=file):
+                    facts = parse_engine_output(data, root, services, "source")
+                    rest = RestExtraction(
+                        (), clients=(HttpClientBinding("consumer", "provider", file, 1),)
+                    )
+                    self.assertEqual(architecture_calls(facts, services, rest), ())
+                    self.assertTrue(architecture_call_coverage(facts, services, rest))
+                    verify_architecture(root, facts, services, "source")
+
     def test_relationships_and_unresolved_calls_remain_distinct(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -57,7 +163,7 @@ class ArchitectureEvidenceTests(unittest.TestCase):
             (root / "compose.yaml").write_text("services: {}\n")
             services = (Service("consumer", "consumer"), Service("provider", "provider"))
             data = {
-                "schema_version": 2,
+                "schema_version": 3,
                 "engine": "code2dfd",
                 "nodes": [
                     {
@@ -138,7 +244,7 @@ class ArchitectureEvidenceTests(unittest.TestCase):
             root = Path(temporary).resolve()
             facts = parse_engine_output(
                 {
-                    "schema_version": 2,
+                    "schema_version": 3,
                     "engine": "code2dfd",
                     "nodes": [],
                     "flows": [],
@@ -175,7 +281,7 @@ class ArchitectureEvidenceTests(unittest.TestCase):
                 locations,
             )
             data = {
-                "schema_version": 2,
+                "schema_version": 3,
                 "engine": "code2dfd",
                 "nodes": [
                     {
@@ -205,6 +311,7 @@ class ArchitectureEvidenceTests(unittest.TestCase):
                 "duplicate",
                 "id",
                 "scope",
+                "location_scope",
                 "primary",
                 "foreign",
                 "span",
@@ -219,6 +326,8 @@ class ArchitectureEvidenceTests(unittest.TestCase):
                     flow["locations"][1]["evidence_id"] = "0" * 64
                 elif mutation == "scope":
                     flow["metadata_scope"] = "declaration"
+                elif mutation == "location_scope":
+                    flow["locations"][0]["scope"] = "relationship"
                 elif mutation == "primary":
                     flow["file"] = "consumer/B.java"
                 elif mutation == "foreign":
