@@ -9,6 +9,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.results import AnalysisReport, ValidationResult
 from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
     HardcodedEndpointsValidator,
@@ -21,6 +22,72 @@ from tests.support.environment import require_semgrep, tool_environment
 
 
 class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
+    def test_legacy_root_services_preserve_ownership_and_source_locations(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "app").mkdir()
+            (root / "docker-compose.yml").write_text(
+                "app:\n"
+                "  build: ./app\n"
+                "  environment:\n"
+                "    DATABASE: /data/store.db\n"
+                '  volumes: ["./shared:/data"]\n'
+                "database:\n"
+                "  image: postgres:16\n"
+            )
+            application = read_compose(root)
+            self.assertEqual(
+                [(s.name, s.root) for s in application.services],
+                [("app", "app"), ("database", None)],
+            )
+            app = application.services[0]
+            self.assertEqual(app.environment, (("DATABASE", "/data/store.db"),))
+            self.assertEqual(app.environment_sources[0][2].line, 4)
+            self.assertIn("DATABASE: /data/store.db", app.environment_sources[0][2].content)
+            declaration = app.volumes[0].declaration
+            self.assertIsNotNone(declaration)
+            assert declaration is not None
+            self.assertEqual(declaration.line, 5)
+
+    def test_malformed_modern_services_are_not_reinterpreted_as_legacy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            compose = root / "docker-compose.yml"
+            for declaration in (
+                "services: invalid\n",
+                "services: [app]\n",
+                "services: null\n",
+                "services:\n  app: invalid\n",
+                "networks: {}\napp:\n  image: app:latest\n",
+                "app: {}\n",
+            ):
+                with self.subTest(declaration=declaration):
+                    compose.write_text(declaration)
+                    with self.assertRaises(ValueError):
+                        read_compose(root)
+
+    async def test_comments_healthchecks_and_self_scrapes_are_not_outbound_endpoints(self):
+        require_semgrep()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            root = Path(directory).resolve()
+            (root / "compose.yml").write_text(
+                "services:\n  monitor:\n    image: monitor\n"
+                '    healthcheck:\n      test: ["CMD-SHELL", "curl http://localhost:3000/"]\n'
+                "    environment:\n      ENDPOINT: http://10.1.2.3:9000\n"
+            )
+            (root / "prometheus.yml").write_text(
+                "scrape_configs:\n- job_name: prometheus\n  static_configs:\n"
+                "  - targets: ['localhost:9090']\n- job_name: remote\n"
+                "  static_configs:\n  - targets: ['10.1.2.4:9090']\n"
+            )
+            (root / "logs.yaml").write_text(
+                "data: |\n  # Example: 10.244.1.3:40537\n  # GET 127.0.0.1:38266\n"
+            )
+            result = await HardcodedEndpointsValidator().validate(root)
+            self.assertEqual(len(result.violations), 2)
+            self.assertTrue(any("10.1.2.3" in v.line_content for v in result.violations))
+            self.assertTrue(any("10.1.2.4" in v.line_content for v in result.violations))
+
     async def test_listener_exclusions_and_shared_sqlite_mounts(self) -> None:
         require_semgrep()
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):

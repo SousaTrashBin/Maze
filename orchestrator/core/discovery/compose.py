@@ -210,13 +210,36 @@ def read_compose(target: Path) -> ComposeApplication:
             nodes = yaml.compose(text, Loader=yaml.SafeLoader)
         except yaml.YAMLError as exc:
             raise ValueError(f"Malformed Compose configuration: {relative}") from exc
-        if not isinstance(data, dict) or not isinstance(data.get("services"), dict):
+        if not isinstance(data, dict):
             raise ValueError(f"Invalid Compose services declaration: {relative}")
-        for name, declaration in data["services"].items():
+        legacy = "services" not in data and not {
+            "version",
+            "name",
+            "networks",
+            "volumes",
+            "configs",
+            "secrets",
+            "include",
+        }.intersection(data)
+        declarations = data if legacy else data.get("services")
+        if (
+            not isinstance(declarations, dict)
+            or legacy
+            and (
+                not declarations
+                or any(
+                    not isinstance(v, dict) or not {"image", "build"}.intersection(v)
+                    for v in declarations.values()
+                )
+            )
+        ):
+            raise ValueError(f"Invalid Compose services declaration: {relative}")
+        service_nodes = nodes if legacy else _node_value(nodes, "services")
+        for name, declaration in declarations.items():
             if not isinstance(name, str) or not name or not isinstance(declaration, dict):
                 raise ValueError(f"Invalid Compose service: {relative}")
             environment_sources, volume_sources = _declaration_sources(
-                text, relative.as_posix(), _node_value(_node_value(nodes, "services"), name)
+                text, relative.as_posix(), _node_value(service_nodes, name)
             )
             services.append(
                 ComposeService(
