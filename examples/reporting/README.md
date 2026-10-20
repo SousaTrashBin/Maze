@@ -62,6 +62,10 @@ representative accuracy, security or energy efficiency.
 
 ## Separate pipeline jobs
 
+For the single-step consumer integration, see the [GitHub Action guide](github-action.md).
+The CLI remains usable outside GitHub. Both `run` and `gate` accept
+`--require-complete-coverage`.
+
 Use immutable candidate/baseline checkouts and the same analysis settings in every
 job. Store artifacts outside both source trees.
 

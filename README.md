@@ -86,6 +86,12 @@ schema 25 rejects older bundles; regenerate them after this change.
 
 ## Reports and CI decisions
 
+For a consumer repository, use the [GitHub Action](examples/reporting/github-action.md)
+after checking out the application. It installs runtime tooling, runs the pipeline,
+publishes Markdown/JSON evidence and enforces the gate. Baseline comparison is opt-in.
+The initial runner target is GitHub-hosted Ubuntu 24.04 x86-64; hosted validation is
+pending. Pin a reviewed MAZE commit containing `action.yml`.
+
 Overview shows investigation groups and compact source evidence. Detailed shows
 all findings; debug adds check status, coverage and analyzer diagnostics. JSON retains
 complete structured results. A group is an investigation subject, not proof of one
@@ -102,7 +108,8 @@ Output must be outside candidate and baseline source trees. Separate jobs use
 `prepare`, `analyze` and `gate`; see [pipeline examples](examples/reporting/README.md#separate-pipeline-jobs).
 
 Errors and incomplete analysis fail the gate. Warnings pass under the default
-policy; strict coverage is available with `gate --require-complete-coverage`.
+policy; strict coverage is available with `run --require-complete-coverage` or
+`gate --require-complete-coverage`.
 Security and energy reports remain `NOT_IMPLEMENTED` with null metrics; the default
 policy requires logical analysis. Missing, duplicate, contradictory or wrong-revision
 reports fail validation. Identity checks do not authenticate reports.
