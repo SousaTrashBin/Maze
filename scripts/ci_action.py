@@ -207,6 +207,16 @@ def prepare(directory: Path) -> None:
             raise ValueError("Requested baseline does not contain the target directory")
         arguments.extend(["--baseline", str(baseline_target)])
         (directory / "invocation.json").write_text(json.dumps(asdict(invocation)))
+    baseline_generation = os.environ.get("MAZE_BASELINE_GENERATE_OPENAPI", "")
+    if baseline_generation:
+        if "--baseline" not in arguments:
+            raise ValueError("baseline-generate-openapi requires baseline sources")
+        root = Path(arguments[arguments.index("--baseline") + 1])
+        selected = (root / baseline_generation).resolve()
+        if not selected.is_relative_to(root) or not selected.is_file():
+            raise ValueError("baseline-generate-openapi must name a contained baseline file")
+        arguments.extend(["--baseline-generate-openapi", str(selected)])
+        (directory / "invocation.json").write_text(json.dumps(asdict(invocation)))
     if os.environ.get("GITHUB_OUTPUT"):
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
             stream.write(

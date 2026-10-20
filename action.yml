@@ -22,6 +22,9 @@ inputs:
   generate-openapi:
     description: Provider generation manifest, relative to target.
     default: ''
+  baseline-generate-openapi:
+    description: Provider generation manifest, relative to baseline sources.
+    default: ''
   extraction-mode:
     description: research or native.
     default: research
@@ -94,6 +97,7 @@ runs:
         MAZE_DEPLOYMENT_CONTEXT: ${{ inputs.deployment-context }}
         MAZE_JAVA_DEPENDENCIES: ${{ inputs.java-dependencies }}
         MAZE_GENERATE_OPENAPI: ${{ inputs.generate-openapi }}
+        MAZE_BASELINE_GENERATE_OPENAPI: ${{ inputs.baseline-generate-openapi }}
         MAZE_EXTRACTION_MODE: ${{ inputs.extraction-mode }}
         MAZE_CONTRACT_SOURCE: ${{ inputs.contract-source }}
         MAZE_CHAIN_LENGTH: ${{ inputs.chain-length }}

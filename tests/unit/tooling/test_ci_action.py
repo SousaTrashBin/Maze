@@ -201,3 +201,55 @@ class CiCheckoutTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.root / "uv-calls").read_text(), "sync\n")
         self.assertIn("dependency sync failed", (self.run / "reports/setup.log").read_text())
+
+    def test_existing_baseline_generation_is_forwarded_as_a_literal_contained_file(self):
+        manifest = "generation $(touch SHOULD_NOT_EXIST).json"
+        selected = self.repo / "service" / manifest
+        selected.write_text("{}")
+        with patch.dict(
+            os.environ,
+            {
+                "MAZE_TARGET": "service",
+                "MAZE_BASELINE_PATH": str(self.repo / "service"),
+                "MAZE_BASELINE_GENERATE_OPENAPI": manifest,
+            },
+        ):
+            prepare(self.run)
+        invocation = Invocation.load(self.run)
+        self.assertEqual(
+            invocation.arguments[-4:],
+            [
+                "--baseline",
+                str(selected.parent.resolve()),
+                "--baseline-generate-openapi",
+                str(selected.resolve()),
+            ],
+        )
+        self.assertEqual(invocation.baseline_revision, self.revision)
+        self.assertFalse((self.repo / "SHOULD_NOT_EXIST").exists())
+
+    def test_baseline_generation_requires_baseline_sources_and_a_contained_existing_file(self):
+        outside = self.repo / "outside.json"
+        outside.write_text("{}")
+        (self.repo / "service/linked.json").symlink_to(outside)
+        cases = (
+            ("", "generation.json", "requires baseline sources"),
+            (str(self.repo / "service"), "../outside.json", "contained baseline file"),
+            (str(self.repo / "service"), "linked.json", "contained baseline file"),
+            (str(self.repo / "service"), "missing.json", "contained baseline file"),
+        )
+        for baseline, manifest, message in cases:
+            with (
+                self.subTest(baseline=baseline, manifest=manifest),
+                patch.dict(
+                    os.environ,
+                    {
+                        "MAZE_TARGET": "service",
+                        "MAZE_BASELINE_REF": "",
+                        "MAZE_BASELINE_PATH": baseline,
+                        "MAZE_BASELINE_GENERATE_OPENAPI": manifest,
+                    },
+                ),
+            ):
+                with self.assertRaisesRegex(ValueError, message):
+                    prepare(self.run)

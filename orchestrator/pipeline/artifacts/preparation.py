@@ -31,7 +31,7 @@ from orchestrator.core.tooling.toolchain import tool_versions
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation.models import PreparedAnalysis
 
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {
@@ -59,6 +59,8 @@ MODULES = {
         "contract_coverage",
         "baseline_contract_coverage",
         "generated_contracts",
+        "baseline_generated_contracts",
+        "baseline_generation_manifest",
         "contract_source",
     ),
     "protobuf": ("protobuf", "buf"),
@@ -175,6 +177,10 @@ def to_dict(self: "PreparedAnalysis") -> dict[str, Any]:
         "generated_contracts": [
             {**asdict(c), "document": c.decode()} for c in self.model.generated_contracts
         ],
+        "baseline_generated_contracts": [
+            {**asdict(c), "document": c.decode()} for c in self.model.baseline_generated_contracts
+        ],
+        "baseline_generation_manifest": self.baseline_generation_manifest,
         "contract_source": self.contract_source,
     }
 
@@ -199,13 +205,16 @@ def save(self: "PreparedAnalysis", path: Path) -> None:
             modules[name] = {"path": filename, "sha256": hashlib.sha256(content).hexdigest()}
         data["modules"] = modules
         generated_files = {}
-        if self.model.generated_contracts:
+        if self.model.generated_contracts or self.model.baseline_generated_contracts:
             (staging / "openapi").mkdir()
-        for contract in self.model.generated_contracts:
-            filename = "openapi/" + hashlib.sha256(contract.service.encode()).hexdigest() + ".json"
+        for key, contract in (
+            *((c.service, c) for c in self.model.generated_contracts),
+            *(("baseline:" + c.service, c) for c in self.model.baseline_generated_contracts),
+        ):
+            filename = "openapi/" + hashlib.sha256(key.encode()).hexdigest() + ".json"
             content = (json.dumps(contract.decode(), indent=2) + "\n").encode()
             (staging / filename).write_bytes(content)
-            generated_files[contract.service] = {
+            generated_files[key] = {
                 "path": filename,
                 "sha256": hashlib.sha256(content).hexdigest(),
             }
@@ -241,6 +250,9 @@ def read_bundle(path: Path) -> dict[str, Any]:
             raise ValueError(f"Prepared module fields are inconsistent: {name}")
         data.update(module)
     expected = {c["service"]: c["document"] for c in data["generated_contracts"]}
+    expected.update(
+        {"baseline:" + c["service"]: c["document"] for c in data["baseline_generated_contracts"]}
+    )
     if not isinstance(generated_files, dict) or set(generated_files) != set(expected):
         raise ValueError("Generated OpenAPI file inventory is inconsistent")
     for service, schema in expected.items():
@@ -264,6 +276,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     from orchestrator.core.source import contained
     from orchestrator.pipeline.artifacts.codecs import (
         decode_buf,
+        decode_generated,
         decode_http,
         decode_java,
         decode_maven,
@@ -455,7 +468,11 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
     cache.java_fingerprint = tuple(i.fingerprint for i in cache.java_inputs)
     prepared = PreparedAnalysis(
         cache,
-        replace(application_model(cache, services, baseline), generated_contracts=generated),
+        replace(
+            application_model(cache, services, baseline),
+            generated_contracts=generated,
+            baseline_generated_contracts=decode_generated(data["baseline_generated_contracts"]),
+        ),
         tuple(data["affected"]),
         tuple(data["changes"]) if data["changes"] is not None else None,
         data["source_fingerprint"],
@@ -465,6 +482,7 @@ def load(path: Path, target: Path, baseline: Path | None = None) -> "PreparedAna
         data["sample"],
         data["source_revision"],
         ContractSource(data["contract_source"]),
+        data["baseline_generation_manifest"],
     )
     cache.declared_contracts = prepared.model.contracts
     cache.generated_contracts = prepared.model.generated_contracts

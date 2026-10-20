@@ -62,6 +62,11 @@ def parser() -> argparse.ArgumentParser:
                 help="Source-local SmallRye compiled-input or AutoOAS source generation manifest",
             )
             command.add_argument(
+                "--baseline-generate-openapi",
+                type=Path,
+                help="Generation manifest relative to baseline sources",
+            )
+            command.add_argument(
                 "--contract-source",
                 type=ContractSource,
                 choices=list(ContractSource),
@@ -215,6 +220,7 @@ async def execute(args: argparse.Namespace) -> int:
         args.baseline,
         changes,
         generation_manifest=args.generate_openapi,
+        baseline_generation_manifest=args.baseline_generate_openapi,
         contract_source=args.contract_source,
         java_dependency_manifest=args.java_dependencies,
         use_code2dfd=True if args.code2dfd else None,

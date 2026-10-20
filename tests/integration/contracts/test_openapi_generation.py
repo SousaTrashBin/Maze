@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 import zipfile
 from pathlib import Path
@@ -23,6 +24,43 @@ from tests.support.environment import tool_environment
 
 
 class OpenApiGenerationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_generated_baseline_is_compared_and_source_bound_on_reload(self):
+        from tests.integration.contracts.test_provider_response_drift import (
+            ProviderScalarDriftTests,
+        )
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            base = Path(directory).resolve()
+            target, baseline = base / "current", base / "old"
+            manifest = ProviderScalarDriftTests().subject(target)
+            shutil.copytree(target, baseline)
+            old_file = baseline / "producer/src/main/java/example/Resource.java"
+            old_file.write_text(old_file.read_text().replace('"/items"', '"/removed"'))
+            prepared = await prepare(
+                target,
+                baseline,
+                generation_manifest=manifest,
+                baseline_generation_manifest=baseline / manifest.name,
+                contract_source=ContractSource.GENERATED,
+            )
+            self.assertEqual(len(prepared.model.baseline_generated_contracts), 1)
+            self.assertIn(
+                "/removed",
+                prepared.analysis_context().contracts(baseline).specs["producer"]["paths"],
+            )
+            report = await analyze(prepared, Pillar.LOGICAL)
+            result = next(
+                r for r in report.analysis.results if r.check_id == "contract.openapi_diff"
+            )
+            self.assertTrue(result.violations)
+            bundle = base / "bundle"
+            prepared.save(bundle)
+            loaded = PreparedAnalysis.load(bundle, target, baseline)
+            self.assertEqual(loaded.preparation_fingerprint, prepared.preparation_fingerprint)
+            old_file.write_text(old_file.read_text() + "\n// changed\n")
+            with self.assertRaisesRegex(ValueError, "baseline changed"):
+                PreparedAnalysis.load(bundle, target, baseline)
+
     async def test_dependency_endpoints_do_not_become_owned_routes_and_duplicates_fail(self):
         with microservices() as target:
             manifest = compile_provider(target, "quarkus")

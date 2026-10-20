@@ -253,10 +253,8 @@ def decode_buf(data: dict[str, Any]) -> BufFacts:
     return facts
 
 
-def decode_java(
-    data: dict[str, Any],
-) -> tuple[tuple[GeneratedContract, ...], tuple[JavaAnalysisInputs, ...]]:
-    generated = tuple(
+def decode_generated(rows: list[dict[str, Any]]) -> tuple[GeneratedContract, ...]:
+    return tuple(
         GeneratedContract(
             **{
                 **row,
@@ -269,8 +267,14 @@ def decode_java(
                 "operations": tuple(AutoOasOperation.parse(o) for o in row["operations"]),
             }
         )
-        for row in data["generated_contracts"]
+        for row in rows
     )
+
+
+def decode_java(
+    data: dict[str, Any],
+) -> tuple[tuple[GeneratedContract, ...], tuple[JavaAnalysisInputs, ...]]:
+    generated = decode_generated(data["generated_contracts"])
     inputs = tuple(
         JavaAnalysisInputs(
             **{

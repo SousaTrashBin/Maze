@@ -64,6 +64,7 @@ class ApplicationModel:
     contract_coverage: tuple[CoverageIssue, ...] = ()
     baseline_contract_coverage: tuple[CoverageIssue, ...] = ()
     generated_contracts: tuple["GeneratedContract", ...] = ()
+    baseline_generated_contracts: tuple["GeneratedContract", ...] = ()
     java_inputs: tuple[JavaAnalysisInputs, ...] = ()
     architecture: ArchitectureExtraction | None = None
     resilience: tuple[ClientResilience, ...] = ()
