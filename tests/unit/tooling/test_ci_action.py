@@ -75,6 +75,9 @@ class CiCheckoutTests(unittest.TestCase):
             with patch.dict(os.environ, {"MAZE_CACHE": "yes"}):
                 with self.assertRaisesRegex(ValueError, "true or false"):
                     prepare(self.run)
+            with patch.dict(os.environ, {"MAZE_CHAIN_LENGTH": "1"}):
+                with self.assertRaisesRegex(ValueError, "at least 2"):
+                    prepare(self.run)
             with patch.dict(os.environ, {"MAZE_DEPLOYMENT_CONTEXT": "../outside.json"}):
                 with self.assertRaisesRegex(ValueError, "inside the target"):
                     prepare(self.run)

@@ -23,7 +23,7 @@ inputs:
     description: auto, declared, or generated.
     default: auto
   chain-length:
-    description: Positive graph chain threshold.
+    description: Graph chain threshold (integer of at least 2).
     default: '4'
   hub-degree:
     description: Positive graph hub threshold.

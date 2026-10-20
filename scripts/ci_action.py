@@ -140,10 +140,10 @@ def prepare(directory: Path) -> None:
         if value not in choices:
             raise ValueError(f"Invalid {name}: expected one of {sorted(choices)}")
         arguments.extend([f"--{name}", value])
-    for name, default in (("chain-length", "4"), ("hub-degree", "5")):
+    for name, default, minimum in (("chain-length", "4", 2), ("hub-degree", "5", 1)):
         value = os.environ.get("MAZE_" + name.upper().replace("-", "_"), default)
-        if not value.isascii() or not value.isdecimal() or int(value) < 1:
-            raise ValueError(f"{name} must be a positive integer")
+        if not value.isascii() or not value.isdecimal() or int(value) < minimum:
+            raise ValueError(f"{name} must be an integer of at least {minimum}")
         arguments.extend([f"--{name}", value])
     for name in ("include-supporting-checks", "require-complete-coverage"):
         if boolean(name.upper().replace("-", "_")):
