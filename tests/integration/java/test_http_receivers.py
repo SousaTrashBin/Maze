@@ -24,6 +24,48 @@ from tests.support.environment import tool_environment
 
 
 class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_single_return_service_helper_recovers_exchange_destination_without_contract(
+        self,
+    ):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/Caller.java"
+            path.write_text("""import org.springframework.web.client.RestTemplate;
+class Caller {
+ private RestTemplate rest;
+ private String serviceUrl(String name) { return "http://" + name; }
+ void call(String id) {
+   String base = serviceUrl("payments");
+   rest.exchange(base + "/items/" + id, null, null, String.class);
+ }
+ void reassigned(String id) {
+   String base = serviceUrl("payments");
+   base = id;
+   rest.exchange(base + "/items", null, null, String.class);
+ }
+ private String branching(String name) { if (name.isEmpty()) return "http://orders"; return "http://payments"; }
+ void unknown(String id) {
+   rest.exchange(branching(id) + "/items", null, null, String.class);
+ }
+}
+""")
+            prepared = await prepare(target, extraction_mode=ExtractionMode.NATIVE)
+            calls = [c for c in prepared.model.calls if c.file.name == "Caller.java"]
+            self.assertEqual([c.destination for c in calls], ["payments", None, None])
+            self.assertEqual(
+                sum(
+                    w.file.endswith("Caller.java")
+                    for w in prepared.model.rest.destination_witnesses
+                ),
+                1,
+            )
+            self.assertTrue(
+                any("exchange response-contract" in c.detail for c in prepared.model.rest.coverage)
+            )
+            bundle = target.parent / "helper-bundle"
+            prepared.save(bundle)
+            loaded = PreparedAnalysis.load(bundle, target)
+            self.assertEqual(loaded.model.calls, prepared.model.calls)
+
     async def test_http_argument_comments_preserve_routes_and_response_checks(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/CommentedArguments.java"

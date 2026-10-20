@@ -93,7 +93,8 @@ final class FactDocument {
       int column,
       String name,
       HttpReceiverKind receiver,
-      List<String> arguments) {}
+      List<String> arguments,
+      String destination) {}
 
   record SourceMethod(
       String file,

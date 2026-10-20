@@ -88,7 +88,9 @@ final class HttpCallExtractor {
               position.column,
               name,
               receiver,
-              call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList()));
+              call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList(),
+              receiver == FactDocument.HttpReceiverKind.SUPPORTED && !call.getArguments().isEmpty()
+                  ? HttpDestination.value(call.getArgument(0)) : null));
       if (receiver != FactDocument.HttpReceiverKind.SUPPORTED) continue;
       if (BODY_METHODS.contains(name) && call.getArguments().size() > 1) {
         var body = call.getArgument(1);
