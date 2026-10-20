@@ -14,6 +14,7 @@ from orchestrator.core.rules import is_rule_id
 
 
 class Detector(StrEnum):
+    HARDCODED_ENDPOINTS = "hardcoded_endpoints"
     PROVIDER_DRIFT = "provider_spec_drift"
     MICROFRESHENER_WOBBLY = "microfreshener-wobbly"
     REST = "rest"

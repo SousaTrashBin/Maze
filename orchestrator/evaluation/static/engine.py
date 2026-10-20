@@ -32,6 +32,9 @@ from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
 from orchestrator.logical_analysis.graph.cyclic_dependency import CyclicDependencyValidator
+from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
+    HardcodedEndpointsValidator,
+)
 from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
@@ -41,6 +44,7 @@ from orchestrator.pipeline.preparation.identity import fingerprint
 
 def detector_for(case: LabeledCase) -> BaseValidator:
     factories: dict[Detector, Callable[[], BaseValidator]] = {
+        Detector.HARDCODED_ENDPOINTS: HardcodedEndpointsValidator,
         Detector.REST: RestCompatibilityValidator,
         Detector.PROVIDER_DRIFT: ProviderSpecDriftValidator,
         Detector.GRPC: BufCompatibilityValidator,

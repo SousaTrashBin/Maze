@@ -1,0 +1,116 @@
+name: Controlled benchmark evaluation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: maze-evaluation-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  labeled:
+    runs-on: [self-hosted, Linux, X64, maze-pc]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: '0.12.19'
+          python-version: '3.13'
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Initialize isolated evaluation outputs
+        run: |
+          directory=$(mktemp -d "$RUNNER_TEMP/maze-evaluation-XXXXXXXX")
+          echo "EVALUATION_OUTPUT=$directory" >> "$GITHUB_ENV"
+      - run: make setup
+      - name: Verify labeled warning regressions
+        run: uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/benchmark-regressions/manifest.json --output "$EVALUATION_OUTPUT/warnings.json"
+      - name: Measure all four extraction variants
+        continue-on-error: true
+        run: uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/topology/manifest.json --output "$EVALUATION_OUTPUT/topology.json" --compare-integrations
+      - name: Publish measured misses and incomplete cases separately
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ['EVALUATION_OUTPUT'])
+          report = json.loads((root / 'topology.json').read_text())
+          incomplete = False
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
+              summary.write('| Variant | False positives | False negatives | Missed edges | Extra edges | Incomplete cases |\n| --- | --- | --- | --- | --- | --- |\n')
+              for row in report['variants']:
+                  counts, recovery = row['counts'], row['recovery_counts']
+                  incomplete |= bool(counts['incomplete_cases'] or recovery['incomplete_cases'])
+                  summary.write(f"| {row['variant']} | {counts['false_positive']} | {counts['false_negative']} | {recovery['missed_edges']} | {recovery['extra_edges']} | {counts['incomplete_cases']} |\n")
+              summary.write('\nSource-authored labels; partial coverage is not representative accuracy. Measured misses remain in the artifacts.\n')
+          raise SystemExit(int(incomplete))
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: labeled-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.EVALUATION_OUTPUT }}/
+          if-no-files-found: error
+          retention-days: 30
+  runtime:
+    needs: labeled
+    if: always() && !cancelled()
+    runs-on: [self-hosted, Linux, X64, maze-pc]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: '0.12.19'
+          python-version: '3.13'
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Initialize isolated runtime outputs
+        run: |
+          directory=$(mktemp -d "$RUNNER_TEMP/maze-pilot-XXXXXXXX")
+          echo "PILOT_OUTPUT=$directory" >> "$GITHUB_ENV"
+      - name: Install verified Maven for fixture builds
+        run: |
+          curl -fsSL https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.tar.gz -o "$PILOT_OUTPUT/maven.tar.gz"
+          echo "bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978  $PILOT_OUTPUT/maven.tar.gz" | sha512sum --check
+          tar -xzf "$PILOT_OUTPUT/maven.tar.gz" -C "$PILOT_OUTPUT"
+          echo "$PILOT_OUTPUT/apache-maven-3.9.11/bin" >> "$GITHUB_PATH"
+          rm "$PILOT_OUTPUT/maven.tar.gz"
+      - run: |
+          make setup
+          uv sync --locked --extra evaluation
+      - name: Execute the eight controlled cases with independent HTTP witnesses
+        run: uv run --locked --no-sync python -m orchestrator.evaluation.runtime.pilot --output "$PILOT_OUTPUT/results" --execute
+      - name: Publish runtime collection outcomes
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads((Path(os.environ['PILOT_OUTPUT']) / 'results/pilot.json').read_text())
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
+              summary.write('| Case | Collection | Matching repetitions |\n| --- | --- | --- |\n')
+              for case in report['cases']:
+                  matches = sum(run['expected_match'] for run in case.get('runs', []))
+                  summary.write(f"| {case['id']} | {case['status']} | {matches}/3 |\n")
+              summary.write('\nControlled Spring/Quarkus fixtures. These observations do not establish full-application accuracy or energy estimates.\n')
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: runtime-pilot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.PILOT_OUTPUT }}/results/
+          if-no-files-found: error
+          retention-days: 30

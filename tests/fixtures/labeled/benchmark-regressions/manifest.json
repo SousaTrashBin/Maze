@@ -1,0 +1,56 @@
+{
+  "schema_version": 3,
+  "label_provenance": "Source-authored controls classified by configuration role before evaluation; not runtime or representative labels.",
+  "cases": [
+    {
+      "id": "commented-logs",
+      "target": "commented-logs",
+      "detector": "hardcoded_endpoints",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source-role control frozen before evaluation. Comments and local probes are benign; outbound literal application destinations require review.",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "local-healthcheck",
+      "target": "local-healthcheck",
+      "detector": "hardcoded_endpoints",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source-role control frozen before evaluation. Comments and local probes are benign; outbound literal application destinations require review.",
+      "expected_findings": [],
+      "expected_coverage": []
+    },
+    {
+      "id": "outbound-endpoint",
+      "target": "outbound-endpoint",
+      "detector": "hardcoded_endpoints",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source-role control frozen before evaluation. Comments and local probes are benign; outbound literal application destinations require review.",
+      "expected_findings": [
+        {
+          "rule_id": "maze:endpoints-configurable",
+          "severity": "WARNING",
+          "file": "application.properties"
+        }
+      ],
+      "expected_coverage": []
+    },
+    {
+      "id": "prometheus-self-scrape",
+      "target": "prometheus-self-scrape",
+      "detector": "hardcoded_endpoints",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Source-role control frozen before evaluation. Comments and local probes are benign; outbound literal application destinations require review.",
+      "expected_findings": [],
+      "expected_coverage": []
+    }
+  ]
+}

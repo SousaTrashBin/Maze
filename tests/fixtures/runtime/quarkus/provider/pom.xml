@@ -1,0 +1,7 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+ <modelVersion>4.0.0</modelVersion>
+ <parent><groupId>maze.pilot</groupId><artifactId>quarkus-pilot</artifactId><version>1.0</version></parent>
+ <artifactId>quarkus-provider</artifactId>
+ <dependencies><dependency><groupId>io.quarkus</groupId><artifactId>quarkus-resteasy-jackson</artifactId></dependency></dependencies>
+ <build><plugins><plugin><groupId>io.quarkus</groupId><artifactId>quarkus-maven-plugin</artifactId><version>3.7.1</version><executions><execution><goals><goal>build</goal></goals></execution></executions></plugin></plugins></build>
+</project>

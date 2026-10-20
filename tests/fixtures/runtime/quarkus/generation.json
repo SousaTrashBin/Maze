@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "services": {
+    "provider": {
+      "generator": "autooas",
+      "framework": "quarkus",
+      "sources": [
+        "provider/src/main/java"
+      ],
+      "context_path": "/api",
+      "profile": "prod",
+      "preparation": "Runtime-pilot provider sources; generation does not execute either application."
+    }
+  }
+}
