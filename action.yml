@@ -98,6 +98,7 @@ runs:
       with:
         version: '0.12.19'
         python-version: '3.13'
+        working-directory: ${{ github.action_path }}
         enable-cache: ${{ inputs.cache }}
         cache-local-path: ${{ runner.temp }}/maze-uv-cache
         cache-dependency-glob: ${{ github.action_path }}/uv.lock
