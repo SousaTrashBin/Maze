@@ -4,8 +4,14 @@ inputs:
   target:
     description: Application directory, relative to the checked-out workspace.
     default: '.'
+  sample:
+    description: Report identifier (lowercase letters, digits and hyphens; starts with a letter or digit).
+    default: application
   baseline-ref:
     description: Optional pr-base or full commit SHA in the workflow repository.
+    default: ''
+  baseline-path:
+    description: Optional existing baseline directory, relative to workspace; mutually exclusive with baseline-ref.
     default: ''
   deployment-context:
     description: Reviewed deployment manifest, relative to target.
@@ -44,6 +50,9 @@ outputs:
   artifact-name:
     description: Unique report artifact name for this invocation.
     value: ${{ steps.initialize.outputs.artifact-name }}
+  artifact-id:
+    description: Uploaded artifact ID, or empty when upload failed.
+    value: ${{ steps.upload.outputs.artifact-id }}
   source-revision:
     description: Actual analyzed checkout HEAD.
     value: ${{ steps.publish.outputs.source-revision }}
@@ -79,7 +88,9 @@ runs:
         MAZE_ACTION_PATH: ${{ github.action_path }}
         MAZE_DIRECTORY: ${{ steps.initialize.outputs.directory }}
         MAZE_TARGET: ${{ inputs.target }}
+        MAZE_SAMPLE: ${{ inputs.sample }}
         MAZE_BASELINE_REF: ${{ inputs.baseline-ref }}
+        MAZE_BASELINE_PATH: ${{ inputs.baseline-path }}
         MAZE_DEPLOYMENT_CONTEXT: ${{ inputs.deployment-context }}
         MAZE_JAVA_DEPENDENCIES: ${{ inputs.java-dependencies }}
         MAZE_GENERATE_OPENAPI: ${{ inputs.generate-openapi }}

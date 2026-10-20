@@ -106,19 +106,29 @@ def boolean(name: str, default: str = "false") -> bool:
     return value == "true"
 
 
-def prepare(directory: Path) -> None:
-    boolean("CACHE", "true")
-    workspace = Path(os.environ["GITHUB_WORKSPACE"])
-    target = (workspace / os.environ.get("MAZE_TARGET", ".")).resolve()
+def checkout_identity(target: Path) -> tuple[Path, str]:
     repository = Path(git(target, "rev-parse", "--show-toplevel")).resolve()
-    if directory.is_relative_to(repository):
-        raise ValueError("Invocation outputs must be outside the application checkout")
     revision = git(repository, "rev-parse", "HEAD")
     if not SHA.fullmatch(revision):
         raise ValueError("Cannot identify the checked-out revision")
     if git(repository, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "HEAD", "--"):
         raise ValueError(
             "Application checkout has tracked modifications; commit or restore them first"
+        )
+    return repository, revision
+
+
+def prepare(directory: Path) -> None:
+    boolean("CACHE", "true")
+    workspace = Path(os.environ["GITHUB_WORKSPACE"])
+    target = (workspace / os.environ.get("MAZE_TARGET", ".")).resolve()
+    repository, revision = checkout_identity(target)
+    if directory.is_relative_to(repository):
+        raise ValueError("Invocation outputs must be outside the application checkout")
+    sample = os.environ.get("MAZE_SAMPLE", "application")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", sample):
+        raise ValueError(
+            "sample must use lowercase letters, digits and hyphens, starting with a letter or digit"
         )
     arguments = [
         "run",
@@ -127,7 +137,7 @@ def prepare(directory: Path) -> None:
         "--output",
         str(directory / "reports"),
         "--sample",
-        "application",
+        sample,
         "--revision",
         revision,
         "--no-color",
@@ -158,6 +168,9 @@ def prepare(directory: Path) -> None:
                 raise ValueError(f"{name} does not name an existing file")
             arguments.extend([f"--{name}", str(path)])
     baseline = os.environ.get("MAZE_BASELINE_REF", "")
+    baseline_path = os.environ.get("MAZE_BASELINE_PATH", "")
+    if baseline and baseline_path:
+        raise ValueError("baseline-ref and baseline-path are mutually exclusive")
     if baseline == "pr-base":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
         request = event.get("pull_request") if isinstance(event, dict) else None
@@ -169,7 +182,15 @@ def prepare(directory: Path) -> None:
         raise ValueError("baseline-ref must be pr-base or a full lowercase commit SHA")
     invocation = Invocation(str(repository), revision, baseline, arguments)
     (directory / "invocation.json").write_text(json.dumps(asdict(invocation)))
-    if baseline:
+    if baseline_path:
+        existing = (workspace / baseline_path).resolve()
+        baseline_root, baseline_revision = checkout_identity(existing)
+        if directory.is_relative_to(baseline_root):
+            raise ValueError("Invocation outputs must be outside the baseline checkout")
+        arguments.extend(["--baseline", str(existing)])
+        invocation = Invocation(str(repository), revision, baseline_revision, arguments)
+        (directory / "invocation.json").write_text(json.dumps(asdict(invocation)))
+    elif baseline:
         name = os.environ["GITHUB_REPOSITORY"]
         if os.environ.get(
             "GITHUB_SERVER_URL", "https://github.com"
@@ -234,7 +255,7 @@ def run(directory: Path) -> int:
     )
     decision = DecisionPolicy(
         require_complete_coverage=args.require_complete_coverage, expected_settings=settings
-    ).evaluate(unified["reports"], {"application": invocation.source_revision})
+    ).evaluate(unified["reports"], {args.sample: invocation.source_revision})
     if unified.get("decision") != decision.to_dict() or process.returncode != int(
         not decision.allowed
     ):
@@ -307,7 +328,7 @@ def publish(directory: Path) -> None:
             if "\n" in value or "\r" in value:
                 raise ValueError("Invalid output value")
             stream.write(f"{key}={value}\n")
-    if invocation and (directory / "baseline").exists():
+    if invocation and (directory / "baseline.git").is_dir() and (directory / "baseline").exists():
         git(
             directory / "baseline.git",
             "worktree",

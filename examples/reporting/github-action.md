@@ -87,12 +87,21 @@ Only `contents: read` is required; no PR write permission or additional secret i
 needed. Normal fork-PR workflow approval rules still apply. Use `pull_request`;
 do not run untrusted PR sources under privileged `pull_request_target` workflows.
 
+For a baseline already present in a clean Git checkout, use `baseline-path` instead
+of `baseline-ref`. It is relative to the workspace (absolute paths are accepted).
+MAZE reads that directory without fetching or removing it. `baseline-revision`
+records the containing checkout's actual HEAD; baseline contents have their own
+fingerprint. For vendored corpora this is the corpus commit, while upstream sample
+revisions remain separate provenance. The two baseline inputs are mutually exclusive.
+
 ## Inputs
 
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `target` | `.` | Application directory relative to the workspace; absolute paths are also accepted |
+| `sample` | `application` | Report identifier: lowercase letters, digits and hyphens; starts with a letter or digit |
 | `baseline-ref` | empty | `pr-base` or full commit SHA in the workflow repository |
+| `baseline-path` | empty | Existing baseline directory in a clean Git checkout; excludes `baseline-ref` |
 | `deployment-context` | empty | Reviewed deployment manifest |
 | `java-dependencies` | empty | Java source/JAR dependency manifest |
 | `generate-openapi` | empty | Explicit provider-generation manifest |
@@ -120,6 +129,7 @@ block the default logical-only policy.
 | --- | --- |
 | `reports-path` | Absolute report/diagnostic directory for subsequent steps in this job |
 | `artifact-name` | Unique artifact name for this invocation |
+| `artifact-id` | Uploaded artifact ID for exact collection across retries; empty if upload failed |
 | `source-revision` | Actual candidate `HEAD`, empty if source selection failed |
 | `baseline-revision` | Selected baseline SHA, empty when unused or selection failed |
 | `analysis-complete` | `true` when logical analysis finished with a valid `PASSED` or `FAILED` report |

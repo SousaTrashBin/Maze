@@ -51,6 +51,7 @@ class ConsumerActionTests(unittest.TestCase):
                         "GITHUB_OUTPUT": str(case / "outputs"),
                         "GITHUB_STEP_SUMMARY": str(case / "summary"),
                         "MAZE_EXTRACTION_MODE": mode,
+                        "MAZE_SAMPLE": "consumer-control",
                         "MAZE_DEPLOYMENT_CONTEXT": manifest,
                         "MAZE_REQUIRE_COMPLETE_COVERAGE": str(strict).lower(),
                         "MAZE_STEP_OUTCOMES": "pipeline=failure"
@@ -97,7 +98,7 @@ class ConsumerActionTests(unittest.TestCase):
                             self.assertEqual(logical["status"], "INCOMPLETE")
                         self.assertLess(
                             summary.index("# Unified static gate"),
-                            summary.index("## application: logical"),
+                            summary.index("## consumer-control: logical"),
                         )
                         self.assertIn("NOT_IMPLEMENTED", summary)
                         for pillar in ("security", "energy"):

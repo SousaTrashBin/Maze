@@ -149,6 +149,31 @@ class CiCheckoutTests(unittest.TestCase):
         self.assertIn("install=failure", (self.root / "summary").read_text())
         self.assertEqual(list((self.run / "reports").glob("*/report.json")), [])
 
+    def test_named_sample_and_existing_baseline_preserve_checkout(self):
+        with patch.dict(
+            os.environ,
+            {
+                "MAZE_SAMPLE": "spring-control",
+                "MAZE_TARGET": "service",
+                "MAZE_BASELINE_PATH": str(self.repo / "service"),
+            },
+        ):
+            prepare(self.run)
+            invocation = Invocation.load(self.run)
+            self.assertIn("spring-control", invocation.arguments)
+            self.assertEqual(invocation.baseline_revision, self.revision)
+            self.assertEqual(
+                invocation.arguments[-2:], ["--baseline", str((self.repo / "service").resolve())]
+            )
+            publish(self.run)
+            self.assertTrue((self.repo / "service/source.java").is_file())
+            with patch.dict(os.environ, {"MAZE_BASELINE_REF": self.base}):
+                with self.assertRaisesRegex(ValueError, "mutually exclusive"):
+                    prepare(self.run)
+            with patch.dict(os.environ, {"MAZE_SAMPLE": "../invalid"}):
+                with self.assertRaisesRegex(ValueError, "sample"):
+                    prepare(self.run)
+
     def test_failed_dependency_sync_cannot_be_hidden_by_successful_installer(self):
         executable = self.root / "uv"
         executable.write_text(
