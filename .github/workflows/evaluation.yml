@@ -1,7 +1,5 @@
 name: Controlled benchmark evaluation
 on:
-  push:
-    branches: [fix/benchmark-evaluation]
   workflow_dispatch:
 permissions:
   contents: read

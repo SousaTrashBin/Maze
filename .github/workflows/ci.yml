@@ -13,6 +13,7 @@ defaults:
     shell: bash
 jobs:
   checks:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, maze-pc]
     timeout-minutes: 10
     steps:
@@ -38,6 +39,7 @@ jobs:
           echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
       - run: make lint typecheck unit workflows
   integration:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, maze-pc]
     timeout-minutes: 40
     steps:

@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   consumer:
-    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, maze-pc]
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -32,18 +33,19 @@ jobs:
         env:
           FIXTURE: ${{ matrix.fixture }}
         run: |
-          mkdir "$RUNNER_TEMP/consumer"
-          cp -R "$FIXTURE/." "$RUNNER_TEMP/consumer/"
-          git -C "$RUNNER_TEMP/consumer" init -q
-          git -C "$RUNNER_TEMP/consumer" config user.email fixture@example.invalid
-          git -C "$RUNNER_TEMP/consumer" config user.name 'MAZE fixture'
-          git -C "$RUNNER_TEMP/consumer" add .
-          git -C "$RUNNER_TEMP/consumer" -c core.hooksPath=/dev/null commit -qm 'Consumer source fixture'
+          consumer=$(mktemp -d "$RUNNER_TEMP/maze-consumer-XXXXXXXX")
+          echo "CONSUMER_TARGET=$consumer" >> "$GITHUB_ENV"
+          cp -R "$FIXTURE/." "$consumer/"
+          git -C "$consumer" init -q
+          git -C "$consumer" config user.email fixture@example.invalid
+          git -C "$consumer" config user.name 'MAZE fixture'
+          git -C "$consumer" add .
+          git -C "$consumer" -c core.hooksPath=/dev/null commit -qm 'Consumer source fixture'
       - name: Analyze consumer
         id: accepted
         uses: ./
         with:
-          target: ${{ runner.temp }}/consumer
+          target: ${{ env.CONSUMER_TARGET }}
           extraction-mode: ${{ matrix.mode }}
           deployment-context: ${{ matrix.context }}
       - name: Verify runtime installation excludes development and pilot tools
@@ -66,7 +68,7 @@ jobs:
         continue-on-error: true
         uses: ./
         with:
-          target: ${{ runner.temp }}/consumer
+          target: ${{ env.CONSUMER_TARGET }}
           extraction-mode: ${{ matrix.mode }}
           deployment-context: ${{ matrix.context }}
           require-complete-coverage: 'true'
@@ -75,7 +77,7 @@ jobs:
         continue-on-error: true
         uses: ./
         with:
-          target: ${{ runner.temp }}/consumer
+          target: ${{ env.CONSUMER_TARGET }}
           deployment-context: absent.json
       - name: Verify consumer results and invocation isolation
         if: always()
