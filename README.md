@@ -90,8 +90,8 @@ schema 26 rejects older bundles; regenerate them after this change.
 For a consumer repository, use the [GitHub Action](examples/reporting/github-action.md)
 after checking out the application. It installs runtime tooling, runs the pipeline,
 publishes Markdown/JSON evidence and enforces the gate. Baseline comparison is opt-in.
-The initial runner target is GitHub-hosted Ubuntu 24.04 x86-64; hosted validation is
-pending. Pin a reviewed MAZE commit containing `action.yml`.
+The consumer workflow is validated on self-hosted Ubuntu/WSL2 x86-64 runners.
+GitHub-hosted runner validation remains pending. Pin a reviewed MAZE commit containing `action.yml`.
 
 Overview shows investigation groups and compact source evidence. Detailed shows
 all findings; debug adds check status, coverage and analyzer diagnostics. JSON retains

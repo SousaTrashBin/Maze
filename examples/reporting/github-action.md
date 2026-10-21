@@ -5,11 +5,11 @@ checkout, publishes the gate and pillar summaries, uploads reports, and fails wh
 the pipeline is blocked or integration/publication fails. It never runs the target
 application, application tests, or its Maven/Gradle lifecycle.
 
-The initial supported runner target is **GitHub-hosted Ubuntu 24.04 x86-64 on
-github.com**. The consumer smoke workflow covers native/research analysis,
-strict-policy rejection, startup diagnostics, and repeated invocations. Hosted
-success has not yet been observed; local tests do not validate GitHub's action or
-artifact services. No release tag is published by this change.
+The consumer smoke workflow is validated on **self-hosted Ubuntu/WSL2 x86-64**
+with GitHub's action and artifact services. It covers native/research analysis,
+strict-policy rejection, startup diagnostics, and repeated invocations.
+GitHub-hosted Ubuntu 24.04 runner validation remains pending. No release tag is
+published by this change.
 
 ## Minimal workflow
 
