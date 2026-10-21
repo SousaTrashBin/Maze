@@ -7,10 +7,15 @@ from unittest.mock import patch
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.capabilities import CapabilityStatus, extraction_capabilities
-from orchestrator.core.communication.http import extract_rest, rest_facts, with_java_facts
+from orchestrator.core.communication.http import (
+    extract_rest,
+    rest_facts,
+    verify_destinations,
+    with_java_facts,
+)
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.discovery.services import discover_services
-from orchestrator.core.java.extraction import extract_java
+from orchestrator.core.java.extraction import extract_java, source_witness_facts
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
@@ -24,6 +29,39 @@ from tests.support.environment import tool_environment
 
 
 class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_destination_verification_rejects_source_changes_after_witness_read(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Caller.java").write_text("""
+                class Caller {
+                    org.springframework.web.client.RestTemplate rest;
+                    void send() {
+                        rest.getForObject("http://payments/items", Integer.class);
+                    }
+                }
+            """)
+            unrelated = target / "review-notes.txt"
+            unrelated.write_text("Before verification\n")
+            services = discover_services(target)
+            cache = ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+            java = await extract_java(target, services, cache=cache)
+            rest = with_java_facts(extract_rest(target, services, java, cache=cache), java)
+            self.assertTrue(rest.destination_witnesses)
+            verify_destinations(target, services, rest, cache=cache)
+
+            def change_source_after_read(*args, **kwargs):
+                facts = source_witness_facts(*args, **kwargs)
+                unrelated.write_text("Changed after source facts were verified\n")
+                return facts
+
+            with (
+                patch(
+                    "orchestrator.core.java.extraction.source_witness_facts",
+                    side_effect=change_source_after_read,
+                ),
+                self.assertRaises(ValueError),
+            ):
+                verify_destinations(target, services, rest, cache=cache)
+
     async def test_explicit_local_resttemplate_retains_request_and_response_types(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/Local.java"

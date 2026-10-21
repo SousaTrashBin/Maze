@@ -11,8 +11,13 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.contracts.generation import ContractSource, generate_contracts
+from orchestrator.core.contracts.generation import (
+    ContractSource,
+    generate_contracts,
+    verify_generated,
+)
 from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.extraction import source_witness_facts
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import TOOLS, tool_command
 from orchestrator.pipeline.analysis import analyze
@@ -25,6 +30,33 @@ from tests.support.paths import PROJECT_ROOT
 
 
 class OpenApiGenerationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_generated_verification_rejects_source_changes_after_witness_read(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            target = Path(directory).resolve() / "source"
+            shutil.copytree(
+                PROJECT_ROOT / "tests/fixtures/labeled/provider-drift/spring-agreement", target
+            )
+            unrelated = target / "review-notes.txt"
+            unrelated.write_text("Before verification\n")
+            services = discover_services(target)
+            contracts = await generate_contracts(target, services, target / "generation.json")
+            self.assertTrue(contracts[0].operations)
+            verify_generated(target, contracts, services)
+
+            def change_source_after_read(*args, **kwargs):
+                facts = source_witness_facts(*args, **kwargs)
+                unrelated.write_text("Changed after source facts were verified\n")
+                return facts
+
+            with (
+                patch(
+                    "orchestrator.core.java.extraction.source_witness_facts",
+                    side_effect=change_source_after_read,
+                ),
+                self.assertRaises(ValueError),
+            ):
+                verify_generated(target, contracts, services)
+
     async def test_generated_baseline_is_compared_and_source_bound_on_reload(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             base = Path(directory).resolve()

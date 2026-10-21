@@ -36,7 +36,7 @@ from orchestrator.core.java.models import (
     JavaResponseKind,
 )
 from orchestrator.core.presentation import SourceExcerpt
-from orchestrator.core.source import source_excerpt
+from orchestrator.core.source import source_excerpt, source_identity
 
 
 @dataclass(frozen=True, slots=True)
@@ -794,6 +794,14 @@ def extract_rest(
 def verify_destinations(
     target: Path, services: tuple[Service, ...], rest: RestExtraction, *, cache: ExtractionCache
 ) -> None:
+    if not rest.destination_witnesses:
+        return
+    from orchestrator.core.java.extraction import source_witness_facts
+
+    identity = source_identity(target)
+    facts = source_witness_facts(
+        target, services, frozenset(w.file for w in rest.destination_witnesses), cache
+    )
     resolver = ServiceResolver(
         {s.name: read_config(target / s.root, cache=cache) for s in services},
         aliases=service_aliases(target, services),
@@ -847,9 +855,6 @@ def verify_destinations(
             raise ValueError("Prepared destination witness has ambiguous same-line HTTP sites")
         candidate = re.match(re.escape(witness.name) + r"\s*\(", text[start:])
         args = _arguments(text, start + candidate.end()) if candidate else None
-        from orchestrator.core.java.extraction import source_witness_facts
-
-        facts = source_witness_facts(target, services, frozenset({witness.file}), cache)
         matching = [
             c
             for c in facts.http_calls
@@ -868,6 +873,8 @@ def verify_destinations(
             or resolver.resolve(witness.source, value) != witness.destination
         ):
             raise ValueError("Prepared destination witness disagrees with source/configuration")
+    if source_identity(target) != identity:
+        raise ValueError("Prepared destination source changed during verification")
 
 
 def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
