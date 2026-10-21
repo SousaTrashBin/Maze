@@ -31,6 +31,32 @@ class ProviderPolicyTests(unittest.IsolatedAsyncioTestCase):
         )
         return target
 
+    async def test_controller_stereotype_without_operations_is_unknown_not_missing_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve() / "source"
+            manifest = autooas_subject(target)
+            source = target / "spring/src/main/java/example/Resource.java"
+            source.write_text(
+                "package example; @org.springframework.web.bind.annotation.RestController public class Resource {}\n"
+            )
+            selection = json.loads(manifest.read_text())
+            del selection["services"]["spring"]
+            manifest.write_text(json.dumps(selection))
+            prepared = await prepare(target, generation_manifest=manifest)
+            gaps = prepared.model.contract_coverage
+            self.assertFalse(any(c.reason.value == "MISSING_GENERATION_INPUT" for c in gaps))
+            self.assertTrue(
+                any(
+                    c.file == source.relative_to(target).as_posix() and "operations" in c.detail
+                    for c in gaps
+                )
+            )
+            report = await ProviderSpecDriftValidator().validate_context(
+                prepared.analysis_context()
+            )
+            self.assertIsNone(report.failure_reason)
+            self.assertTrue(report.coverage)
+
     async def test_annotated_method_locations_survive_preparation_and_reload(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()

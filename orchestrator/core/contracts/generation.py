@@ -223,6 +223,25 @@ def generation_requests(
     return manifest, tuple(requests)
 
 
+def _controller_coverage(
+    cache: "ExtractionCache", providers: set[str]
+) -> tuple[CoverageIssue, ...]:
+    return (
+        tuple(
+            CoverageIssue(
+                CoverageReason.UNSUPPORTED_SOURCE,
+                controller.file,
+                controller.line,
+                "Native controller inventory has no directly recovered operations; inherited or programmatic registration remains bounded.",
+            )
+            for controller in cache.rest.controllers
+            if controller.service not in providers
+        )
+        if cache.rest
+        else ()
+    )
+
+
 def selected_generation_requests(
     root: Path, services: tuple[Service, ...], cache: "ExtractionCache"
 ) -> tuple[GenerationInput | None, tuple[GenerationRequest, ...], tuple[CoverageIssue, ...]]:
@@ -231,22 +250,22 @@ def selected_generation_requests(
     from orchestrator.core.discovery.resolution import expand
 
     providers = {e.service for e in cache.rest.endpoints} if cache.rest else set()
-    if cache.rest:
-        providers.update(c.service for c in cache.rest.controllers)
+    candidates = providers | ({c.service for c in cache.rest.controllers} if cache.rest else set())
     requests = []
     coverage = []
     context = cache.deployment_context
     inputs = {i.service: i for i in cache.java_inputs or ()}
     for service in services:
-        if service.name not in providers:
+        if service.name not in candidates:
             continue
         selection = context.service_for(root / service.root) if context else None
         source = inputs.get(service.name)
         detail = "AutoOAS requires reviewed framework/profile/prefix and owned Java sources; supply --generate-openapi or --deployment-context."
         if selection is None or source is None or not source.sources:
-            coverage.append(
-                CoverageIssue(CoverageReason.MISSING_GENERATION_INPUT, service.root, 0, detail)
-            )
+            if service.name in providers:
+                coverage.append(
+                    CoverageIssue(CoverageReason.MISSING_GENERATION_INPUT, service.root, 0, detail)
+                )
             continue
         config = read_config(root / service.root, cache=cache)
         key = (
@@ -288,7 +307,14 @@ def selected_generation_requests(
             )
         )
     manifest = input_identity(root, context.manifest) if context else None
-    return manifest, tuple(requests), tuple(coverage)
+    return (
+        manifest,
+        tuple(requests),
+        (
+            *coverage,
+            *_controller_coverage(cache, providers | {request.service for request in requests}),
+        ),
+    )
 
 
 def generation_selection_coverage(
@@ -297,17 +323,18 @@ def generation_selection_coverage(
     if cache.generation_manifest is None:
         return selected_generation_requests(cache.target, services, cache)[2]
     providers = {e.service for e in cache.rest.endpoints} if cache.rest else set()
-    if cache.rest:
-        providers.update(c.service for c in cache.rest.controllers)
-    return tuple(
-        CoverageIssue(
-            CoverageReason.MISSING_GENERATION_INPUT,
-            s.root,
-            0,
-            "Provider is absent from explicit generation selection; declared documentation and native witnesses remain partial evidence.",
-        )
-        for s in services
-        if s.name in providers - generated_services
+    return (
+        *tuple(
+            CoverageIssue(
+                CoverageReason.MISSING_GENERATION_INPUT,
+                s.root,
+                0,
+                "Provider is absent from explicit generation selection; declared documentation and native witnesses remain partial evidence.",
+            )
+            for s in services
+            if s.name in providers - generated_services
+        ),
+        *_controller_coverage(cache, providers | set(generated_services)),
     )
 
 
