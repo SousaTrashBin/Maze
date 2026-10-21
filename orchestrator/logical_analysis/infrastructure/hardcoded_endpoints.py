@@ -1,3 +1,4 @@
+import hashlib
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -108,7 +109,10 @@ class HardcodedEndpointsValidator(InfraAnalysisValidator):
                 replace(
                     violation,
                     presentation=FindingPresentation(
-                        identity=None,
+                        identity=(
+                            str(violation.rule_id or self.check_id),
+                            hashlib.sha256(violation.line_content.strip().encode()).hexdigest(),
+                        ),
                         sources=violation.presentation.sources if violation.presentation else (),
                         title=violation.issue or "Hardcoded endpoint finding",
                         category=violation.rule_id or self.check_id,

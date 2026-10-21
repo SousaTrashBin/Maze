@@ -17,11 +17,37 @@ from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
 from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
+from orchestrator.reporting.grouping import issue_groups
 from orchestrator.reporting.terminal import TextReporter
 from tests.support.environment import require_semgrep, tool_environment
 
 
 class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_repeated_endpoint_declarations_group_without_dropping_locations(self) -> None:
+        require_semgrep()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            root = Path(directory).resolve()
+            for name in ("development", "production"):
+                (root / f"{name}.properties").write_text("endpoint=http://10.1.2.3:9000\n")
+            result = await HardcodedEndpointsValidator().validate(root)
+            self.assertEqual(len(result.violations), 2)
+            self.assertEqual(len(result.warnings), 2)
+            groups = issue_groups(AnalysisReport((result,)))
+            self.assertEqual(len(groups), 1)
+            self.assertEqual(len(groups[0].findings), 2)
+            self.assertEqual(
+                {entity.value for entity in groups[0].entities if entity.label == "Source"},
+                {"development.properties:1", "production.properties:1"},
+            )
+            (root / "other.properties").write_text("endpoint=http://10.1.2.4:9000\n")
+            distinct = await HardcodedEndpointsValidator().validate(root)
+            self.assertEqual(len(distinct.violations), 3)
+            self.assertEqual(len(distinct.warnings), 3)
+            self.assertEqual(
+                sorted(len(group.findings) for group in issue_groups(AnalysisReport((distinct,)))),
+                [1, 2],
+            )
+
     def test_legacy_root_services_preserve_ownership_and_source_locations(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
