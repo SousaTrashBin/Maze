@@ -1,10 +1,12 @@
 """Run the controlled Java fixture pilot separately from static validation."""
 
 import argparse
+import asyncio
 import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import socket
@@ -19,17 +21,21 @@ from typing import Any
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
-from orchestrator.core.source import contained, source_identity
+from orchestrator.core.source import SNAPSHOT_IGNORED, contained, source_identity
 from orchestrator.core.tooling.toolchain import ROOT, tool_command
 
 
 @dataclass(frozen=True)
 class PilotCase:
     name: str
+    framework: str
     source: Path
     overlay: Path | None
     url: str
     oracle: str
+    deployment: str
+    generation: str
+    static_rule_id: str | None
     request: dict[str, Any]
     expected: dict[str, Any]
     build: tuple[str, ...]
@@ -38,19 +44,52 @@ class PilotCase:
 
 
 def load_cases(manifest: Path) -> tuple[tuple[PilotCase, ...], tuple[int, ...]]:
+    manifest = manifest.resolve()
     value = json.loads(manifest.read_text())
-    if value.get("schema_version") != 1 or value.get("seeds") != [42, 43, 44]:
+    if (
+        not isinstance(value, dict)
+        or value.get("schema_version") != 1
+        or value.get("seeds") != [42, 43, 44]
+    ):
         raise ValueError("Pilot requires schema 1 and the predeclared seed schedule")
+    if not isinstance(value.get("cases"), list):
+        raise ValueError("Pilot requires a case array")
     cases = []
     names = set()
     for row in value["cases"]:
+        if not isinstance(row, dict) or not isinstance(row.get("base_url"), str):
+            raise ValueError("Pilot case must declare a URL")
+        request, expected = row.get("request"), row.get("expected")
+        if (
+            not isinstance(request, dict)
+            or request.get("method") != "POST"
+            or request.get("path") not in {"/api/items", "/items"}
+            or request.get("body") != {"value": "not-a-number"}
+            or not isinstance(expected, dict)
+            or type(expected.get("status")) is not int
+            or not 100 <= expected["status"] < 600
+            or type(expected.get("decoded")) is not bool
+            or type(expected.get("static_compatible")) is not bool
+            or type(expected.get("consumer_exit")) is not int
+            or expected["consumer_exit"] not in {0, 1}
+            or expected.get("value") is not None
+            and not isinstance(expected["value"], str)
+        ):
+            raise ValueError("Pilot request or expected observation is malformed")
         name, url = row["id"], urlsplit(row["base_url"])
         if (
-            name in names
-            or not name
+            not isinstance(name, str)
+            or name in names
+            or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name)
+            or row.get("framework") not in {"spring", "quarkus"}
             or url.scheme != "http"
             or url.hostname != "127.0.0.1"
             or not url.port
+            or url.username is not None
+            or url.password is not None
+            or url.path not in {"", "/"}
+            or bool(url.query)
+            or bool(url.fragment)
         ):
             raise ValueError("Pilot requires unique cases and loopback-only HTTP URLs")
         names.add(name)
@@ -58,16 +97,22 @@ def load_cases(manifest: Path) -> tuple[tuple[PilotCase, ...], tuple[int, ...]]:
         overlay = contained(manifest.parent, row["overlay"]) if row["overlay"] else None
         if not source.is_dir() or overlay is not None and not overlay.is_dir():
             raise ValueError("Pilot source and overlay must exist")
+        if any(not isinstance(row[k], list) for k in ("build", "provider", "consumer")):
+            raise ValueError("Pilot commands must be argument arrays")
         commands = [tuple(row[k]) for k in ("build", "provider", "consumer")]
         if any(not c or not all(isinstance(a, str) and a for a in c) for c in commands):
             raise ValueError("Pilot commands must be nonempty argument lists")
         cases.append(
             PilotCase(
                 name,
+                row["framework"],
                 source,
                 overlay,
                 row["base_url"],
                 row["oracle"],
+                row["deployment"],
+                row["generation"],
+                row.get("static_rule_id"),
                 row["request"],
                 row["expected"],
                 *commands,
@@ -84,6 +129,83 @@ def _artifacts(build: Path) -> dict[str, str]:
         for p in sorted(build.rglob("*"))
         if p.is_file() and "target" in p.relative_to(build).parts
     }
+
+
+def verify_experiment(
+    evidence: dict[str, Any], identity: str, seed: int, url: str, exit_code: int
+) -> str:
+    runs = evidence.get("runs")
+    if (
+        evidence.get("schema_version") != 1
+        or evidence.get("execution_requested") is not True
+        or evidence.get("source_fingerprint") != identity
+        or evidence.get("seed") != seed
+        or evidence.get("base_url") != url
+        or evidence.get("repetitions") != 1
+        or not isinstance(runs, list)
+        or len(runs) != 1
+        or not isinstance(runs[0], dict)
+    ):
+        raise ValueError("Generated experiment identity or run inventory is inconsistent")
+    status = runs[0].get("status")
+    if (
+        runs[0].get("run") != 1
+        or status not in {"passed", "failed_tests"}
+        or exit_code != int(status != "passed")
+        or runs[0].get("exit_code") not in ({0} if status == "passed" else {0, 1})
+    ):
+        raise ValueError("Generated experiment is incomplete or its exit status disagrees")
+    return str(status)
+
+
+async def static_observation(case: PilotCase, source: Path, destination: Path) -> dict[str, Any]:
+    from orchestrator.core.analysis.policy import ExtractionMode
+    from orchestrator.core.contracts.generation import ContractSource
+    from orchestrator.core.results import Severity
+    from orchestrator.evaluation.static.manifest import Detector, ExpectedFinding, LabeledCase
+    from orchestrator.evaluation.static.results import CaseResult, count_case
+    from orchestrator.logical_analysis.contracts.rest_compatibility import (
+        RestCompatibilityValidator,
+    )
+    from orchestrator.pipeline.preparation.coordinator import prepare
+
+    started = time.perf_counter()
+    prepared = await prepare(
+        source,
+        extraction_mode=ExtractionMode.NATIVE,
+        generate_providers=True,
+        generation_manifest=contained(source, case.generation),
+        deployment_manifest=contained(source, case.deployment),
+        contract_source=ContractSource.GENERATED,
+    )
+    result = await RestCompatibilityValidator().validate_context(prepared.analysis_context())
+    file = "consumer/src/main/java/pilot/" + (
+        "Consumer.java" if case.framework == "spring" else "Client.java"
+    )
+    labels = (
+        (ExpectedFinding(rule_id=case.static_rule_id, severity=Severity.ERROR, file=file),)
+        if case.static_rule_id
+        else ()
+    )
+    labeled = LabeledCase(
+        case.name,
+        source,
+        Detector.REST,
+        labels,
+        (),
+        "Frozen source mutation with independent runtime protocol witnesses.",
+        (case.framework,),
+    )
+    evidence = CaseResult(
+        labeled,
+        result,
+        source_identity(source),
+        time.perf_counter() - started,
+        count_case(labeled, result),
+    ).to_dict()
+    prepared.save(destination / "prepared")
+    (destination / "static.json").write_text(json.dumps(evidence, indent=2) + "\n")
+    return evidence
 
 
 def _http(case: PilotCase) -> dict[str, Any]:
@@ -109,18 +231,66 @@ def _http(case: PilotCase) -> dict[str, Any]:
 def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict[str, Any]:
     destination.mkdir()
     source, build = destination / "source", destination / "build"
-    shutil.copytree(case.source, source)
+    source_identity(case.source)
+    shutil.copytree(case.source, source, ignore=shutil.ignore_patterns(*SNAPSHOT_IGNORED))
     if case.overlay:
-        shutil.copytree(case.overlay, source, dirs_exist_ok=True)
+        source_identity(case.overlay)
+        shutil.copytree(
+            case.overlay,
+            source,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(*SNAPSHOT_IGNORED),
+        )
     identity = source_identity(source)
     shutil.copytree(source, build)
     java = tool_command("javaparser")[0]
     maven = shutil.which("mvn") or str(ROOT / ".tools/apache-maven-3.9.11/bin/mvn")
-    environment = os.environ | {"JAVA_HOME": str(Path(java).parent.parent)}
+    environment = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in {"JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "MAVEN_OPTS"}
+    }
+    environment["JAVA_HOME"] = str(Path(java).parent.parent)
 
     def command(args: tuple[str, ...]) -> list[str]:
         return [java if args[0] == "java" else maven if args[0] == "mvn" else args[0], *args[1:]]
 
+    selected_port = urlsplit(case.url).port
+    provider = command(case.provider)
+    if case.framework == "spring":
+        provider += [
+            "--server.address=127.0.0.1",
+            f"--server.port={selected_port}",
+            "--spring.profiles.active=default",
+        ]
+    else:
+        provider[1:1] = [
+            "-Dquarkus.http.host=127.0.0.1",
+            f"-Dquarkus.http.port={selected_port}",
+            "-Dquarkus.profile=prod",
+        ]
+    static = asyncio.run(static_observation(case, source, destination))
+    if static["source_fingerprint"] != identity:
+        raise ValueError("Static and runtime source identities disagree")
+    revision = subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
+    ).strip()
+    dirty = bool(
+        subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(ROOT),
+                "status",
+                "--porcelain",
+                "--",
+                "tests/fixtures/runtime",
+                "orchestrator/evaluation/runtime",
+            ],
+            text=True,
+        )
+    )
+    build_started = time.perf_counter()
     built = subprocess.run(
         command(case.build), cwd=build, env=environment, capture_output=True, timeout=600
     )
@@ -134,8 +304,11 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
         json.dumps(
             {
                 "source_fingerprint": identity,
+                "checkout_revision": revision,
+                "checkout_dirty": dirty,
+                "build_elapsed_seconds": time.perf_counter() - build_started,
                 "artifacts": artifacts,
-                "provider_command": command(case.provider),
+                "provider_command": provider,
                 "consumer_command": command(case.consumer),
                 "java": subprocess.check_output(
                     [java, "-version"], stderr=subprocess.STDOUT, text=True
@@ -159,7 +332,7 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                 )
         with (run / "startup.log").open("wb") as log:
             process = subprocess.Popen(
-                command(case.provider),
+                provider,
                 cwd=build,
                 env=environment,
                 stdout=log,
@@ -182,7 +355,7 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                             "pid": process.pid,
                             "process_group": process.pid,
                             "started_at_unix": started,
-                            "command": command(case.provider),
+                            "command": provider,
                             "source_fingerprint": identity,
                             "deployment": "../deployment.json",
                         },
@@ -217,6 +390,14 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                     and consumer.returncode == case.expected["consumer_exit"]
                     and witness["status"] == case.expected["status"]
                 )
+                run_row = {
+                    "seed": seed,
+                    "observation": observation,
+                    "expected_match": matched,
+                    "experiment_exit": None,
+                    "experiment_status": "incomplete",
+                }
+                (run / "result.json").write_text(json.dumps(run_row, indent=2) + "\n")
                 experiment = subprocess.run(
                     [
                         sys.executable,
@@ -252,24 +433,26 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                 if not experiment_path.is_file():
                     raise ValueError("Generated experiment did not retain runtime evidence")
                 evidence = json.loads(experiment_path.read_text())
-                if any(r["status"] == "incomplete" for r in evidence["runs"]):
-                    raise ValueError("Generated experiment is incomplete")
-                rows.append(
-                    {
-                        "seed": seed,
-                        "observation": observation,
-                        "expected_match": matched,
-                        "experiment_exit": experiment.returncode,
-                    }
+                status = verify_experiment(
+                    evidence, identity, seed, case.url, experiment.returncode
                 )
+                run_row.update(experiment_exit=experiment.returncode, experiment_status=status)
+                (run / "result.json").write_text(json.dumps(run_row, indent=2) + "\n")
+                rows.append(run_row)
             finally:
-                if process.poll() is None:
+                try:
                     os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.wait(timeout=10)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=10)
                 (run / "stopped.json").write_text(
                     json.dumps({"exit_code": process.returncode, "stopped_at_unix": time.time()})
                     + "\n"
@@ -281,6 +464,7 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
         "status": "complete",
         "source_fingerprint": identity,
         "expected": case.expected,
+        "static": static,
         "runs": rows,
     }
 
@@ -309,27 +493,36 @@ def main() -> int:
             )
         )
         return 0
+
+    def cancel(signum: int, frame: Any) -> None:
+        raise KeyboardInterrupt("Runtime pilot cancelled")
+
+    signal.signal(signal.SIGTERM, cancel)
     output.mkdir(parents=True, exist_ok=False)
     rows = []
     suites = ET.Element("testsuites")
     for case in cases:
         try:
-            row = run_case(case, output / case.name, seeds)
+            row = run_case(case, contained(output, case.name), seeds)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            row = {"id": case.name, "status": "incomplete", "reason": str(exc)}
+            partial = [
+                json.loads(path.read_text())
+                for seed in seeds
+                if (path := output / case.name / str(seed) / "result.json").is_file()
+            ]
+            row = {"id": case.name, "status": "incomplete", "reason": str(exc), "runs": partial}
         rows.append(row)
         suite = ET.SubElement(suites, "testsuite", name=case.name)
         if row["status"] == "incomplete":
             ET.SubElement(
                 ET.SubElement(suite, "testcase", name="collection"), "error", message=row["reason"]
             )
-        else:
-            for run in row["runs"]:
-                test = ET.SubElement(suite, "testcase", name=str(run["seed"]))
-                if not run["expected_match"]:
-                    ET.SubElement(
-                        test, "failure", message="Observation disagrees with frozen expectation"
-                    )
+        for run in row["runs"]:
+            test = ET.SubElement(suite, "testcase", name=str(run["seed"]))
+            if not run["expected_match"]:
+                ET.SubElement(
+                    test, "failure", message="Observation disagrees with frozen expectation"
+                )
         suite.set("tests", str(len(suite)))
         suite.set("errors", str(sum(t.find("error") is not None for t in suite)))
         suite.set("failures", str(sum(t.find("failure") is not None for t in suite)))
@@ -338,8 +531,16 @@ def main() -> int:
                 {
                     "schema_version": 1,
                     "platform": platform.platform(),
+                    "hardware": {
+                        "machine": platform.machine(),
+                        "processor": platform.processor(),
+                        "cpu_count": os.cpu_count(),
+                    },
                     "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
                     "scope": "Controlled fixtures; not representative application accuracy or energy measurements.",
+                    "expected_cases": [case.name for case in cases],
+                    "collection_complete": len(rows) == len(cases)
+                    and all(row["status"] == "complete" for row in rows),
                     "cases": rows,
                 },
                 indent=2,

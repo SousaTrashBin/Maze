@@ -105,6 +105,7 @@ revisions remain separate provenance. The two baseline inputs are mutually exclu
 | `deployment-context` | empty | Reviewed deployment manifest |
 | `java-dependencies` | empty | Java source/JAR dependency manifest |
 | `generate-openapi` | empty | Explicit provider-generation manifest |
+| `baseline-generate-openapi` | empty | Generation manifest relative to the selected baseline; requires baseline sources |
 | `extraction-mode` | `research` | `research` or `native` |
 | `contract-source` | `auto` | `auto`, `declared`, or `generated` |
 | `chain-length` | `4` | Chain threshold, at least 2 |
@@ -186,3 +187,12 @@ uv run --locked --no-sync python -m scripts.setup_tools \
 Cache checks prove consistency with the pins; they do not authenticate analysis
 results or establish source/bytecode correspondence. Existing staged CLI use and
 the [preparation transfer rules](README.md#separate-pipeline-jobs) remain available.
+
+Generated baseline contracts retain their own source, selection, tool and operation
+witness identities in preparation schema 26. They remain separate from declared
+baseline documents. Changing baseline sources or generation inputs requires fresh
+preparation; a baseline source snapshot alone does not establish an API comparison.
+
+Self-hosted callers must give observation/download/collection stages fresh output
+directories as well as using the action's isolated report directory. Failed scans
+retain diagnostics; stale files from a previous invocation are not usable evidence.

@@ -1,5 +1,7 @@
 name: Controlled benchmark evaluation
 on:
+  push:
+    branches: [fix/benchmark-evaluation]
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,11 +47,11 @@ jobs:
           report = json.loads((root / 'topology.json').read_text())
           incomplete = False
           with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
-              summary.write('| Variant | False positives | False negatives | Missed edges | Extra edges | Incomplete cases |\n| --- | --- | --- | --- | --- | --- |\n')
+              summary.write('| Variant | False positives | False negatives | Missed edges | Extra edges | Incomplete cases |\n| --- | --- | --- | --- | --- | --- | --- |\n')
               for row in report['variants']:
                   counts, recovery = row['counts'], row['recovery_counts']
                   incomplete |= bool(counts['incomplete_cases'] or recovery['incomplete_cases'])
-                  summary.write(f"| {row['variant']} | {counts['false_positive']} | {counts['false_negative']} | {recovery['missed_edges']} | {recovery['extra_edges']} | {counts['incomplete_cases']} |\n")
+                  summary.write(f"| {row['name']} | {counts['false_positive']} | {counts['false_negative']} | {recovery['missed_edges']} | {recovery['extra_edges']} | {counts['incomplete_cases']} |\n")
               summary.write('\nSource-authored labels; partial coverage is not representative accuracy. Measured misses remain in the artifacts.\n')
           raise SystemExit(int(incomplete))
           PY
@@ -101,10 +103,13 @@ jobs:
           from pathlib import Path
           report = json.loads((Path(os.environ['PILOT_OUTPUT']) / 'results/pilot.json').read_text())
           with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
-              summary.write('| Case | Collection | Matching repetitions |\n| --- | --- | --- |\n')
+              summary.write('| Case | Collection | Matching fixed probes | Failing generated experiments | Static TP/FP/FN | Unevaluated |\n| --- | --- | --- | --- | --- | --- |\n')
               for case in report['cases']:
                   matches = sum(run['expected_match'] for run in case.get('runs', []))
-                  summary.write(f"| {case['id']} | {case['status']} | {matches}/3 |\n")
+                  failures = sum(run.get("experiment_status") == "failed_tests" for run in case.get("runs", []))
+                  counts = case.get("static", {}).get("counts", {})
+                  scores = "/".join(str(counts.get(key, "—")) for key in ("true_positive", "false_positive", "false_negative"))
+                  summary.write(f"| {case['id']} | {case['status']} | {matches}/3 | {failures}/3 | {scores} | {counts.get('unevaluated_cases', '—')} |\n")
               summary.write('\nControlled Spring/Quarkus fixtures. These observations do not establish full-application accuracy or energy estimates.\n')
           PY
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

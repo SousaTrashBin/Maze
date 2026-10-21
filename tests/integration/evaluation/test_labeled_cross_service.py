@@ -10,6 +10,17 @@ from tests.support.paths import PROJECT_ROOT
 
 
 class LabeledCrossServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_benchmark_warning_controls_match_independent_roles(self):
+        require_semgrep()
+        with patch.dict(os.environ, tool_environment()):
+            report = await evaluate(
+                PROJECT_ROOT / "tests/fixtures/labeled/benchmark-regressions/manifest.json"
+            )
+        self.assertEqual(report["counts"]["true_positive"], 1)
+        for key in ("false_positive", "false_negative", "incomplete_cases", "unevaluated_cases"):
+            self.assertEqual(report["counts"][key], 0)
+        self.assertEqual(report["counts"]["true_negative_cases"], 3)
+
     async def test_cross_service_findings_and_known_coverage_match_labels(self) -> None:
         require_semgrep()
         with patch.dict(os.environ, tool_environment()):

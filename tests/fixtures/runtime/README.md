@@ -55,3 +55,26 @@ deterministic; the seeds distinguish the surrounding generated experiments, not
 new input coverage in the typed consumer. Bound startup to 120 seconds and an
 experiment to 600 seconds. Keep process/startup records, source and built-artifact
 hashes, probe output and request/response witnesses outside the source tree.
+
+Run the complete pilot with the existing optional evaluation dependencies:
+
+```sh
+uv sync --locked --extra evaluation
+uv run --locked --no-sync python -m orchestrator.evaluation.runtime.pilot --output /tmp/maze-pilot --execute
+```
+
+Omit `--execute` to print the plan without building, writing results or contacting
+services. The runner keeps static preparation, source snapshots, build hashes,
+process lifecycle, independent HTTP witnesses, typed client outcomes and seeded
+Schemathesis/JUnit evidence separate. Fixed-probe matches do not mean the generated
+experiments passed: negative/fuzz cases may expose additional 415/500 responses.
+Static metrics retain unsupported coverage and missed findings rather than treating
+those cases as proven clean. The GitHub evaluation workflow uses the selected WSL
+runner and JDK 21; quality and static benchmark jobs never start these fixtures.
+
+The Spring pair uses `postForObject` to exercise the implemented request/response
+subset; `exchange` destination recovery has its own labeled static control and
+its payload semantics remain unsupported. Probe JSON output does not create or
+configure an application ObjectMapper, so measurement instrumentation does not
+change the modeled wire serializer selection. Earlier feasibility snapshots used
+`exchange` and remain historical observations with their original source hashes.

@@ -1,12 +1,11 @@
 package pilot;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestTemplate;
 public class Consumer {
+    private static String quoted(Object value) {
+        return value == null ? "null" : "\"" + value.toString().replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\"";
+    }
     public static void main(String[] args) throws Exception {
         Map<String, Object> observation = new LinkedHashMap<>();
         observation.put("status", null);
@@ -22,13 +21,13 @@ public class Consumer {
             return response;
         });
         try {
-            ResponseEntity<Response> response = client.exchange("http://127.0.0.1:18081/items", HttpMethod.POST, new HttpEntity<>(request), Response.class);
+            Response response = client.postForObject("http://127.0.0.1:18081/items", request, Response.class);
             observation.put("decoded", true);
-            observation.put("value", response.getBody().value);
+            observation.put("value", response.value);
         } catch (org.springframework.web.client.RestClientException exception) {
             observation.put("failure", exception.getClass().getSimpleName());
         }
-        System.out.println(new ObjectMapper().writeValueAsString(observation));
+        System.out.println("{\"status\":" + observation.get("status") + ",\"decoded\":" + observation.get("decoded") + ",\"value\":" + quoted(observation.get("value")) + ",\"failure\":" + quoted(observation.get("failure")) + "}");
         System.exit(Boolean.TRUE.equals(observation.get("decoded")) ? 0 : 1);
     }
 }

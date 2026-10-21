@@ -21,20 +21,20 @@ from orchestrator.pipeline.preparation.coordinator import prepare
 from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.applications import compile_provider, microservices
 from tests.support.environment import tool_environment
+from tests.support.paths import PROJECT_ROOT
 
 
 class OpenApiGenerationTests(unittest.IsolatedAsyncioTestCase):
     async def test_generated_baseline_is_compared_and_source_bound_on_reload(self):
-        from tests.integration.contracts.test_provider_response_drift import (
-            ProviderScalarDriftTests,
-        )
-
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             base = Path(directory).resolve()
             target, baseline = base / "current", base / "old"
-            manifest = ProviderScalarDriftTests().subject(target)
+            shutil.copytree(
+                PROJECT_ROOT / "tests/fixtures/labeled/provider-drift/spring-agreement", target
+            )
+            manifest = target / "generation.json"
             shutil.copytree(target, baseline)
-            old_file = baseline / "producer/src/main/java/example/Resource.java"
+            old_file = baseline / "producer/src/main/java/example/Provider.java"
             old_file.write_text(old_file.read_text().replace('"/items"', '"/removed"'))
             prepared = await prepare(
                 target,

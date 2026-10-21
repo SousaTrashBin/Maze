@@ -1,5 +1,4 @@
 package pilot;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import jakarta.ws.rs.client.ClientResponseFilter;
@@ -7,6 +6,9 @@ import org.jboss.resteasy.client.jaxrs.ResteasyClient;
 import org.jboss.resteasy.client.jaxrs.ResteasyClientBuilder;
 import org.jboss.resteasy.client.jaxrs.ResteasyWebTarget;
 public class Consumer {
+    private static String quoted(Object value) {
+        return value == null ? "null" : "\"" + value.toString().replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\"";
+    }
     public static void main(String[] args) throws Exception {
         Map<String, Object> observation = new LinkedHashMap<>();
         observation.put("status", null);
@@ -25,7 +27,7 @@ public class Consumer {
         } catch (jakarta.ws.rs.ProcessingException | jakarta.ws.rs.WebApplicationException exception) {
             observation.put("failure", exception.getClass().getSimpleName());
         }
-        System.out.println(new ObjectMapper().writeValueAsString(observation));
+        System.out.println("{\"status\":" + observation.get("status") + ",\"decoded\":" + observation.get("decoded") + ",\"value\":" + quoted(observation.get("value")) + ",\"failure\":" + quoted(observation.get("failure")) + "}");
         System.exit(Boolean.TRUE.equals(observation.get("decoded")) ? 0 : 1);
     }
 }
