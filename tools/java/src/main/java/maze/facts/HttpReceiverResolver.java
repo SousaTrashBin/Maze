@@ -8,6 +8,7 @@ import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.ast.stmt.ForEachStmt;
 import com.github.javaparser.ast.stmt.ForStmt;
@@ -84,6 +85,8 @@ final class HttpReceiverResolver {
         }
       }
     }
+    if (declaration instanceof VariableDeclarationExpr local && local.getVariables().size() == 1)
+      declaration = local.getVariable(0);
     var declaredType =
         declaration instanceof VariableDeclarator variable
             ? variable.getType()

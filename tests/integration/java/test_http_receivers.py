@@ -24,6 +24,28 @@ from tests.support.environment import tool_environment
 
 
 class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_local_resttemplate_retains_request_and_response_types(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/Local.java"
+            path.write_text("""import org.springframework.web.client.RestTemplate;
+class Local {
+ void send() {
+  RestTemplate client = new RestTemplate();
+  client.postForObject("http://payments/items", new Payload(), Payload.class);
+ }
+}
+class Payload { public String value; }
+""")
+            facts = await extract_java(target, discover_services(target))
+            call = next(c for c in facts.http_calls if c.file.endswith("Local.java"))
+            self.assertEqual(call.receiver.value, "supported")
+            self.assertTrue(
+                any(r.file.endswith("Local.java") and r.type == "Payload" for r in facts.requests)
+            )
+            self.assertTrue(
+                any(r.file.endswith("Local.java") and r.type == "Payload" for r in facts.responses)
+            )
+
     async def test_single_return_service_helper_recovers_exchange_destination_without_contract(
         self,
     ):

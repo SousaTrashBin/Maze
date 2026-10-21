@@ -34,9 +34,15 @@ jobs:
       - run: make setup
       - name: Verify labeled warning regressions
         run: uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/benchmark-regressions/manifest.json --output "$EVALUATION_OUTPUT/warnings.json"
-      - name: Measure all four extraction variants
+      - name: Measure all four extraction variants on reviewed provider inputs
         continue-on-error: true
-        run: uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/topology/manifest.json --output "$EVALUATION_OUTPUT/topology.json" --compare-integrations
+        run: uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/integrations/manifest.json --output "$EVALUATION_OUTPUT/integrations.json" --compare-integrations
+      - name: Measure topology variants without requiring provider schemas
+        continue-on-error: true
+        run: uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/topology/manifest.json --output "$EVALUATION_OUTPUT/topology.json" --compare-integrations --variant native --variant code2dfd
+      - name: Measure service-name helper recovery across all variants
+        continue-on-error: true
+        run: uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/benchmark-helper/manifest.json --output "$EVALUATION_OUTPUT/helper.json" --compare-integrations
       - name: Publish measured misses and incomplete cases separately
         if: always()
         run: |
@@ -44,14 +50,15 @@ jobs:
           import json, os
           from pathlib import Path
           root = Path(os.environ['EVALUATION_OUTPUT'])
-          report = json.loads((root / 'topology.json').read_text())
           incomplete = False
           with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
-              summary.write('| Variant | False positives | False negatives | Missed edges | Extra edges | Incomplete cases |\n| --- | --- | --- | --- | --- | --- | --- |\n')
-              for row in report['variants']:
-                  counts, recovery = row['counts'], row['recovery_counts']
-                  incomplete |= bool(counts['incomplete_cases'] or recovery['incomplete_cases'])
-                  summary.write(f"| {row['name']} | {counts['false_positive']} | {counts['false_negative']} | {recovery['missed_edges']} | {recovery['extra_edges']} | {counts['incomplete_cases']} |\n")
+              summary.write('| Dataset | Variant | False positives | False negatives | Missed edges | Extra edges | Incomplete cases |\n| --- | --- | --- | --- | --- | --- | --- |\n')
+              for dataset in ("integrations", "topology", "helper"):
+                  report = json.loads((root / (dataset + ".json")).read_text())
+                  for row in report['variants']:
+                      counts, recovery = row['counts'], row['recovery_counts']
+                      incomplete |= bool(counts['incomplete_cases'] or recovery['incomplete_cases'])
+                      summary.write(f"| {dataset} | {row['name']} | {counts['false_positive']} | {counts['false_negative']} | {recovery['missed_edges']} | {recovery['extra_edges']} | {counts['incomplete_cases']} |\n")
               summary.write('\nSource-authored labels; partial coverage is not representative accuracy. Measured misses remain in the artifacts.\n')
           raise SystemExit(int(incomplete))
           PY
@@ -116,6 +123,8 @@ jobs:
         if: always()
         with:
           name: runtime-pilot-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.PILOT_OUTPUT }}/results/
+          path: |
+            ${{ env.PILOT_OUTPUT }}/results/
+            !${{ env.PILOT_OUTPUT }}/results/**/build/**
           if-no-files-found: error
           retention-days: 30
