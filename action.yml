@@ -107,6 +107,14 @@ runs:
         MAZE_CACHE: ${{ inputs.cache }}
         MAZE_TOKEN: ${{ github.token }}
       run: python3 -E "$MAZE_ACTION_PATH/scripts/ci_action.py" prepare "$MAZE_DIRECTORY"
+    - name: Select CI caches
+      id: caches
+      shell: bash
+      env:
+        MAZE_ACTION_PATH: ${{ github.action_path }}
+        MAZE_CACHE: ${{ inputs.cache }}
+        MAZE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      run: python3 -E "$MAZE_ACTION_PATH/scripts/ci_cache.py" configure --enabled "$MAZE_CACHE" --environment "$MAZE_RUNNER_ENVIRONMENT"
     - name: Set up locked Python tooling
       id: uv
       uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
@@ -114,8 +122,8 @@ runs:
         version: '0.12.19'
         python-version: '3.13'
         working-directory: ${{ github.action_path }}
-        enable-cache: ${{ inputs.cache }}
-        cache-local-path: ${{ runner.temp }}/maze-uv-cache
+        enable-cache: ${{ steps.caches.outputs.remote }}
+        cache-local-path: ${{ steps.caches.outputs.uv }}
         cache-dependency-glob: ${{ github.action_path }}/uv.lock
         cache-suffix: maze-runtime-python-3.13
     - name: Set up analyzer JDK
@@ -125,11 +133,11 @@ runs:
         distribution: temurin
         java-version: '21'
     - name: Restore analyzer downloads
-      if: inputs.cache == 'true'
+      if: steps.caches.outputs.remote == 'true'
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       id: downloads
       with:
-        path: ${{ runner.temp }}/maze-downloads
+        path: ${{ steps.caches.outputs.downloads }}
         key: maze-downloads-${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.toolchain-key }}
     - name: Install runtime dependencies and analyzers
       id: install
@@ -138,23 +146,20 @@ runs:
         MAZE_ACTION_PATH: ${{ github.action_path }}
         MAZE_DIRECTORY: ${{ steps.initialize.outputs.directory }}
         MAZE_CACHE: ${{ inputs.cache }}
-        UV_CACHE_DIR: ${{ runner.temp }}/maze-uv-cache
+        UV_CACHE_DIR: ${{ steps.caches.outputs.uv }}
       run: |
         cd "$MAZE_ACTION_PATH"
         unset VIRTUAL_ENV PYTHONPATH
-        cache_args=()
-        if [ "$MAZE_CACHE" = true ]; then
-          cache_args=(--download-cache "$RUNNER_TEMP/maze-downloads")
-        fi
+        python3 -E scripts/ci_cache.py prune-uv
         {
           uv sync --locked --no-dev
-          uv run --locked --no-sync python -m scripts.setup_tools --profile runtime "${cache_args[@]}"
+          uv run --locked --no-sync python -m scripts.setup_tools --profile runtime
         } 2>&1 | tee "$MAZE_DIRECTORY/reports/setup.log"
     - name: Save verified analyzer downloads
-      if: success() && inputs.cache == 'true' && steps.downloads.outputs.cache-hit != 'true'
+      if: success() && steps.caches.outputs.remote == 'true' && steps.downloads.outputs.cache-hit != 'true'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
-        path: ${{ runner.temp }}/maze-downloads
+        path: ${{ steps.caches.outputs.downloads }}
         key: ${{ steps.downloads.outputs.cache-primary-key }}
     - name: Run static pipeline and verify its decision
       id: pipeline

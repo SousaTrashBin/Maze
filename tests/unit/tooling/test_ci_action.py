@@ -194,6 +194,7 @@ class CiCheckoutTests(unittest.TestCase):
                 "MAZE_DIRECTORY": str(self.run),
                 "MAZE_CACHE": "false",
                 "UV_CALL_LOG": str(self.root / "uv-calls"),
+                "UV_CACHE_DIR": str(self.root / "cache"),
             },
             capture_output=True,
             text=True,

@@ -1,7 +1,7 @@
 name: MAZE quality
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -20,15 +20,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select CI caches
+        id: caches
+        env:
+          MAZE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 scripts/ci_cache.py configure --environment "$MAZE_RUNNER_ENVIRONMENT"
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           version: '0.12.19'
           python-version: '3.13'
-          enable-cache: true
+          enable-cache: ${{ steps.caches.outputs.remote }}
+          cache-local-path: ${{ steps.caches.outputs.uv }}
+          cache-dependency-glob: ${{ github.workspace }}/uv.lock
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
+      - name: Restore verified analyzer downloads
+        if: steps.caches.outputs.remote == 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.caches.outputs.downloads }}
+          key: maze-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('toolchain.lock.json') }}-full-v1
+      - name: Prune oversized package cache
+        run: python3 scripts/ci_cache.py prune-uv
       - run: make setup
       - name: Install pinned actionlint
         run: |
@@ -46,15 +61,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select CI caches
+        id: caches
+        env:
+          MAZE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 scripts/ci_cache.py configure --environment "$MAZE_RUNNER_ENVIRONMENT"
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           version: '0.12.19'
           python-version: '3.13'
-          enable-cache: true
+          enable-cache: ${{ steps.caches.outputs.remote }}
+          cache-local-path: ${{ steps.caches.outputs.uv }}
+          cache-dependency-glob: ${{ github.workspace }}/uv.lock
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
+      - name: Restore verified analyzer downloads
+        if: steps.caches.outputs.remote == 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.caches.outputs.downloads }}
+          key: maze-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('toolchain.lock.json') }}-full-v1
+      - name: Prune oversized package cache
+        run: python3 scripts/ci_cache.py prune-uv
       - run: make setup
       - run: make integration e2e
       - name: Exercise staged pipeline CLI

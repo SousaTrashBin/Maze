@@ -17,6 +17,7 @@ from typing import Any
 
 from orchestrator.core.tooling.java_helpers import JAVA_HELPERS
 from orchestrator.core.tooling.toolchain import source_tool_identity
+from scripts import build_cache
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / ".tools"
@@ -29,6 +30,7 @@ def download(entry: dict[str, str], cache: Path | None = None) -> bytes:
         if cached.is_file() and not cached.is_symlink():
             data = cached.read_bytes()
             if hashlib.sha256(data).hexdigest() == entry["sha256"]:
+                cached.touch()
                 return data
         cached.unlink(missing_ok=True)
     with urllib.request.urlopen(entry["url"], timeout=120) as response:
@@ -86,7 +88,13 @@ def install_source_archive(
     return destination
 
 
-def install_autooas(entry: dict[str, Any], java: Path, download_cache: Path | None = None) -> str:
+def install_autooas(
+    entry: dict[str, Any],
+    java: Path,
+    download_cache: Path | None = None,
+    compiled_cache: Path | None = None,
+    context: dict[str, str] | None = None,
+) -> str:
     """Compile only the pinned analyzer, using checksum-locked tooling JARs."""
     directory = TOOLS / "autooas"
     source = install_source_archive("autooas/source", entry, download_cache)
@@ -107,6 +115,9 @@ def install_autooas(entry: dict[str, Any], java: Path, download_cache: Path | No
             destination.write_bytes(download(dependency, download_cache))
         jars.append(destination)
     classes = directory / "classes"
+    key = build_cache.build_key("autooas", {**(context or {}), "source": entry["sha256"]})
+    if build_cache.restore(compiled_cache, key, classes):
+        return source_tool_identity(directory)
     if classes.exists():
         shutil.rmtree(classes)
     classes.mkdir()
@@ -133,13 +144,19 @@ def install_autooas(entry: dict[str, Any], java: Path, download_cache: Path | No
     resources = source / "src/main/resources"
     if resources.is_dir():
         shutil.copytree(resources, classes, dirs_exist_ok=True)
+    build_cache.store(compiled_cache, key, classes)
     return source_tool_identity(directory)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("full", "runtime"), default="full")
-    parser.add_argument("--download-cache", type=Path)
+    parser.add_argument(
+        "--download-cache", type=Path, default=os.environ.get("MAZE_DOWNLOAD_CACHE") or None
+    )
+    parser.add_argument(
+        "--build-cache", type=Path, default=os.environ.get("MAZE_BUILD_CACHE") or None
+    )
     args = parser.parse_args()
     lock = json.loads((ROOT / "toolchain.lock.json").read_text())
     architecture = {"aarch64": "arm64", "AMD64": "x86_64"}.get(
@@ -177,6 +194,15 @@ def main() -> None:
         ):
             destination.write_bytes(download(entry, args.download_cache))
     java = jdk()
+    version = subprocess.run([str(java), "-version"], capture_output=True, check=True)
+    context = {
+        "jdk": hashlib.sha256(version.stdout + version.stderr).hexdigest(),
+        "lock": hashlib.sha256((ROOT / "toolchain.lock.json").read_bytes()).hexdigest(),
+        "profile": args.profile,
+        "platform": platform.system() + "-" + architecture,
+        "installer": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "cache_format": hashlib.sha256(Path(build_cache.__file__).read_bytes()).hexdigest(),
+    }
     identities = {
         name: hashlib.sha256((TOOLS / "bin" / name).read_bytes()).hexdigest()
         for name in ("oasdiff", "buf")
@@ -188,27 +214,33 @@ def main() -> None:
     }
     for helper in JAVA_HELPERS:
         classes = helper.classes(TOOLS)
-        # Rebuild only this helper's isolated classpath; removed classes cannot linger.
-        if classes.exists():
-            shutil.rmtree(classes)
-        classes.mkdir(parents=True)
-        subprocess.run(
-            [
-                str(java.with_name("javac")),
-                "--release",
-                "17",
-                "-proc:none",
-                "-Xlint:unchecked,deprecation",
-                "-Werror",
-                "-cp",
-                os.pathsep.join(str(TOOLS / "lib" / e["name"]) for e in lock[helper.name]["jars"]),
-                "-d",
-                str(classes),
-                *(str(path) for path in helper.sources(ROOT)),
-            ],
-            check=True,
-        )
-        installation[helper.source_key] = helper.source_fingerprint(ROOT)
+        source = helper.source_fingerprint(ROOT)
+        key = build_cache.build_key(helper.name, {**context, "source": source})
+        if not build_cache.restore(args.build_cache, key, classes):
+            # Rebuild this isolated classpath; removed classes cannot linger.
+            if classes.exists():
+                shutil.rmtree(classes)
+            classes.mkdir(parents=True)
+            subprocess.run(
+                [
+                    str(java.with_name("javac")),
+                    "--release",
+                    "17",
+                    "-proc:none",
+                    "-Xlint:unchecked,deprecation",
+                    "-Werror",
+                    "-cp",
+                    os.pathsep.join(
+                        str(TOOLS / "lib" / e["name"]) for e in lock[helper.name]["jars"]
+                    ),
+                    "-d",
+                    str(classes),
+                    *(str(path) for path in helper.sources(ROOT)),
+                ],
+                check=True,
+            )
+            build_cache.store(args.build_cache, key, classes)
+        installation[helper.source_key] = source
         identities[helper.identity_key] = helper.class_fingerprint(TOOLS)
     engines = ("code2dfd", "microfreshener") if args.profile == "full" else ("code2dfd",)
     for name in engines:
@@ -219,7 +251,9 @@ def main() -> None:
             env={key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"},
         )
         identities[name] = source_tool_identity(destination)
-    identities["autooas"] = install_autooas(lock["autooas"], java, args.download_cache)
+    identities["autooas"] = install_autooas(
+        lock["autooas"], java, args.download_cache, args.build_cache, context
+    )
     (TOOLS / "installation.json").write_text(json.dumps(installation, indent=2) + "\n")
     names = ("oasdiff", "buf", "javaparser", "smallrye", "autooas", *engines)
     print("Installed " + ", ".join(f"{name} {lock[name]['version']}" for name in names))
