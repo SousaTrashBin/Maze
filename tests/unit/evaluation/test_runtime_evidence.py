@@ -13,7 +13,14 @@ from tests.support.applications import microservices
 
 class RuntimeEvidenceTests(unittest.TestCase):
     def run_experiment(
-        self, report: str | None, runner_exit: int = 0
+        self,
+        report: str | None,
+        runner_exit: int = 0,
+        *,
+        mutate_source: bool = False,
+        full_evidence: bool = False,
+        runner_failure: bool = False,
+        trace_input: str | None = None,
     ) -> tuple[int, dict[str, Any]]:
         with microservices() as target:
             output = target.parent / "runtime-evidence"
@@ -35,11 +42,24 @@ class RuntimeEvidenceTests(unittest.TestCase):
                 "1",
                 "--execute",
             ]
+            if trace_input is not None:
+                trace = target.parent / "traces.jsonl"
+                if trace_input != "missing":
+                    trace.write_text(trace_input)
+                argv.extend(("--traces", str(trace)))
+
+            real_runner = subprocess.run
 
             def runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+                if command[0] == "git":
+                    return real_runner(command, **kwargs)
+                if runner_failure:
+                    raise OSError("runner could not start")
                 if report is not None:
                     report_path = Path(command[command.index("--report-junit-path") + 1])
                     report_path.write_text(report)
+                if mutate_source:
+                    (target / "changed.java").write_text("changed during observation")
                 return subprocess.CompletedProcess(command, runner_exit, b"", b"")
 
             with (
@@ -60,7 +80,46 @@ class RuntimeEvidenceTests(unittest.TestCase):
             ):
                 exit_code = main()
             evidence = json.loads((output / "runtime.json").read_text())
-            return exit_code, evidence["runs"][0]
+            return exit_code, evidence if full_evidence else evidence["runs"][0]
+
+    def test_source_mutation_retains_inadmissible_evidence(self):
+        exit_code, evidence = self.run_experiment(
+            '<testsuite tests="1"><testcase name="endpoint"/></testsuite>',
+            mutate_source=True,
+            full_evidence=True,
+        )
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(evidence["admissibility"]["status"], "mismatch")
+        self.assertIn("Source changed", evidence["admissibility"]["reason"])
+        self.assertEqual(evidence["runs"][0]["status"], "incomplete")
+
+    def test_checkout_and_external_deployment_unknowns_are_explicit(self):
+        exit_code, evidence = self.run_experiment(
+            '<testsuite tests="1"><testcase name="endpoint"/></testsuite>', full_evidence=True
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(evidence["checkout"]["status"], "unavailable")
+        self.assertEqual(evidence["deployment"]["status"], "unavailable")
+        self.assertTrue(evidence["deployment"]["reason"])
+
+    def test_runner_start_failure_is_retained_as_incomplete(self):
+        exit_code, evidence = self.run_experiment(None, full_evidence=True, runner_failure=True)
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(evidence["runs"][0]["status"], "incomplete")
+        self.assertIn("could not start", evidence["runs"][0]["reason"])
+
+    def test_missing_or_malformed_trace_evidence_does_not_discard_executed_runs(self):
+        for trace in ("missing", "not json", '{"resourceSpans":[null]}'):
+            with self.subTest(trace=trace):
+                exit_code, evidence = self.run_experiment(
+                    '<testsuite tests="1"><testcase name="endpoint"/></testsuite>',
+                    full_evidence=True,
+                    trace_input=trace,
+                )
+                self.assertEqual(exit_code, 1)
+                self.assertEqual(evidence["runs"][0]["status"], "incomplete")
+                self.assertEqual(evidence["runs"][0]["observed_status"], "passed")
+                self.assertEqual(evidence["trace_observations"]["status"], "incomplete")
 
     def test_missing_junit_fails_closed_even_when_runner_exit_is_zero(self):
         exit_code, run = self.run_experiment(None)

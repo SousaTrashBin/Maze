@@ -34,13 +34,29 @@ class PilotBoundaryTests(unittest.TestCase):
 
     def test_generated_experiment_requires_matching_executed_run(self):
         evidence = dict(
-            schema_version=1,
+            schema_version=2,
             execution_requested=True,
             seed=42,
             repetitions=1,
             source_fingerprint="a" * 64,
             base_url="http://127.0.0.1:18081",
             runs=[dict(run=1, status="passed", exit_code=0)],
+            admissibility=dict(status="unavailable", reason="Deployment identity is unverified."),
+            checkout=dict(
+                status="unavailable",
+                reason="Non-Git snapshot.",
+                revision=None,
+                dirty=None,
+                source_prefix=None,
+            ),
+            checkout_after=dict(
+                status="unavailable",
+                reason="Non-Git snapshot.",
+                revision=None,
+                dirty=None,
+                source_prefix=None,
+            ),
+            deployment=dict(status="unavailable", reason="External deployment is unverified."),
         )
         self.assertEqual(
             verify_experiment(evidence, "a" * 64, 42, evidence["base_url"], 0), "passed"
@@ -52,6 +68,18 @@ class PilotBoundaryTests(unittest.TestCase):
             ("source_fingerprint", "b" * 64),
             ("execution_requested", False),
             ("runs", [dict(run=1, status="unknown", exit_code=0)]),
+            ("schema_version", 1),
+            ("admissibility", dict(status="mismatch", reason="Source changed.")),
+            ("admissibility", None),
+            ("checkout", None),
+            ("checkout_after", None),
+            ("deployment", None),
+            ("checkout", dict(status="verified")),
+            ("checkout", evidence["checkout"] | {"dirty": False}),
+            ("checkout_after", evidence["checkout_after"] | {"status": "mismatch"}),
+            ("deployment", dict(status="unavailable", reason=None)),
+            ("deployment", dict(status="mismatch", reason="Wrong deployment.")),
+            ("admissibility", dict(status="verified", reason=None)),
         ):
             changed = evidence | {field: value}
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):

@@ -16,6 +16,11 @@ from xml.etree import ElementTree as ET
 import yaml
 
 from orchestrator.core.contracts.oasdiff import require_internal_refs
+from orchestrator.evaluation.runtime.provenance import (
+    Verification,
+    VerificationStatus,
+    checkout_provenance,
+)
 from orchestrator.evaluation.runtime.traces import read_traces
 from orchestrator.pipeline.preparation.identity import fingerprint, rules_fingerprint
 
@@ -135,8 +140,26 @@ def main() -> int:
     config = output / "schemathesis.toml"
     config.write_text("")
     source_hash = fingerprint(source)
+    schema_hash = hashlib.sha256(schema.read_bytes()).hexdigest()
+    checkout = checkout_provenance(source, args.revision)
+    deployment = Verification(
+        VerificationStatus.UNAVAILABLE,
+        "The already-running deployment has no independently verified identity in this experiment.",
+    )
+    inadmissible = checkout.reason if checkout.status is VerificationStatus.MISMATCH else None
     rows = []
     for index in range(args.repetitions):
+        if inadmissible:
+            rows.append(
+                {
+                    "run": index + 1,
+                    "exit_code": None,
+                    "status": "incomplete",
+                    "reason": inadmissible,
+                    "elapsed_seconds": 0.0,
+                }
+            )
+            continue
         command = [
             executable,
             "--config-file",
@@ -170,6 +193,18 @@ def main() -> int:
                 }
             )
             continue
+        except OSError as exc:
+            (output / f"run-{index + 1}.log").write_text(str(exc) + "\n")
+            rows.append(
+                {
+                    "run": index + 1,
+                    "exit_code": None,
+                    "status": "incomplete",
+                    "reason": str(exc),
+                    "elapsed_seconds": perf_counter() - started,
+                }
+            )
+            continue
         (output / f"run-{index + 1}.log").write_bytes(completed.stdout + completed.stderr)
         report = output / f"run-{index + 1}.xml"
         status, reason = _junit_outcome(report, completed.returncode)
@@ -182,22 +217,46 @@ def main() -> int:
                 "elapsed_seconds": perf_counter() - started,
             }
         )
-    if fingerprint(source) != source_hash:
-        raise ValueError("Source changed during runtime evaluation")
+    try:
+        if fingerprint(source) != source_hash:
+            inadmissible = "Source changed during runtime evaluation."
+    except (OSError, ValueError) as exc:
+        inadmissible = f"Source could not be verified after runtime evaluation: {exc}"
+    checkout_after = checkout_provenance(source, args.revision)
+    if checkout_after != checkout and inadmissible is None:
+        inadmissible = "Source checkout changed during runtime evaluation."
+    if inadmissible:
+        for row in rows:
+            row["observed_status"] = row["status"]
+            row.update(status="incomplete", reason=inadmissible)
+    admissibility = (
+        Verification(VerificationStatus.MISMATCH, inadmissible) if inadmissible else deployment
+    )
     trace_evidence = None
     if args.traces:
-        trace_bytes = args.traces.read_bytes()
-        trace_snapshot = output / "traces.jsonl"
-        trace_snapshot.write_bytes(trace_bytes)
-        trace_evidence = {
-            "fingerprint": hashlib.sha256(trace_bytes).hexdigest(),
-            **asdict(read_traces(trace_snapshot)),
-        }
+        try:
+            trace_bytes = args.traces.read_bytes()
+            trace_snapshot = output / "traces.jsonl"
+            trace_snapshot.write_bytes(trace_bytes)
+            trace_evidence = {
+                "fingerprint": hashlib.sha256(trace_bytes).hexdigest(),
+                **asdict(read_traces(trace_snapshot)),
+            }
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            reason = f"Trace evidence is incomplete: {exc}"
+            trace_evidence = {"status": "incomplete", "reason": reason}
+            for row in rows:
+                row.setdefault("observed_status", row["status"])
+                row.update(status="incomplete", reason=reason)
     evidence = {
         **plan,
-        "schema_version": 1,
+        "schema_version": 2,
         "source_fingerprint": source_hash,
-        "schema_fingerprint": hashlib.sha256(schema.read_bytes()).hexdigest(),
+        "schema_fingerprint": schema_hash,
+        "checkout": asdict(checkout),
+        "checkout_after": asdict(checkout_after),
+        "deployment": asdict(deployment),
+        "admissibility": asdict(admissibility),
         "analyzer_fingerprint": rules_fingerprint(),
         "schemathesis_version": version("schemathesis"),
         "platform": platform.platform(),
