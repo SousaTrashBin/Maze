@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "model": "Uncustomized Jackson 2.x ObjectMapper; framework mapper selection is not inferred",
+  "versions": {"spring-boot-3.0.5": "2.14.2", "quarkus-3.7.1": "2.16.1"},
+  "cases": [
+    {"id":"ordinary","bean":"Ordinary","input":{"value":"after"},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"after","deserialization_error":null}},
+    {"id":"getter-infers-private-mutator","bean":"GetterOnly","input":{"value":"after"},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"after","deserialization_error":null}},
+    {"id":"setter-only","bean":"SetterOnly","input":{"value":"after"},"expected":{"serialized":null,"serialization_error":"InvalidDefinitionException","decoded_value":"after","deserialization_error":null}},
+    {"id":"renamed","bean":"Renamed","input":{"display_name":"after"},"expected":{"serialized":{"display_name":"before"},"serialization_error":null,"decoded_value":"after","deserialization_error":null}},
+    {"id":"alias-input","bean":"Alias","input":{"legacy":"after"},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"after","deserialization_error":null}},
+    {"id":"read-only","bean":"ReadOnly","input":{"value":"after"},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"before","deserialization_error":null}},
+    {"id":"write-only","bean":"WriteOnly","input":{"value":"after"},"expected":{"serialized":null,"serialization_error":"InvalidDefinitionException","decoded_value":"after","deserialization_error":null}},
+    {"id":"getter-ignore","bean":"Ignored","input":{"value":"after"},"expected":{"serialized":null,"serialization_error":"InvalidDefinitionException","decoded_value":"before","deserialization_error":null}},
+    {"id":"split-getter-setter-names","bean":"SplitNames","input":{"in":"after"},"expected":{"serialized":{"out":"before"},"serialization_error":null,"decoded_value":"after","deserialization_error":null}},
+    {"id":"overloaded-string-preferred","bean":"Overloaded","input":{"value":"after"},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"after","deserialization_error":null}},
+    {"id":"asymmetric-types","bean":"Asymmetric","input":{"value":12},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"12","deserialization_error":null}},
+    {"id":"primitive-null","bean":"Primitive","input":{"value":null},"expected":{"serialized":{"value":7},"serialization_error":null,"decoded_value":0,"deserialization_error":null}},
+    {"id":"primitive-absent","bean":"Primitive","input":{},"expected":{"serialized":{"value":7},"serialization_error":null,"decoded_value":7,"deserialization_error":null}},
+    {"id":"reference-null","bean":"Reference","input":{"value":null},"expected":{"serialized":{"value":7},"serialization_error":null,"decoded_value":null,"deserialization_error":null}},
+    {"id":"reference-absent","bean":"Reference","input":{},"expected":{"serialized":{"value":7},"serialization_error":null,"decoded_value":7,"deserialization_error":null}},
+    {"id":"unknown-extra-default","bean":"Ordinary","input":{"value":"after","unused":1},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":null,"deserialization_error":"UnrecognizedPropertyException"}},
+    {"id":"unknown-extra-tolerated","bean":"IgnoreUnknown","input":{"value":"after","unused":1},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"after","deserialization_error":null}},
+    {"id":"null-fail-explicit","bean":"NullFail","input":{"value":null},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":null,"deserialization_error":"InvalidNullException"}},
+    {"id":"null-fail-absent","bean":"NullFail","input":{},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"before","deserialization_error":null}},
+    {"id":"creator-required-absent","bean":"RequiredRecord","input":{},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":null,"deserialization_error":"MismatchedInputException"}},
+    {"id":"creator-required-null","bean":"RequiredRecord","input":{"value":null},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":null,"deserialization_error":null}},
+    {"id":"creator-required-present","bean":"RequiredRecord","input":{"value":"after"},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"after","deserialization_error":null}},
+    {"id":"bean-required-absent","bean":"RequiredBean","input":{},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":"before","deserialization_error":null}},
+    {"id":"default-null-emission","bean":"NullableEmission","input":{},"expected":{"serialized":{"value":null},"serialization_error":null,"decoded_value":null,"deserialization_error":null}},
+    {"id":"non-null-inclusion","bean":"NonNull","input":{},"expected":{"serialized":{},"serialization_error":null,"decoded_value":null,"deserialization_error":null}},
+    {"id":"ambiguous-setters","bean":"Ambiguous","input":{"value":12},"expected":{"serialized":{"value":"before"},"serialization_error":null,"decoded_value":null,"deserialization_error":"InvalidDefinitionException"}}
+  ]
+}
