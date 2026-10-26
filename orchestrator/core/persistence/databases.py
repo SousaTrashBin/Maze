@@ -120,7 +120,7 @@ def _selected_databases(
         for key, raw in sorted(config.items()):
             if key in environment or not (
                 key in DATABASE_KEYS
-                or re.fullmatch(r"quarkus\.datasource\.[^.]+\.(?:jdbc|reactive)\.url", key)
+                or re.search(r"(?:datasource|mongodb)\..*(?:url|uri|connection-string)$", key)
                 or DB_URL_REGEX.search(raw)
             ):
                 continue

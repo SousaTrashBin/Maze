@@ -158,6 +158,11 @@ class SelectedDatabaseTests(unittest.IsolatedAsyncioTestCase):
                 "spring.datasource.url=${DB_URL:jdbc:postgresql://default/shared}\n",
                 {},
             ),
+            (
+                "unresolved-pool-setting",
+                "spring.datasource.hikari.jdbc-url=${DB_URL}\n",
+                {},
+            ),
         ):
             with (
                 self.subTest(name=name),
