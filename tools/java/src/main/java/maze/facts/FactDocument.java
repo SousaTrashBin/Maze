@@ -52,7 +52,8 @@ final class FactDocument {
 
   record Field(String name, String type, int line,
       @SerializedName("wire_name") String wireName,
-      Boolean serialize, Boolean deserialize, boolean jackson, Shape shape, List<String> limits) {}
+      Boolean serialize, Boolean deserialize, boolean jackson, Shape shape, List<String> limits,
+      List<String> aliases) {}
 
   record Response(String file, int first, int last, String type, ResponseKind kind, int column,
       List<String> media) {

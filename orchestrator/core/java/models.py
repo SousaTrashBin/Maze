@@ -84,6 +84,7 @@ class JavaField:
     jackson: bool = False
     shape: JavaType | None = None
     limits: tuple[str, ...] = ()
+    aliases: tuple[str, ...] = ()
 
     @property
     def property_name(self) -> str:
@@ -104,6 +105,7 @@ class JavaField:
                 "jackson",
                 "shape",
                 "limits",
+                "aliases",
             }
             or not all(
                 isinstance(value[k], str) and value[k] for k in ("name", "type", "wire_name")
@@ -117,6 +119,11 @@ class JavaField:
             or type(value["jackson"]) is not bool
             or not isinstance(value["limits"], list)
             or not all(isinstance(v, str) and v for v in value["limits"])
+            or not isinstance(value["aliases"], list)
+            or not all(isinstance(v, str) and v for v in value["aliases"])
+            or len(set(value["aliases"])) != len(value["aliases"])
+            or value["aliases"]
+            and not value["jackson"]
         ):
             raise ValueError("Malformed Java wire field")
         shape = JavaType.parse(value["shape"])
@@ -136,7 +143,14 @@ class JavaField:
             )
         ):
             raise ValueError("Wire field metadata disagrees with its type/annotation evidence")
-        return cls(**{**value, "shape": shape, "limits": tuple(value["limits"])})
+        return cls(
+            **{
+                **value,
+                "shape": shape,
+                "limits": tuple(value["limits"]),
+                "aliases": tuple(value["aliases"]),
+            }
+        )
 
 
 @dataclass(frozen=True, slots=True)

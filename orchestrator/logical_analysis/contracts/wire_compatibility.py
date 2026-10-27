@@ -120,6 +120,9 @@ def compare_wire(
                 "Consumer DTO declaration is missing or ambiguous; its type is unresolved or generic.",
             )
             return
+        if shape.name in {"byte[]", "char[]"}:
+            gap(path, "Primitive byte[]/char[] special encoding is outside the wire shape model.")
+            return
         kind = "array" if shape.kind == "array" else SCALARS.get(shape.name, "object")
         current: JavaDto | None = None
         if kind == "object":
@@ -191,6 +194,12 @@ def compare_wire(
             gap(path, "Object properties or required fields are malformed.")
             return
         applicable = {}
+        response_owners: dict[str, list[JavaField]] = {}
+        if not request:
+            for member_field in current.fields:
+                if member_field.deserialize is not False:
+                    for name in {member_field.property_name, *member_field.aliases}:
+                        response_owners.setdefault(name, []).append(member_field)
         uncertain = False
         for member_field in current.fields:
             name = member_field.property_name
@@ -210,6 +219,14 @@ def compare_wire(
                 continue
             if not eligibility:
                 continue
+            if not request:
+                names = {name, *member_field.aliases}.intersection(properties)
+                if len(names) > 1 or any(len(response_owners[n]) > 1 for n in names):
+                    gap(member_path, "Response property/alias binding is ambiguous.")
+                    uncertain = True
+                    continue
+                if names:
+                    name = next(iter(names))
             applicable[name] = member_field
         if request:
             for name in required:
