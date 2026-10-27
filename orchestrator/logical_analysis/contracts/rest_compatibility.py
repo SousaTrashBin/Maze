@@ -8,6 +8,7 @@ from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.analysis.context_validator import ContextValidator
 from orchestrator.core.communication.http import RestOperation
+from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.contracts.openapi_schema import effective_operation_paths
 from orchestrator.core.contracts.openapi_schema import resolve_schema as _resolve
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -21,7 +22,7 @@ from orchestrator.core.presentation import (
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
-from orchestrator.logical_analysis.contracts.dto_compatibility import dto_response
+from orchestrator.logical_analysis.contracts.dto_compatibility import compare_response
 from orchestrator.logical_analysis.contracts.request_compatibility import compare_request
 
 _SCALARS = {
@@ -85,6 +86,9 @@ class RestCompatibilityValidator(ContextValidator):
         selected_sources = {
             s.service: s.engine.value if s.engine else s.source.value for s in repository.selections
         }
+        policy_sources = {
+            s.service: s.source is ContractSource.DECLARED for s in repository.selections
+        }
         findings: list[Violation] = []
         extracted = await context.rest()
         coverage: list[CoverageIssue] = [*extracted.coverage, *repository.coverage]
@@ -105,10 +109,11 @@ class RestCompatibilityValidator(ContextValidator):
                 message: tuple[ReportFragment, ...] = (),
                 sources: tuple[SourceExcerpt, ...] = (),
                 response: ResponseComparison | None = None,
+                severity: Severity = Severity.ERROR,
             ) -> None:
                 findings.append(
                     Violation(
-                        severity=Severity.ERROR,
+                        severity=severity,
                         file=str(target / call.file),
                         line_number=call.line,
                         line_content="",
@@ -261,13 +266,20 @@ class RestCompatibilityValidator(ContextValidator):
                         f"Cannot establish whether required {location} parameter {name} is supplied.",
                     )
 
-            request_issues, request_gaps = compare_request(call, extracted.dtos, operation, spec)
+            request_issues, request_gaps = compare_request(
+                call,
+                extracted.dtos,
+                operation,
+                spec,
+                schema_policy_known=policy_sources.get(call.destination or "", False),
+            )
             for request_issue in request_issues:
                 error(
                     request_issue.message,
                     rule_id=RuleId.REST_REQUEST,
                     category="request shape",
                     message=request_issue.fragments,
+                    severity=request_issue.severity,
                     sources=source_excerpt(
                         target, request_issue.file, request_issue.line, call.source
                     )
@@ -318,6 +330,7 @@ class RestCompatibilityValidator(ContextValidator):
                         media: value for media, value in content.items() if media in selected
                     }
                 incompatible: list[tuple[str, ResponseComparison | None]] = []
+                potential: list[str] = []
                 incompatible_media = 0
                 for media_name, media in content.items():
                     label = f"Success response {code} ({media_name})"
@@ -359,7 +372,19 @@ class RestCompatibilityValidator(ContextValidator):
                         "String",
                         "java.lang.String",
                     }:
-                        issues, gaps = dto_response(call, extracted.dtos, (schema,), spec)
+                        differences, gaps = compare_response(
+                            call,
+                            extracted.dtos,
+                            (schema,),
+                            spec,
+                            schema_policy_known=policy_sources.get(call.destination or "", False),
+                        )
+                        issues = tuple(
+                            i.message for i in differences if i.severity is Severity.ERROR
+                        )
+                        potential.extend(
+                            i.message for i in differences if i.severity is Severity.WARNING
+                        )
                         for detail in gaps:
                             gap(CoverageReason.UNKNOWN_SCHEMA, f"{label}: {detail}")
                     else:
@@ -380,6 +405,8 @@ class RestCompatibilityValidator(ContextValidator):
                         f"Success response {code} media selection is unknown: "
                         + " ".join(issue for issue, _ in incompatible),
                     )
+                for issue in dict.fromkeys(potential):
+                    error(issue, severity=Severity.WARNING)
         return ValidationResult(
             validator_name=self.name,
             check_id=self.check_id,

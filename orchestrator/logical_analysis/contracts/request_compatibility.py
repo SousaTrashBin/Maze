@@ -8,6 +8,7 @@ from orchestrator.core.contracts.openapi_schema import SchemaDirection
 from orchestrator.core.contracts.openapi_schema import resolve_schema as _resolve
 from orchestrator.core.java.models import JavaDto
 from orchestrator.core.presentation import ReportFragment
+from orchestrator.core.results import Severity
 from orchestrator.logical_analysis.contracts.wire_compatibility import SCALARS, compare_wire
 
 _COMPOSITION = {"allOf", "oneOf", "anyOf", "not", "if", "then", "else"}
@@ -32,6 +33,7 @@ class RequestIssue:
     fragments: tuple[ReportFragment, ...] = ()
     file: str = ""
     line: int = 0
+    severity: Severity = Severity.ERROR
 
 
 def _type_issue(
@@ -56,7 +58,12 @@ def _shape(java_type: str, schema: dict[str, Any]) -> tuple[bool | None, tuple[s
 
 
 def _compare(
-    call: RestOperation, dtos: tuple[JavaDto, ...], schema: dict[str, Any], spec: dict[str, Any]
+    call: RestOperation,
+    dtos: tuple[JavaDto, ...],
+    schema: dict[str, Any],
+    spec: dict[str, Any],
+    *,
+    schema_policy_known: bool = True,
 ) -> tuple[tuple[RequestIssue, ...], tuple[str, ...]]:
     name = call.request_type or ""
     if name in {"String", "java.lang.String"}:
@@ -89,12 +96,21 @@ def _compare(
             "Request value nullability and numeric representation are not established.",
         )
 
-    issues, gaps = compare_wire(call, dtos, schema, spec, SchemaDirection.REQUEST)
-    return tuple(RequestIssue(i.message, i.fragments, i.file, i.line) for i in issues), gaps
+    issues, gaps = compare_wire(
+        call, dtos, schema, spec, SchemaDirection.REQUEST, schema_policy_known=schema_policy_known
+    )
+    return tuple(
+        RequestIssue(i.message, i.fragments, i.file, i.line, i.severity) for i in issues
+    ), gaps
 
 
 def compare_request(
-    call: RestOperation, dtos: tuple[JavaDto, ...], operation: dict[str, Any], spec: dict[str, Any]
+    call: RestOperation,
+    dtos: tuple[JavaDto, ...],
+    operation: dict[str, Any],
+    spec: dict[str, Any],
+    *,
+    schema_policy_known: bool = True,
 ) -> tuple[tuple[RequestIssue, ...], tuple[str, ...]]:
     """Compare client-to-server shapes without inferring runtime values or converters."""
     if "requestBody" not in operation:
@@ -137,7 +153,9 @@ def compare_request(
         if schema is None:
             gaps.append(f"Producer request schema for {media} is missing or unresolved.")
             continue
-        differences, limits = _compare(call, dtos, schema, spec)
+        differences, limits = _compare(
+            call, dtos, schema, spec, schema_policy_known=schema_policy_known
+        )
         issues.extend(differences)
         gaps.extend(limits)
     # Multiple possible media selections do not establish an incompatible choice.

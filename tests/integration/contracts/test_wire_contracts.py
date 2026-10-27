@@ -29,10 +29,16 @@ class WireContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_independent_labels_with_real_generators_for_both_frameworks(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             data = await compare(
-                CORPUS / "manifest.json", Path(directory) / "result.json", (Variant.AUTOOAS,)
+                CORPUS / "manifest-presence.json",
+                Path(directory) / "result.json",
+                (Variant.AUTOOAS,),
             )
         result = data["variants"][0]
         self.assertEqual(result["counts"]["true_positive"], 4, result["cases"])
+        findings = [finding for case in result["cases"] for finding in case["actual_findings"]]
+        self.assertEqual(sum(f["severity"] == "ERROR" for f in findings), 4)
+        # Source-only provider generation cannot establish null/presence guarantees.
+        self.assertEqual(sum(f["severity"] == "WARNING" for f in findings), 0)
         for key in (
             "false_positive",
             "false_negative",

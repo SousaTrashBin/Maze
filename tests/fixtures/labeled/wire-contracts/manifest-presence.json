@@ -1,0 +1,344 @@
+{
+  "schema_version": 3,
+  "label_provenance": "Unchanged source-fragment population and unchanged structural finding labels from manifest.json. Presence-policy extension models tolerated primitive consumer defaults, removing the old primitive-presence coverage obligation for supported default Jackson consumers. Bounded AutoOAS generation does not establish presence/nullability policy, so no null-policy warnings are labeled or admitted from these generated contracts. Unknown serializer and wildcard controls retain their original gaps. Declared-contract null risks are evaluated separately in the presence-facts tests. The original manifest and source files remain unchanged.",
+  "cases": [
+    {
+      "id": "spring-compatible",
+      "target": "spring-compatible",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Matching nested List<Item> and explicit Jackson wire rename; runtime presence/nulls remain unknown.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "spring-request-mismatch",
+      "target": "spring-request-mismatch",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Consumer nested double cannot establish an integer request shape; producer integer response fits consumer double.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/example/Client.java",
+          "issue": "producer request field items[].wire_count (integer) is incompatible with consumer example.Item.count (double)."
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "spring-response-mismatch",
+      "target": "spring-response-mismatch",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Consumer nested int fits a number request; producer number does not fit consumer int response.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/example/Client.java",
+          "issue": "producer response field items[].wire_count (number) is incompatible with consumer example.Item.count (int)."
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "spring-serializer-unknown",
+      "target": "spring-serializer-unknown",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "No selected Jackson dependency: nested and annotation projections must abstain.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "spring-wildcard",
+      "target": "spring-wildcard",
+      "detector": "rest",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "A wildcard collection element remains unresolved in both directions.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-compatible",
+      "target": "quarkus-compatible",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Matching nested List<Item> and explicit Jackson wire rename; runtime presence/nulls remain unknown.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-request-mismatch",
+      "target": "quarkus-request-mismatch",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Consumer nested double cannot establish an integer request shape; producer integer response fits consumer double.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/example/Client.java",
+          "issue": "producer request field items[].wire_count (integer) is incompatible with consumer example.Item.count (double)."
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-response-mismatch",
+      "target": "quarkus-response-mismatch",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "Consumer nested int fits a number request; producer number does not fit consumer int response.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [
+        {
+          "severity": "ERROR",
+          "file": "consumer/src/main/java/example/Client.java",
+          "issue": "producer response field items[].wire_count (number) is incompatible with consumer example.Item.count (int)."
+        }
+      ],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-serializer-unknown",
+      "target": "quarkus-serializer-unknown",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "No selected Jackson dependency: nested and annotation projections must abstain.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    },
+    {
+      "id": "quarkus-wildcard",
+      "target": "quarkus-wildcard",
+      "detector": "rest",
+      "frameworks": [
+        "quarkus"
+      ],
+      "rationale": "A wildcard collection element remains unresolved in both directions.",
+      "generation_manifest": "generation.json",
+      "expected_findings": [],
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "generation.json"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        },
+        {
+          "reason": "UNKNOWN_SCHEMA",
+          "file": "consumer/src/main/java/example/Client.java"
+        }
+      ]
+    }
+  ]
+}
