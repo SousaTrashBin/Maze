@@ -45,7 +45,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     ("payments/src/main/java/InventoryClient.java",),
                     extraction_mode=ExtractionMode.NATIVE,
                 )
-                self.assertEqual(scanner.await_count, 3)
+                self.assertEqual(scanner.await_count, 1)
             self.assertEqual(prepared.affected, ("orders", "payments"))
             self.assertEqual([s.name for s in discover_services(target / "orders")], ["."])
             artifact = target.parent / "prepared.json"

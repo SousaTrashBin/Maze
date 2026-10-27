@@ -1,0 +1,121 @@
+"""Invocation-scoped resource limits and optional performance diagnostics."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from pathlib import Path
+from time import perf_counter
+
+
+def positive_environment(name: str, default: int | None = None) -> int | None:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a positive integer") from exc
+    if parsed < 1:
+        raise ValueError(f"{name} must be a positive integer")
+    return parsed
+
+
+@dataclass(slots=True)
+class Execution:
+    workers: int | None = field(
+        default_factory=lambda: positive_environment("MAZE_ANALYZER_WORKERS")
+    )
+    semaphore: asyncio.Semaphore | None = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.workers is not None and self.workers < 1:
+            raise ValueError("MAZE_ANALYZER_WORKERS must be a positive integer")
+        positive_environment("MAZE_SEMGREP_JOBS")
+        self.semaphore = asyncio.Semaphore(self.workers) if self.workers else None
+
+
+CURRENT_EXECUTION: ContextVar[Execution | None] = ContextVar("execution", default=None)
+
+
+@contextmanager
+def execution_scope(execution: Execution | None = None) -> Iterator[Execution]:
+    selected = execution or CURRENT_EXECUTION.get() or Execution()
+    token = CURRENT_EXECUTION.set(selected)
+    try:
+        yield selected
+    finally:
+        CURRENT_EXECUTION.reset(token)
+
+
+def verify_timing_location(root: Path) -> None:
+    if directory := os.environ.get("MAZE_TIMINGS_DIR"):
+        if Path(directory).resolve().is_relative_to(root.resolve()):
+            raise ValueError("MAZE_TIMINGS_DIR must be outside candidate and baseline sources")
+
+
+@contextmanager
+def timed(name: str, *, queued_seconds: float = 0) -> Iterator[None]:
+    directory = os.environ.get("MAZE_TIMINGS_DIR")
+    started = perf_counter()
+    status = "ok"
+    try:
+        yield
+    except BaseException:
+        status = "failed"
+        raise
+    finally:
+        if directory:
+            output = Path(directory)
+            output.mkdir(parents=True, exist_ok=True)
+            record = {
+                "name": name,
+                "seconds": perf_counter() - started,
+                "queued_seconds": queued_seconds,
+                "status": status,
+                "pid": os.getpid(),
+            }
+            with (output / f"{os.getpid()}.jsonl").open("a") as stream:
+                stream.write(json.dumps(record) + "\n")
+
+
+@asynccontextmanager
+async def analyzer_slot(name: str) -> AsyncIterator[None]:
+    with execution_scope() as execution:
+        queued = perf_counter()
+        if execution.semaphore is not None:
+            await execution.semaphore.acquire()
+        try:
+            with timed(f"tool.{name}", queued_seconds=perf_counter() - queued):
+                yield
+        finally:
+            if execution.semaphore is not None:
+                execution.semaphore.release()
+
+
+async def ordered_map[T, R](
+    function: Callable[[T], Awaitable[R]], values: Sequence[T]
+) -> tuple[R, ...]:
+    """Preserve input order and reap sibling tasks before propagating a failure."""
+    with execution_scope() as execution:
+        if execution.workers is None or execution.workers == 1:
+            return tuple([await function(value) for value in values])
+        semaphore = asyncio.Semaphore(execution.workers)
+
+        async def run(value: T) -> R:
+            async with semaphore:
+                return await function(value)
+
+        tasks = [asyncio.create_task(run(value)) for value in values]
+        try:
+            return tuple(await asyncio.gather(*tasks))
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise

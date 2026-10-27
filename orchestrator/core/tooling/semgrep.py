@@ -4,9 +4,12 @@ import asyncio
 import json
 import shutil
 from collections.abc import Mapping
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.cache import ExtractionCache, current_cache
@@ -15,6 +18,7 @@ from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId, external_rule_id
 from orchestrator.core.source import read_source_line, source_excerpt
 from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.execution import analyzer_slot, positive_environment
 
 SCAN_TIMEOUT_SECONDS = 180
 SCAN_EXCLUSIONS = (
@@ -100,12 +104,52 @@ async def run_semgrep(
     if cache is not None and Path(target_dir).resolve() == cache.target:
         async with cache.scan_locks.setdefault(key, asyncio.Lock()):
             if key not in cache.scans:
-                cache.scans[key] = await _scan(target_dir, rules_path)
+                cache.scans[key] = await _scan(target_dir, (Path(rules_path),))
             return cache.scans[key]
-    return await _scan(target_dir, rules_path)
+    return await _scan(target_dir, (Path(rules_path),))
 
 
-async def _scan(target_dir: TargetPath, rules_path: TargetPath) -> SemgrepScan:
+async def run_semgrep_many(
+    target_dir: TargetPath, rules: tuple[Path, ...], *, cache: ExtractionCache
+) -> None:
+    if Path(target_dir).resolve() != cache.target:
+        raise ValueError("Scan cache belongs to a different target")
+    if len({p.name for p in rules}) != len(rules):
+        raise ValueError("Duplicate Semgrep rule configuration")
+    async with AsyncExitStack() as locks:
+        for rule in sorted(rules):
+            await locks.enter_async_context(cache.scan_locks.setdefault(rule.name, asyncio.Lock()))
+        missing = tuple(rule for rule in rules if rule.name not in cache.scans)
+        if not missing:
+            return
+        owners: dict[str, str] = {}
+        for rule in missing:
+            document = yaml.safe_load(rule.read_text())
+            for entry in document["rules"]:
+                identity = entry["id"]
+                if not isinstance(identity, str) or identity in owners:
+                    raise ScanError("Invalid or duplicate Semgrep rule identity")
+                owners[identity] = rule.name
+        scan = await _scan(target_dir, missing)
+        grouped: dict[str, list[SemgrepFinding]] = {rule.name: [] for rule in missing}
+        for finding in scan.findings:
+            matches = [
+                key
+                for key in owners
+                if finding.check_id == key or finding.check_id.endswith("." + key)
+            ]
+            if len(matches) != 1:
+                raise ScanError("Semgrep returned an unknown or ambiguous rule identity")
+            grouped[owners[matches[0]]].append(finding)
+        cache.scans.update((key, SemgrepScan(tuple(values))) for key, values in grouped.items())
+
+
+async def _scan(target_dir: TargetPath, rules: tuple[Path, ...]) -> SemgrepScan:
+    async with analyzer_slot("semgrep"):
+        return await _scan_process(target_dir, rules)
+
+
+async def _scan_process(target_dir: TargetPath, rules: tuple[Path, ...]) -> SemgrepScan:
     executable = shutil.which("semgrep")
     if not executable:
         raise ScanError("Semgrep is not available on PATH. Install the project dependencies.")
@@ -113,19 +157,31 @@ async def _scan(target_dir: TargetPath, rules_path: TargetPath) -> SemgrepScan:
     cmd = [
         executable,
         "scan",
-        "--config",
-        str(rules_path),
         "--json",
         "--quiet",
         "--metrics=off",
         "--strict",
     ]
+    for rule in rules:
+        cmd.extend(["--config", str(rule)])
+    if jobs := positive_environment("MAZE_SEMGREP_JOBS"):
+        cmd.extend(["--jobs", str(jobs)])
     for pattern in SCAN_EXCLUSIONS:
         cmd.extend(["--exclude", pattern])
     cmd.append(str(target))
-    process = await asyncio.create_subprocess_exec(
-        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    creation = asyncio.create_task(
+        asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
     )
+    try:
+        process = await asyncio.shield(creation)
+    except asyncio.CancelledError:
+        process = await creation
+        if process.returncode is None:
+            process.kill()
+        await process.communicate()
+        raise
     try:
         stdout, _ = await asyncio.wait_for(process.communicate(), timeout=SCAN_TIMEOUT_SECONDS)
     except (TimeoutError, asyncio.CancelledError):

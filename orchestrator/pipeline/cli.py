@@ -13,6 +13,7 @@ from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.results import LogicalScope, Severity
 from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.execution import timed, verify_timing_location
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import GateDecision, Pillar, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
@@ -275,7 +276,11 @@ async def execute(args: argparse.Namespace) -> int:
 def main() -> int:
     args = parser().parse_args()
     try:
-        return asyncio.run(execute(args))
+        for root in (getattr(args, "target", None), getattr(args, "baseline", None)):
+            if root is not None:
+                verify_timing_location(root)
+        with timed(f"pipeline.{args.stage}"):
+            return asyncio.run(execute(args))
     except (ValueError, OSError, KeyError, TypeError, ScanError) as exc:
         TextReporter(use_color=sys.stderr.isatty() and not args.no_color).diagnostic(
             Severity.ERROR,

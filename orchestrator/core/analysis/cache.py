@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from orchestrator.core.analysis.policy import ExtractionMode
+from orchestrator.core.tooling.execution import Execution, execution_scope, verify_timing_location
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 @dataclass(slots=True)
 class ExtractionCache:
     target: Path
+    execution: Execution = field(default_factory=Execution, kw_only=True)
     deployment_context: DeploymentContext | None = None
     scans: dict[str, SemgrepScan] = field(default_factory=dict)
     maven: dict[Path, tuple[tuple[Path, MavenProject], ...]] = field(default_factory=dict)
@@ -96,8 +98,10 @@ def current_cache(cache: ExtractionCache | None = None) -> ExtractionCache | Non
 
 @contextmanager
 def extraction_scope(cache: ExtractionCache) -> Iterator[None]:
+    verify_timing_location(cache.target)
     token = CURRENT_EXTRACTION.set(cache)
     try:
-        yield
+        with execution_scope(cache.execution):
+            yield
     finally:
         CURRENT_EXTRACTION.reset(token)
