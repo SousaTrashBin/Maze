@@ -43,7 +43,8 @@ final class FactDocument {
 
   sealed interface DtoFact permits Dto, ParseProblem {}
 
-  record Dto(String file, int line, String name, List<Field> fields, List<String> limits)
+  record Dto(String file, int line, String name, List<Field> fields, List<String> limits,
+      @SerializedName("ignores_unknown") Boolean ignoresUnknown)
       implements DtoFact {}
 
   record ParseProblem(String file, int line, String problem) implements DtoFact {}
@@ -53,7 +54,10 @@ final class FactDocument {
   record Field(String name, String type, int line,
       @SerializedName("wire_name") String wireName,
       Boolean serialize, Boolean deserialize, boolean jackson, Shape shape, List<String> limits,
-      List<String> aliases) {}
+      List<String> aliases,
+      @SerializedName("omit_null") Boolean omitNull,
+      @SerializedName("rejects_null") Boolean rejectsNull,
+      @SerializedName("required_on_input") Boolean requiredOnInput) {}
 
   record Response(String file, int first, int last, String type, ResponseKind kind, int column,
       List<String> media) {

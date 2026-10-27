@@ -31,7 +31,7 @@ from orchestrator.core.tooling.toolchain import tool_versions
 if TYPE_CHECKING:
     from orchestrator.pipeline.preparation.models import PreparedAnalysis
 
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 
 # Each module has one owner; repository-wide context is never sliced by service.
 MODULES = {

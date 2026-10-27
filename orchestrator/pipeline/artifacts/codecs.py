@@ -113,6 +113,11 @@ def decode_http(
             for c in data["rest_coverage"]
         ),
     )
+    for dto in data["java_dtos"]:
+        if "ignores_unknown" not in dto or (
+            dto["ignores_unknown"] is not None and type(dto["ignores_unknown"]) is not bool
+        ):
+            raise ValueError("Invalid prepared unknown-property policy")
     dtos = tuple(
         JavaDto(
             **{

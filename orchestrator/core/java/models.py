@@ -85,6 +85,9 @@ class JavaField:
     shape: JavaType | None = None
     limits: tuple[str, ...] = ()
     aliases: tuple[str, ...] = ()
+    omit_null: bool | None = False
+    rejects_null: bool | None = False
+    required_on_input: bool | None = False
 
     @property
     def property_name(self) -> str:
@@ -106,6 +109,9 @@ class JavaField:
                 "shape",
                 "limits",
                 "aliases",
+                "omit_null",
+                "rejects_null",
+                "required_on_input",
             }
             or not all(
                 isinstance(value[k], str) and value[k] for k in ("name", "type", "wire_name")
@@ -114,7 +120,13 @@ class JavaField:
             or value["line"] < 1
             or any(
                 value[k] is not None and type(value[k]) is not bool
-                for k in ("serialize", "deserialize")
+                for k in (
+                    "serialize",
+                    "deserialize",
+                    "omit_null",
+                    "rejects_null",
+                    "required_on_input",
+                )
             )
             or type(value["jackson"]) is not bool
             or not isinstance(value["limits"], list)
@@ -136,6 +148,10 @@ class JavaField:
                     value["wire_name"] != value["name"]
                     or value["serialize"] is not True
                     or value["deserialize"] is not True
+                    or any(
+                        value[key] is not False
+                        for key in ("omit_null", "rejects_null", "required_on_input")
+                    )
                 )
             )
             or (
@@ -163,12 +179,15 @@ class JavaDto:
     limits: tuple[str, ...] = ()
     serializer: SerializerKind = SerializerKind.UNKNOWN
     serializer_evidence: tuple[str, ...] = ()
+    ignores_unknown: bool | None = None
 
     def __post_init__(self) -> None:
         if (
             not isinstance(self.serializer, SerializerKind)
             or not all(isinstance(v, str) and v for v in self.serializer_evidence)
             or not all(isinstance(v, str) and v for v in self.limits)
+            or self.ignores_unknown is not None
+            and type(self.ignores_unknown) is not bool
         ):
             raise ValueError("Invalid DTO serialization evidence")
 
