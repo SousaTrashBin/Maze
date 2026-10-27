@@ -74,8 +74,10 @@ With an explicit deployment context, network database sharing uses selected prof
 and environment settings; inactive defaults and unresolved values cannot establish sharing.
 
 Service ownership, ambiguous aliases, dynamic configuration and unsupported sources
-retain coverage gaps. Nested wire checks do not establish runtime values, presence,
-nullability, coercion or arbitrary serializer behavior. A clean result applies only
+retain coverage gaps. Selected Jackson beans/records support directional aliases,
+NON_NULL omission, null-rejecting setters and required record input properties.
+Possible policy disagreements are warnings; actual values, coercion and arbitrary
+serializer behavior remain unknown. A clean result applies only
 to the analyzed scope.
 
 OpenAPI evolution findings include conservative source-operation consumer context
@@ -88,7 +90,7 @@ disagree with documented 200 schemas. This requires a unique method-specific
 source witness and agreeing generated/source types; unsupported serialization,
 status, media and schema shapes retain coverage limits. It does not establish
 runtime converter output, full schemas, presence or nullability. Preparation
-schema 26 rejects older bundles; regenerate them after this change.
+schema 29 rejects older bundles; regenerate them after this change.
 
 ## Reports and CI decisions
 
@@ -120,7 +122,7 @@ Security and energy reports remain `NOT_IMPLEMENTED` with null metrics; the defa
 policy requires logical analysis. Missing, duplicate, contradictory or wrong-revision
 reports fail validation. Identity checks do not authenticate reports.
 
-Preparation uses **schema 26** and pillar reports **schema 4**. Changed source,
+Preparation uses **schema 29** and pillar reports **schema 4**. Changed source,
 baseline, rules, analyzer code or tool identities require fresh preparation. Scoping
 local findings preserves global topology, coupling and contract context.
 
@@ -178,4 +180,4 @@ work is tracked in [the roadmap](https://github.com/SousaTrashBin/Maze/issues/35
   `OpenApiSpecRepository` lives in `core.contracts.openapi_repository`.
 - Use asynchronous `rest_facts(target)`; low-level `extract_rest` requires explicit services and JavaParser facts.
 - Evaluation accepts manifest **3** and topology manifest **4**. Migrate older labels to explicit rationale, frameworks, findings and coverage. The `grpc` detector uses Buf, including both replica directions and explicit source-binding uncertainty.
-- Regenerate prepared bundles after analyzer changes. The cleanup kept schema 22; current schema 26 requires new bundles. Historical reports retain their original analyzer identities.
+- Regenerate prepared bundles after analyzer changes. The cleanup kept schema 22; current schema 29 requires new bundles. Historical reports retain their original analyzer identities.
