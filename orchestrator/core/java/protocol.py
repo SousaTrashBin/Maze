@@ -85,6 +85,7 @@ def decode_java(
             or not isinstance(row.get("arguments"), list)
             or not all(isinstance(a, str) for a in row["arguments"])
             or row.get("receiver") not in {kind.value for kind in HttpReceiverKind}
+            or (row.get("destination") is not None and not isinstance(row["destination"], str))
         ):
             raise ScanError("JavaParser returned invalid HTTP receiver provenance")
         file = (directory / row["file"]).resolve()
@@ -100,6 +101,7 @@ def decode_java(
                     row["name"],
                     HttpReceiverKind(row["receiver"]),
                     tuple(row["arguments"]),
+                    row.get("destination"),
                 )
             )
 

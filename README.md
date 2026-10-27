@@ -38,6 +38,7 @@ Useful options:
 | `--baseline PATH` | Compare existing baseline contracts |
 | `--extraction-mode research\|native` | Research engines by default; native mode for comparisons |
 | `--deployment-context PATH`, `--generate-openapi PATH` | Select reviewed provider/deployment inputs |
+| `--baseline-generate-openapi PATH` (staged CLI) | Generate old contracts from a separate baseline-local manifest |
 | `--contract-source auto\|declared\|generated` | AutoOAS provider contracts preferred by default |
 | `--include-supporting-checks` | Add four declaration/tooling checks |
 | `--view overview\|detailed\|debug` | Choose report detail; overview is the default |
@@ -82,9 +83,15 @@ disagree with documented 200 schemas. This requires a unique method-specific
 source witness and agreeing generated/source types; unsupported serialization,
 status, media and schema shapes retain coverage limits. It does not establish
 runtime converter output, full schemas, presence or nullability. Preparation
-schema 25 rejects older bundles; regenerate them after this change.
+schema 26 rejects older bundles; regenerate them after this change.
 
 ## Reports and CI decisions
+
+For a consumer repository, use the [GitHub Action](examples/reporting/github-action.md)
+after checking out the application. It installs runtime tooling, runs the pipeline,
+publishes Markdown/JSON evidence and enforces the gate. Baseline comparison is opt-in.
+The consumer workflow is validated on self-hosted Ubuntu/WSL2 x86-64 runners.
+GitHub-hosted runner validation remains pending. Pin a reviewed MAZE commit containing `action.yml`.
 
 Overview shows investigation groups and compact source evidence. Detailed shows
 all findings; debug adds check status, coverage and analyzer diagnostics. JSON retains
@@ -102,12 +109,13 @@ Output must be outside candidate and baseline source trees. Separate jobs use
 `prepare`, `analyze` and `gate`; see [pipeline examples](examples/reporting/README.md#separate-pipeline-jobs).
 
 Errors and incomplete analysis fail the gate. Warnings pass under the default
-policy; strict coverage is available with `gate --require-complete-coverage`.
+policy; strict coverage is available with `run --require-complete-coverage` or
+`gate --require-complete-coverage`.
 Security and energy reports remain `NOT_IMPLEMENTED` with null metrics; the default
 policy requires logical analysis. Missing, duplicate, contradictory or wrong-revision
 reports fail validation. Identity checks do not authenticate reports.
 
-Preparation uses **schema 25** and pillar reports **schema 4**. Changed source,
+Preparation uses **schema 26** and pillar reports **schema 4**. Changed source,
 baseline, rules, analyzer code or tool identities require fresh preparation. Scoping
 local findings preserves global topology, coupling and contract context.
 
@@ -165,4 +173,4 @@ work is tracked in [the roadmap](https://github.com/SousaTrashBin/Maze/issues/35
   `OpenApiSpecRepository` lives in `core.contracts.openapi_repository`.
 - Use asynchronous `rest_facts(target)`; low-level `extract_rest` requires explicit services and JavaParser facts.
 - Evaluation accepts manifest **3** and topology manifest **4**. Migrate older labels to explicit rationale, frameworks, findings and coverage. The `grpc` detector uses Buf, including both replica directions and explicit source-binding uncertainty.
-- Regenerate prepared bundles after analyzer changes. The cleanup kept schema 22; current schema 25 requires new bundles. Historical reports retain their original analyzer identities.
+- Regenerate prepared bundles after analyzer changes. The cleanup kept schema 22; current schema 26 requires new bundles. Historical reports retain their original analyzer identities.

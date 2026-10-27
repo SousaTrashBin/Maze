@@ -1,0 +1,25 @@
+{
+  "schema_version": 4,
+  "label_provenance": "Independent source-authored dependency from a private single-return helper invoked with the literal service name b; frozen before four-variant measurement.",
+  "cases": [
+    {
+      "id": "service-name-helper",
+      "target": "service-name-helper",
+      "detector": "cycle",
+      "frameworks": [
+        "spring"
+      ],
+      "rationale": "Train Ticket-derived pattern: private literal/parameter helper followed by RestTemplate.exchange yields possible a-to-b dependency; payload/reachability remain unknown.",
+      "expected_findings": [],
+      "expected_coverage": [],
+      "expected_dependencies": [
+        {
+          "source": "a",
+          "destination": "b"
+        }
+      ],
+      "expected_unresolved": [],
+      "generation_manifest": "generation.json"
+    }
+  ]
+}

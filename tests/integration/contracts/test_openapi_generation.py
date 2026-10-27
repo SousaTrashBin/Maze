@@ -5,13 +5,19 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.contracts.generation import ContractSource, generate_contracts
+from orchestrator.core.contracts.generation import (
+    ContractSource,
+    generate_contracts,
+    verify_generated,
+)
 from orchestrator.core.discovery.services import discover_services
+from orchestrator.core.java.extraction import source_witness_facts
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import TOOLS, tool_command
 from orchestrator.pipeline.analysis import analyze
@@ -20,9 +26,73 @@ from orchestrator.pipeline.preparation.coordinator import prepare
 from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.applications import compile_provider, microservices
 from tests.support.environment import tool_environment
+from tests.support.paths import PROJECT_ROOT
 
 
 class OpenApiGenerationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_generated_verification_rejects_source_changes_after_witness_read(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            target = Path(directory).resolve() / "source"
+            shutil.copytree(
+                PROJECT_ROOT / "tests/fixtures/labeled/provider-drift/spring-agreement", target
+            )
+            unrelated = target / "review-notes.txt"
+            unrelated.write_text("Before verification\n")
+            services = discover_services(target)
+            contracts = await generate_contracts(target, services, target / "generation.json")
+            self.assertTrue(contracts[0].operations)
+            verify_generated(target, contracts, services)
+
+            def change_source_after_read(*args, **kwargs):
+                facts = source_witness_facts(*args, **kwargs)
+                unrelated.write_text("Changed after source facts were verified\n")
+                return facts
+
+            with (
+                patch(
+                    "orchestrator.core.java.extraction.source_witness_facts",
+                    side_effect=change_source_after_read,
+                ),
+                self.assertRaises(ValueError),
+            ):
+                verify_generated(target, contracts, services)
+
+    async def test_generated_baseline_is_compared_and_source_bound_on_reload(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            base = Path(directory).resolve()
+            target, baseline = base / "current", base / "old"
+            shutil.copytree(
+                PROJECT_ROOT / "tests/fixtures/labeled/provider-drift/spring-agreement", target
+            )
+            manifest = target / "generation.json"
+            shutil.copytree(target, baseline)
+            old_file = baseline / "producer/src/main/java/example/Provider.java"
+            old_file.write_text(old_file.read_text().replace('"/items"', '"/removed"'))
+            prepared = await prepare(
+                target,
+                baseline,
+                generation_manifest=manifest,
+                baseline_generation_manifest=baseline / manifest.name,
+                contract_source=ContractSource.GENERATED,
+            )
+            self.assertEqual(len(prepared.model.baseline_generated_contracts), 1)
+            self.assertIn(
+                "/removed",
+                prepared.analysis_context().contracts(baseline).specs["producer"]["paths"],
+            )
+            report = await analyze(prepared, Pillar.LOGICAL)
+            result = next(
+                r for r in report.analysis.results if r.check_id == "contract.openapi_diff"
+            )
+            self.assertTrue(result.violations)
+            bundle = base / "bundle"
+            prepared.save(bundle)
+            loaded = PreparedAnalysis.load(bundle, target, baseline)
+            self.assertEqual(loaded.preparation_fingerprint, prepared.preparation_fingerprint)
+            old_file.write_text(old_file.read_text() + "\n// changed\n")
+            with self.assertRaisesRegex(ValueError, "baseline changed"):
+                PreparedAnalysis.load(bundle, target, baseline)
+
     async def test_dependency_endpoints_do_not_become_owned_routes_and_duplicates_fail(self):
         with microservices() as target:
             manifest = compile_provider(target, "quarkus")

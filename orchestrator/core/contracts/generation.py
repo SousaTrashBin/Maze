@@ -17,6 +17,7 @@ from orchestrator.core.integrations.autooas import (
     parse_operations,
     source_files,
 )
+from orchestrator.core.source import source_identity
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import run_tool, tool_versions
 
@@ -223,6 +224,25 @@ def generation_requests(
     return manifest, tuple(requests)
 
 
+def _controller_coverage(
+    cache: "ExtractionCache", providers: set[str]
+) -> tuple[CoverageIssue, ...]:
+    return (
+        tuple(
+            CoverageIssue(
+                CoverageReason.UNSUPPORTED_SOURCE,
+                controller.file,
+                controller.line,
+                "Native controller inventory has no directly recovered operations; inherited or programmatic registration remains bounded.",
+            )
+            for controller in cache.rest.controllers
+            if controller.service not in providers
+        )
+        if cache.rest
+        else ()
+    )
+
+
 def selected_generation_requests(
     root: Path, services: tuple[Service, ...], cache: "ExtractionCache"
 ) -> tuple[GenerationInput | None, tuple[GenerationRequest, ...], tuple[CoverageIssue, ...]]:
@@ -231,22 +251,22 @@ def selected_generation_requests(
     from orchestrator.core.discovery.resolution import expand
 
     providers = {e.service for e in cache.rest.endpoints} if cache.rest else set()
-    if cache.rest:
-        providers.update(c.service for c in cache.rest.controllers)
+    candidates = providers | ({c.service for c in cache.rest.controllers} if cache.rest else set())
     requests = []
     coverage = []
     context = cache.deployment_context
     inputs = {i.service: i for i in cache.java_inputs or ()}
     for service in services:
-        if service.name not in providers:
+        if service.name not in candidates:
             continue
         selection = context.service_for(root / service.root) if context else None
         source = inputs.get(service.name)
         detail = "AutoOAS requires reviewed framework/profile/prefix and owned Java sources; supply --generate-openapi or --deployment-context."
         if selection is None or source is None or not source.sources:
-            coverage.append(
-                CoverageIssue(CoverageReason.MISSING_GENERATION_INPUT, service.root, 0, detail)
-            )
+            if service.name in providers:
+                coverage.append(
+                    CoverageIssue(CoverageReason.MISSING_GENERATION_INPUT, service.root, 0, detail)
+                )
             continue
         config = read_config(root / service.root, cache=cache)
         key = (
@@ -288,7 +308,14 @@ def selected_generation_requests(
             )
         )
     manifest = input_identity(root, context.manifest) if context else None
-    return manifest, tuple(requests), tuple(coverage)
+    return (
+        manifest,
+        tuple(requests),
+        (
+            *coverage,
+            *_controller_coverage(cache, providers | {request.service for request in requests}),
+        ),
+    )
 
 
 def generation_selection_coverage(
@@ -297,17 +324,18 @@ def generation_selection_coverage(
     if cache.generation_manifest is None:
         return selected_generation_requests(cache.target, services, cache)[2]
     providers = {e.service for e in cache.rest.endpoints} if cache.rest else set()
-    if cache.rest:
-        providers.update(c.service for c in cache.rest.controllers)
-    return tuple(
-        CoverageIssue(
-            CoverageReason.MISSING_GENERATION_INPUT,
-            s.root,
-            0,
-            "Provider is absent from explicit generation selection; declared documentation and native witnesses remain partial evidence.",
-        )
-        for s in services
-        if s.name in providers - generated_services
+    return (
+        *tuple(
+            CoverageIssue(
+                CoverageReason.MISSING_GENERATION_INPUT,
+                s.root,
+                0,
+                "Provider is absent from explicit generation selection; declared documentation and native witnesses remain partial evidence.",
+            )
+            for s in services
+            if s.name in providers - generated_services
+        ),
+        *_controller_coverage(cache, providers | set(generated_services)),
     )
 
 
@@ -430,6 +458,17 @@ def verify_generated(
 ) -> None:
     if len({c.service for c in contracts}) != len(contracts):
         raise ValueError("Duplicate generated contract owner")
+    if not contracts:
+        return
+    from orchestrator.core.analysis.cache import ExtractionCache
+    from orchestrator.core.java.extraction import source_witness_facts
+
+    identity = source_identity(root)
+    witness_cache = cache if cache is not None else ExtractionCache(root)
+    files = frozenset(
+        o.file for c in contracts if c.engine is GenerationEngine.AUTOOAS for o in c.operations
+    )
+    facts = None
     for contract in contracts:
         if contract.selection is GenerationSelection.DEPLOYMENT:
             if cache is None:
@@ -467,15 +506,8 @@ def verify_generated(
                 for o in contract.operations
             ):
                 raise ValueError("Generated operation source is not owned by its provider")
-            from orchestrator.core.analysis.cache import ExtractionCache
-            from orchestrator.core.java.extraction import source_witness_facts
-
-            facts = source_witness_facts(
-                root,
-                services,
-                frozenset(o.file for o in contract.operations),
-                cache if cache is not None else ExtractionCache(root),
-            )
+            if facts is None:
+                facts = source_witness_facts(root, services, files, witness_cache)
             for operation in contract.operations:
                 methods = [
                     m
@@ -512,3 +544,5 @@ def verify_generated(
             or not str(schema.get("openapi", "")).startswith("3.")
         ):
             raise ValueError("Invalid generated OpenAPI document")
+    if source_identity(root) != identity:
+        raise ValueError("Generated OpenAPI source changed during verification")

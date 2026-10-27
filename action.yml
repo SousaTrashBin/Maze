@@ -1,0 +1,200 @@
+name: MAZE static analysis
+description: Analyze microservice source and contracts, publish evidence, and enforce MAZE's gate.
+inputs:
+  target:
+    description: Application directory, relative to the checked-out workspace.
+    default: '.'
+  sample:
+    description: Report identifier (lowercase letters, digits and hyphens; starts with a letter or digit).
+    default: application
+  baseline-ref:
+    description: Optional pr-base or full commit SHA in the workflow repository.
+    default: ''
+  baseline-path:
+    description: Optional existing baseline directory, relative to workspace; mutually exclusive with baseline-ref.
+    default: ''
+  deployment-context:
+    description: Reviewed deployment manifest, relative to target.
+    default: ''
+  java-dependencies:
+    description: Java dependency manifest, relative to target.
+    default: ''
+  generate-openapi:
+    description: Provider generation manifest, relative to target.
+    default: ''
+  baseline-generate-openapi:
+    description: Provider generation manifest, relative to baseline sources.
+    default: ''
+  extraction-mode:
+    description: research or native.
+    default: research
+  contract-source:
+    description: auto, declared, or generated.
+    default: auto
+  chain-length:
+    description: Graph chain threshold (integer of at least 2).
+    default: '4'
+  hub-degree:
+    description: Positive graph hub threshold.
+    default: '5'
+  include-supporting-checks:
+    description: Include the four supporting declaration and tooling checks.
+    default: 'false'
+  require-complete-coverage:
+    description: Block on logical skips and coverage gaps as well as errors.
+    default: 'false'
+  cache:
+    description: Cache verified analyzer downloads and uv dependencies.
+    default: 'true'
+outputs:
+  reports-path:
+    description: Absolute directory containing reports and diagnostics.
+    value: ${{ steps.publish.outputs.reports-path }}
+  artifact-name:
+    description: Unique report artifact name for this invocation.
+    value: ${{ steps.initialize.outputs.artifact-name }}
+  artifact-id:
+    description: Uploaded artifact ID, or empty when upload failed.
+    value: ${{ steps.upload.outputs.artifact-id }}
+  source-revision:
+    description: Actual analyzed checkout HEAD.
+    value: ${{ steps.publish.outputs.source-revision }}
+  baseline-revision:
+    description: Baseline commit, or empty when comparison was not selected.
+    value: ${{ steps.publish.outputs.baseline-revision }}
+  analysis-complete:
+    description: Whether logical analysis finished with a valid PASSED or FAILED report.
+    value: ${{ steps.publish.outputs.analysis-complete }}
+  coverage-complete:
+    description: Whether the logical report contains no coverage gaps or skips.
+    value: ${{ steps.publish.outputs.coverage-complete }}
+  gate-allowed:
+    description: Whether a verified accepting pipeline decision was produced.
+    value: ${{ steps.publish.outputs.gate-allowed }}
+runs:
+  using: composite
+  steps:
+    - name: Initialize isolated report directory
+      id: initialize
+      shell: bash
+      run: |
+        directory=$(mktemp -d "$RUNNER_TEMP/maze-XXXXXXXX")
+        mkdir "$directory/reports"
+        echo "directory=$directory" >> "$GITHUB_OUTPUT"
+        echo "artifact-name=$(basename "$directory")" >> "$GITHUB_OUTPUT"
+        printf '# MAZE integration did not finish\n\nSee workflow setup diagnostics.\n' > "$directory/reports/integration-summary.md"
+        test "$RUNNER_OS" = Linux && test "$(uname -m)" = x86_64
+    - name: Validate inputs and select immutable sources
+      id: prepare
+      shell: bash
+      env:
+        MAZE_ACTION_PATH: ${{ github.action_path }}
+        MAZE_DIRECTORY: ${{ steps.initialize.outputs.directory }}
+        MAZE_TARGET: ${{ inputs.target }}
+        MAZE_SAMPLE: ${{ inputs.sample }}
+        MAZE_BASELINE_REF: ${{ inputs.baseline-ref }}
+        MAZE_BASELINE_PATH: ${{ inputs.baseline-path }}
+        MAZE_DEPLOYMENT_CONTEXT: ${{ inputs.deployment-context }}
+        MAZE_JAVA_DEPENDENCIES: ${{ inputs.java-dependencies }}
+        MAZE_GENERATE_OPENAPI: ${{ inputs.generate-openapi }}
+        MAZE_BASELINE_GENERATE_OPENAPI: ${{ inputs.baseline-generate-openapi }}
+        MAZE_EXTRACTION_MODE: ${{ inputs.extraction-mode }}
+        MAZE_CONTRACT_SOURCE: ${{ inputs.contract-source }}
+        MAZE_CHAIN_LENGTH: ${{ inputs.chain-length }}
+        MAZE_HUB_DEGREE: ${{ inputs.hub-degree }}
+        MAZE_INCLUDE_SUPPORTING_CHECKS: ${{ inputs.include-supporting-checks }}
+        MAZE_REQUIRE_COMPLETE_COVERAGE: ${{ inputs.require-complete-coverage }}
+        MAZE_CACHE: ${{ inputs.cache }}
+        MAZE_TOKEN: ${{ github.token }}
+      run: python3 -E "$MAZE_ACTION_PATH/scripts/ci_action.py" prepare "$MAZE_DIRECTORY"
+    - name: Select CI caches
+      id: caches
+      shell: bash
+      env:
+        MAZE_ACTION_PATH: ${{ github.action_path }}
+        MAZE_CACHE: ${{ inputs.cache }}
+        MAZE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      run: python3 -E "$MAZE_ACTION_PATH/scripts/ci_cache.py" configure --enabled "$MAZE_CACHE" --environment "$MAZE_RUNNER_ENVIRONMENT"
+    - name: Set up locked Python tooling
+      id: uv
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+      with:
+        version: '0.12.19'
+        python-version: '3.13'
+        working-directory: ${{ github.action_path }}
+        enable-cache: ${{ steps.caches.outputs.remote }}
+        cache-local-path: ${{ steps.caches.outputs.uv }}
+        cache-dependency-glob: ${{ github.action_path }}/uv.lock
+        cache-suffix: maze-runtime-python-3.13
+    - name: Set up analyzer JDK
+      id: java
+      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      with:
+        distribution: temurin
+        java-version: '21'
+    - name: Restore analyzer downloads
+      if: steps.caches.outputs.remote == 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      id: downloads
+      with:
+        path: ${{ steps.caches.outputs.downloads }}
+        key: maze-downloads-${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.toolchain-key }}
+    - name: Install runtime dependencies and analyzers
+      id: install
+      shell: bash
+      env:
+        MAZE_ACTION_PATH: ${{ github.action_path }}
+        MAZE_DIRECTORY: ${{ steps.initialize.outputs.directory }}
+        MAZE_CACHE: ${{ inputs.cache }}
+        UV_CACHE_DIR: ${{ steps.caches.outputs.uv }}
+      run: |
+        cd "$MAZE_ACTION_PATH"
+        unset VIRTUAL_ENV PYTHONPATH
+        python3 -E scripts/ci_cache.py prune-uv
+        {
+          uv sync --locked --no-dev
+          uv run --locked --no-sync python -m scripts.setup_tools --profile runtime
+        } 2>&1 | tee "$MAZE_DIRECTORY/reports/setup.log"
+    - name: Save verified analyzer downloads
+      if: success() && steps.caches.outputs.remote == 'true' && steps.downloads.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ steps.caches.outputs.downloads }}
+        key: ${{ steps.downloads.outputs.cache-primary-key }}
+    - name: Run static pipeline and verify its decision
+      id: pipeline
+      shell: bash
+      env:
+        MAZE_ACTION_PATH: ${{ github.action_path }}
+        MAZE_DIRECTORY: ${{ steps.initialize.outputs.directory }}
+        SEMGREP_SEND_METRICS: 'off'
+      run: |
+        cd "$MAZE_ACTION_PATH"
+        unset VIRTUAL_ENV PYTHONPATH
+        uv run --locked --no-sync python -m scripts.ci_action run "$MAZE_DIRECTORY"
+    - name: Publish summary, outputs, and clean baseline
+      id: publish
+      if: always() && steps.initialize.outputs.directory != ''
+      shell: bash
+      env:
+        MAZE_ACTION_PATH: ${{ github.action_path }}
+        MAZE_DIRECTORY: ${{ steps.initialize.outputs.directory }}
+        MAZE_STEP_OUTCOMES: initialize=${{ steps.initialize.outcome }} prepare=${{ steps.prepare.outcome }} python=${{ steps.uv.outcome }} java=${{ steps.java.outcome }} install=${{ steps.install.outcome }} pipeline=${{ steps.pipeline.outcome }}
+      run: python3 -E "$MAZE_ACTION_PATH/scripts/ci_action.py" publish "$MAZE_DIRECTORY"
+    - name: Upload reports and diagnostics
+      id: upload
+      if: always() && steps.initialize.outputs.directory != ''
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: ${{ steps.initialize.outputs.artifact-name }}
+        path: ${{ steps.initialize.outputs.directory }}/reports/
+        retention-days: 14
+        if-no-files-found: error
+    - name: Enforce pipeline and publication outcome
+      if: always()
+      shell: bash
+      env:
+        MAZE_PIPELINE: ${{ steps.pipeline.outcome }}
+        MAZE_PUBLICATION: ${{ steps.publish.outcome }}
+        MAZE_UPLOAD: ${{ steps.upload.outcome }}
+      run: test "$MAZE_PIPELINE" = success && test "$MAZE_PUBLICATION" = success && test "$MAZE_UPLOAD" = success

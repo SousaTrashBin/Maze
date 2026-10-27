@@ -36,7 +36,7 @@ from orchestrator.core.java.models import (
     JavaResponseKind,
 )
 from orchestrator.core.presentation import SourceExcerpt
-from orchestrator.core.source import source_excerpt
+from orchestrator.core.source import source_excerpt, source_identity
 
 
 @dataclass(frozen=True, slots=True)
@@ -633,7 +633,10 @@ def extract_rest(
             if candidate.name == "exchange":
                 exchange_arguments = candidate.arguments
                 literal = _LITERAL.fullmatch(exchange_arguments[0]) if exchange_arguments else None
-                destination = resolver.resolve(source, literal[1]) if literal else None
+                destination_value = candidate.destination or (literal[1] if literal else None)
+                destination = (
+                    resolver.resolve(source, destination_value) if destination_value else None
+                )
                 clients.append(
                     HttpClientBinding(
                         source,
@@ -765,7 +768,7 @@ def extract_rest(
             or not call.arguments
         ):
             continue
-        value = literal_destination(call.arguments[0])
+        value = call.destination or literal_destination(call.arguments[0])
         destination = resolver.resolve(source, value) if value is not None else None
         if destination is not None and value is not None:
             witnesses.append(
@@ -791,6 +794,14 @@ def extract_rest(
 def verify_destinations(
     target: Path, services: tuple[Service, ...], rest: RestExtraction, *, cache: ExtractionCache
 ) -> None:
+    if not rest.destination_witnesses:
+        return
+    from orchestrator.core.java.extraction import source_witness_facts
+
+    identity = source_identity(target)
+    facts = source_witness_facts(
+        target, services, frozenset(w.file for w in rest.destination_witnesses), cache
+    )
     resolver = ServiceResolver(
         {s.name: read_config(target / s.root, cache=cache) for s in services},
         aliases=service_aliases(target, services),
@@ -844,7 +855,17 @@ def verify_destinations(
             raise ValueError("Prepared destination witness has ambiguous same-line HTTP sites")
         candidate = re.match(re.escape(witness.name) + r"\s*\(", text[start:])
         args = _arguments(text, start + candidate.end()) if candidate else None
-        value = literal_destination(args[0].strip()) if args else None
+        matching = [
+            c
+            for c in facts.http_calls
+            if (c.file, c.line, c.column, c.name)
+            == (witness.file, witness.line, witness.column, witness.name)
+        ]
+        value = (
+            (matching[0].destination or literal_destination(args[0].strip()))
+            if len(matching) == 1 and args
+            else None
+        )
         if (
             witness.name not in {"getForObject", "exchange"}
             or value is None
@@ -852,6 +873,8 @@ def verify_destinations(
             or resolver.resolve(witness.source, value) != witness.destination
         ):
             raise ValueError("Prepared destination witness disagrees with source/configuration")
+    if source_identity(target) != identity:
+        raise ValueError("Prepared destination source changed during verification")
 
 
 def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:

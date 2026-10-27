@@ -318,6 +318,7 @@ class JavaHttpCall:
     name: str
     receiver: HttpReceiverKind
     arguments: tuple[str, ...]
+    destination: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

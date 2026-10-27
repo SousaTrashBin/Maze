@@ -40,12 +40,18 @@ class MetadataScope(StrEnum):
     DECLARATION = "declaration"
 
 
+class LocationScope(StrEnum):
+    RELATIONSHIP = "relationship"
+    CALL = "call"
+
+
 @dataclass(frozen=True, slots=True)
 class ArchitectureLocation:
     evidence_id: str
     file: str
     line: int
     span: tuple[int, int] | None
+    scope: LocationScope
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,7 +183,13 @@ def _flow_locations(row: dict[str, Any], target: Path) -> tuple[ArchitectureLoca
         raise ValueError("Code2DFD locations must be a list")
     locations = []
     for value in values:
-        if not isinstance(value, dict) or set(value) != {"evidence_id", "file", "line", "span"}:
+        if not isinstance(value, dict) or set(value) != {
+            "evidence_id",
+            "file",
+            "line",
+            "span",
+            "scope",
+        }:
             raise ValueError("Invalid Code2DFD witness schema")
         file, line = _location(value["file"], value["line"], target)
         if file is None:
@@ -192,10 +204,14 @@ def _flow_locations(row: dict[str, Any], target: Path) -> tuple[ArchitectureLoca
             raise ValueError("Invalid Code2DFD witness span")
         locations.append(
             ArchitectureLocation(
-                _text(value["evidence_id"]), file, line, tuple(span) if span is not None else None
+                _text(value["evidence_id"]),
+                file,
+                line,
+                tuple(span) if span is not None else None,
+                LocationScope(value["scope"]),
             )
         )
-    plain = [{"file": w.file, "line": w.line, "span": w.span} for w in locations]
+    plain = [{"file": w.file, "line": w.line, "span": w.span, "scope": w.scope} for w in locations]
     ordered = sorted(plain, key=lambda w: (w["file"], w["line"], w["span"] or (-1, -1)))
     if plain != ordered or len(set(locations)) != len(locations):
         raise ValueError("Code2DFD witnesses must be ordered and distinct")
@@ -244,7 +260,7 @@ def parse_engine_output(
     if (
         not isinstance(data, dict)
         or type(data.get("schema_version")) is not int
-        or data["schema_version"] != 2
+        or data["schema_version"] != 3
         or data.get("engine") != "code2dfd"
         or any(not isinstance(data.get(key), list) for key in ("nodes", "flows", "coverage"))
         or not data["coverage"]
@@ -323,7 +339,17 @@ def parse_engine_output(
                 )
             for witness in locations:
                 if owner(witness.file, services) != source:
-                    raise ValueError("Code2DFD HTTP witness is owned by another service")
+                    if witness.scope is LocationScope.CALL:
+                        raise ValueError("Code2DFD HTTP witness is owned by another service")
+                    coverage.append(
+                        CoverageIssue(
+                            CoverageReason.AMBIGUOUS_SERVICE,
+                            witness.file,
+                            witness.line,
+                            "Code2DFD relationship location is not caller-owned; graph edge omitted.",
+                        )
+                    )
+                    continue
                 if witness.line < 1:
                     coverage.append(
                         CoverageIssue(
@@ -444,7 +470,9 @@ async def extract_code2dfd(
                 context.verify()
             return facts
         except (ValueError, TypeError, KeyError, UnicodeError) as exc:
-            raise ScanError("Code2DFD returned invalid or incomplete structural evidence") from exc
+            raise ScanError(
+                "Code2DFD returned invalid or incomplete structural evidence: " + str(exc)
+            ) from exc
 
 
 def architecture_from_dict(data: dict[str, Any]) -> ArchitectureExtraction:
@@ -464,7 +492,11 @@ def architecture_from_dict(data: dict[str, Any]) -> ArchitectureExtraction:
                     "destination_kind": DestinationKind(f["destination_kind"]),
                     "locations": tuple(
                         ArchitectureLocation(
-                            **{**w, "span": tuple(w["span"]) if w["span"] is not None else None}
+                            **{
+                                **w,
+                                "span": tuple(w["span"]) if w["span"] is not None else None,
+                                "scope": LocationScope(w["scope"]),
+                            }
                         )
                         for w in f["locations"]
                     ),
@@ -492,7 +524,7 @@ def verify_architecture(
         raise ValueError("Prepared Code2DFD identity changed; rerun preparation")
     raw = {
         "context_fingerprint": facts.context_fingerprint,
-        "schema_version": 2,
+        "schema_version": 3,
         "engine": "code2dfd",
         "nodes": [
             {key: value for key, value in asdict(n).items() if key != "service"}

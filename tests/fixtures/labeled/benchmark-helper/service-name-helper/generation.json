@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "services": {
+    "b": {
+      "generator": "autooas",
+      "framework": "spring",
+      "sources": [
+        "b/src/main/java"
+      ],
+      "context_path": "/",
+      "profile": "default",
+      "preparation": "Owned source only; no target execution."
+    }
+  }
+}

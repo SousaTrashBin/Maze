@@ -18,7 +18,7 @@ class Code2DFDIntegrityTests(unittest.TestCase):
             tools.mkdir()
             shutil.copyfile(ROOT / "toolchain.lock.json", root / "toolchain.lock.json")
             shutil.copyfile(TOOLS / "installation.json", tools / "installation.json")
-            shutil.copytree(TOOLS / "code2dfd", tools / "code2dfd")
+            shutil.copytree(TOOLS / "code2dfd", tools / "code2dfd", symlinks=True)
             with (
                 patch("orchestrator.core.tooling.toolchain.ROOT", root),
                 patch("orchestrator.core.tooling.toolchain.TOOLS", tools),

@@ -286,8 +286,15 @@ class AnalysisContext:
             selections = {
                 c.service: ContractSelection(c.service, ContractSource.DECLARED) for c in documents
             }
-            if current:
-                for contract in self.generated_contracts:
+            generated = (
+                self.generated_contracts
+                if current
+                else self.model.baseline_generated_contracts
+                if self.model
+                else ()
+            )
+            if generated:
+                for contract in generated:
                     if (
                         self.prefer_generated
                         or self.contract_source is ContractSource.GENERATED
@@ -308,7 +315,10 @@ class AnalysisContext:
                 paths,
                 self.contract_coverage
                 if current
-                else self.model.baseline_contract_coverage
+                else (
+                    *self.model.baseline_contract_coverage,
+                    *(generation_coverage(c) for c in self.model.baseline_generated_contracts),
+                )
                 if self.model
                 else (),
                 tuple(selections[s] for s in sorted(selections)),

@@ -215,18 +215,18 @@
     ]
   },
   "code2dfd": {
-    "version": "c47edc5a1bd46a9cfc39ce750a0984d130fc78de",
+    "version": "77aa436524c1034f98b46c4ca06cad559999f66e",
     "upstream": "https://github.com/tuhh-softsec/code2DFD",
     "fork": "https://github.com/SousaTrashBin/code2DFD",
-    "url": "https://codeload.github.com/SousaTrashBin/code2DFD/tar.gz/c47edc5a1bd46a9cfc39ce750a0984d130fc78de",
-    "sha256": "1928132bf72ee1d6ad38b7f0783a94066b48a2f52bd4ca9eb0918a9dd72f3af6"
+    "url": "https://codeload.github.com/SousaTrashBin/code2DFD/tar.gz/77aa436524c1034f98b46c4ca06cad559999f66e",
+    "sha256": "a6453cc9e079bf06cd5997d22b0c2c5f72e0803681a52a0567df6f31f076cd2e"
   },
   "autooas": {
-    "version": "34ad9f97aa2ca95531efcaf237bcceb5ae18d4e1",
+    "version": "4ccf5df77471e209733dae1e8be1c674dfceeba5",
     "upstream": "https://github.com/MSA-API-Management/AutoOAS",
     "fork": "https://github.com/SousaTrashBin/AutoOAS",
-    "url": "https://codeload.github.com/SousaTrashBin/AutoOAS/tar.gz/34ad9f97aa2ca95531efcaf237bcceb5ae18d4e1",
-    "sha256": "7a2b3efdb1ef36027ef0af03b50ee9980088a6260e33d9348ca3ff9d4b4e1aaa",
+    "url": "https://codeload.github.com/SousaTrashBin/AutoOAS/tar.gz/4ccf5df77471e209733dae1e8be1c674dfceeba5",
+    "sha256": "e16d8446a626e44541efc768bd7e2c15d83b00f06b1a32970b8c9ffeca097309",
     "jars": [
       {
         "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar",

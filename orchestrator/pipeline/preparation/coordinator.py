@@ -15,6 +15,8 @@ from orchestrator.core.communication.topology import extract_topology
 from orchestrator.core.contracts.buf import extract_buf
 from orchestrator.core.contracts.generation import (
     ContractSource,
+    GeneratedContract,
+    generate_contracts,
     generation_requests,
     verify_generation_context,
 )
@@ -39,6 +41,7 @@ async def prepare(
     changes: tuple[str, ...] | None = None,
     *,
     generation_manifest: Path | None = None,
+    baseline_generation_manifest: Path | None = None,
     contract_source: ContractSource = ContractSource.AUTO,
     java_dependency_manifest: Path | None = None,
     use_code2dfd: bool | None = None,
@@ -64,6 +67,9 @@ async def prepare(
     baseline = baseline.resolve() if baseline is not None else None
     if baseline is not None and not baseline.is_dir():
         raise ValueError("Baseline directory does not exist")
+    if baseline_generation_manifest is not None and baseline is None:
+        raise ValueError("Baseline generation requires a baseline source directory")
+    baseline_generated: tuple[GeneratedContract, ...] = ()
     before = fingerprint(target)
     baseline_hash = fingerprint(baseline) if baseline else None
     cache = ExtractionCache(target)
@@ -119,6 +125,16 @@ async def prepare(
         repository.load(target)
         if baseline is not None:
             repository.load(baseline)
+            if baseline_generation_manifest is not None:
+                baseline_generation_manifest = (baseline / baseline_generation_manifest).resolve()
+                baseline_cache = ExtractionCache(baseline, extraction_mode=ExtractionMode.NATIVE)
+                with extraction_scope(baseline_cache):
+                    baseline_generated = await generate_contracts(
+                        baseline,
+                        discover_services(baseline, cache=baseline_cache),
+                        baseline_generation_manifest,
+                        cache=baseline_cache,
+                    )
     affected = {s.name for s in services}
     if changes is not None:
         affected = set()
@@ -148,7 +164,11 @@ async def prepare(
             affected.update(nx.ancestors(cache.graph, service))
     prepared = PreparedAnalysis(
         cache,
-        replace(application_model(cache, services, baseline), generated_contracts=generated),
+        replace(
+            application_model(cache, services, baseline),
+            generated_contracts=generated,
+            baseline_generated_contracts=baseline_generated,
+        ),
         tuple(sorted(affected)),
         changes,
         before,
@@ -156,6 +176,9 @@ async def prepare(
         rules_fingerprint(),
         baseline,
         contract_source=contract_source,
+        baseline_generation_manifest=baseline_generation_manifest.relative_to(baseline).as_posix()
+        if baseline_generation_manifest is not None and baseline is not None
+        else None,
     )
     prepared.verify()
     return prepared

@@ -7,10 +7,15 @@ from unittest.mock import patch
 from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.capabilities import CapabilityStatus, extraction_capabilities
-from orchestrator.core.communication.http import extract_rest, rest_facts, with_java_facts
+from orchestrator.core.communication.http import (
+    extract_rest,
+    rest_facts,
+    verify_destinations,
+    with_java_facts,
+)
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.discovery.services import discover_services
-from orchestrator.core.java.extraction import extract_java
+from orchestrator.core.java.extraction import extract_java, source_witness_facts
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
@@ -24,6 +29,103 @@ from tests.support.environment import tool_environment
 
 
 class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_destination_verification_rejects_source_changes_after_witness_read(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Caller.java").write_text("""
+                class Caller {
+                    org.springframework.web.client.RestTemplate rest;
+                    void send() {
+                        rest.getForObject("http://payments/items", Integer.class);
+                    }
+                }
+            """)
+            unrelated = target / "review-notes.txt"
+            unrelated.write_text("Before verification\n")
+            services = discover_services(target)
+            cache = ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+            java = await extract_java(target, services, cache=cache)
+            rest = with_java_facts(extract_rest(target, services, java, cache=cache), java)
+            self.assertTrue(rest.destination_witnesses)
+            verify_destinations(target, services, rest, cache=cache)
+
+            def change_source_after_read(*args, **kwargs):
+                facts = source_witness_facts(*args, **kwargs)
+                unrelated.write_text("Changed after source facts were verified\n")
+                return facts
+
+            with (
+                patch(
+                    "orchestrator.core.java.extraction.source_witness_facts",
+                    side_effect=change_source_after_read,
+                ),
+                self.assertRaises(ValueError),
+            ):
+                verify_destinations(target, services, rest, cache=cache)
+
+    async def test_explicit_local_resttemplate_retains_request_and_response_types(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/Local.java"
+            path.write_text("""import org.springframework.web.client.RestTemplate;
+class Local {
+ void send() {
+  RestTemplate client = new RestTemplate();
+  client.postForObject("http://payments/items", new Payload(), Payload.class);
+ }
+}
+class Payload { public String value; }
+""")
+            facts = await extract_java(target, discover_services(target))
+            call = next(c for c in facts.http_calls if c.file.endswith("Local.java"))
+            self.assertEqual(call.receiver.value, "supported")
+            self.assertTrue(
+                any(r.file.endswith("Local.java") and r.type == "Payload" for r in facts.requests)
+            )
+            self.assertTrue(
+                any(r.file.endswith("Local.java") and r.type == "Payload" for r in facts.responses)
+            )
+
+    async def test_single_return_service_helper_recovers_exchange_destination_without_contract(
+        self,
+    ):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/Caller.java"
+            path.write_text("""import org.springframework.web.client.RestTemplate;
+class Caller {
+ private RestTemplate rest;
+ private String serviceUrl(String name) { return "http://" + name; }
+ void call(String id) {
+   String base = serviceUrl("payments");
+   rest.exchange(base + "/items/" + id, null, null, String.class);
+ }
+ void reassigned(String id) {
+   String base = serviceUrl("payments");
+   base = id;
+   rest.exchange(base + "/items", null, null, String.class);
+ }
+ private String branching(String name) { if (name.isEmpty()) return "http://orders"; return "http://payments"; }
+ void unknown(String id) {
+   rest.exchange(branching(id) + "/items", null, null, String.class);
+ }
+}
+""")
+            prepared = await prepare(target, extraction_mode=ExtractionMode.NATIVE)
+            calls = [c for c in prepared.model.calls if c.file.name == "Caller.java"]
+            self.assertEqual([c.destination for c in calls], ["payments", None, None])
+            self.assertEqual(
+                sum(
+                    w.file.endswith("Caller.java")
+                    for w in prepared.model.rest.destination_witnesses
+                ),
+                1,
+            )
+            self.assertTrue(
+                any("exchange response-contract" in c.detail for c in prepared.model.rest.coverage)
+            )
+            bundle = target.parent / "helper-bundle"
+            prepared.save(bundle)
+            loaded = PreparedAnalysis.load(bundle, target)
+            self.assertEqual(loaded.model.calls, prepared.model.calls)
+
     async def test_http_argument_comments_preserve_routes_and_response_checks(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/CommentedArguments.java"

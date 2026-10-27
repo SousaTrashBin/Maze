@@ -23,7 +23,7 @@ from orchestrator.core.contracts.generation import (
     verify_generated,
 )
 from orchestrator.core.discovery.deployment import context_coverage
-from orchestrator.core.discovery.services import Service
+from orchestrator.core.discovery.services import Service, discover_services
 from orchestrator.core.integrations.code2dfd import verify_architecture, verify_binding_agreement
 from orchestrator.core.java.inputs import dependency_coverage
 from orchestrator.core.source import source_excerpt
@@ -44,6 +44,7 @@ class PreparedAnalysis:
     sample: str = "local"
     source_revision: str = "local"
     contract_source: ContractSource = ContractSource.AUTO
+    baseline_generation_manifest: str | None = None
 
     @property
     def services(self) -> tuple[Service, ...]:
@@ -82,6 +83,22 @@ class PreparedAnalysis:
             raise ValueError("Prepared rules changed; rerun preparation")
         if self.baseline is not None and fingerprint(self.baseline) != self.baseline_fingerprint:
             raise ValueError("Prepared baseline changed; rerun preparation")
+        if self.baseline_generation_manifest is not None:
+            if self.baseline is None:
+                raise ValueError("Baseline generation lacks baseline sources")
+            old_services = discover_services(self.baseline)
+            _, old_requests = generation_requests(
+                self.baseline, old_services, self.baseline / self.baseline_generation_manifest
+            )
+            if {r.service for r in old_requests} != {
+                c.service for c in self.model.baseline_generated_contracts
+            }:
+                raise ValueError(
+                    "Prepared baseline provider inventory disagrees with generation selection"
+                )
+            verify_generated(self.baseline, self.model.baseline_generated_contracts, old_services)
+        elif self.model.baseline_generated_contracts:
+            raise ValueError("Generated baseline lacks a generation selection")
         if self.cache.architecture_enabled != (self.model.architecture is not None):
             raise ValueError("Prepared architecture evidence disagrees with extraction selection")
         generation_enabled = (

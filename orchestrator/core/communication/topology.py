@@ -23,6 +23,7 @@ from orchestrator.core.integrations.code2dfd import (
     ArchitectureExtraction,
     ArchitectureOrigin,
     FlowKind,
+    LocationScope,
     extract_code2dfd,
 )
 from orchestrator.core.java.extraction import extract_java
@@ -98,6 +99,7 @@ def architecture_calls(
             for flow in facts.flows
             for location in flow.locations
             if flow.kind is FlowKind.HTTP
+            and location.scope is LocationScope.CALL
             and flow.source is not None
             and location.line > 0
             and Path(location.file).suffix == ".java"

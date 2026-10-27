@@ -32,6 +32,8 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--target", required=True, type=Path)
         command.add_argument("--baseline", type=Path)
         command.add_argument("--output", required=True, type=Path)
+        if stage == "run":
+            command.add_argument("--require-complete-coverage", action="store_true")
         if stage in {"prepare", "run"}:
             command.add_argument(
                 "--extraction-mode",
@@ -58,6 +60,11 @@ def parser() -> argparse.ArgumentParser:
                 "--generate-openapi",
                 type=Path,
                 help="Source-local SmallRye compiled-input or AutoOAS source generation manifest",
+            )
+            command.add_argument(
+                "--baseline-generate-openapi",
+                type=Path,
+                help="Generation manifest relative to baseline sources",
             )
             command.add_argument(
                 "--contract-source",
@@ -213,6 +220,7 @@ async def execute(args: argparse.Namespace) -> int:
         args.baseline,
         changes,
         generation_manifest=args.generate_openapi,
+        baseline_generation_manifest=args.baseline_generate_openapi,
         contract_source=args.contract_source,
         java_dependency_manifest=args.java_dependencies,
         use_code2dfd=True if args.code2dfd else None,
@@ -255,9 +263,10 @@ async def execute(args: argparse.Namespace) -> int:
             use_color=sys.stdout.isatty() and not args.no_color,
         )
     serialized = [pillar_report.to_dict() for pillar_report in pillar_reports]
-    decision = DecisionPolicy(expected_settings=settings or LogicalAnalysisSettings()).evaluate(
-        serialized, {args.sample: args.revision}
-    )
+    decision = DecisionPolicy(
+        require_complete_coverage=args.require_complete_coverage,
+        expected_settings=settings or LogicalAnalysisSettings(),
+    ).evaluate(serialized, {args.sample: args.revision})
     write_decision(decision, args.output / "decision", serialized)
     print((args.output / "decision/summary.md").read_text())
     return int(not decision.allowed)

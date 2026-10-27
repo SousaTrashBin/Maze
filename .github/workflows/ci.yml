@@ -1,7 +1,7 @@
 name: MAZE quality
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -13,21 +13,37 @@ defaults:
     shell: bash
 jobs:
   checks:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, maze-pc]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select CI caches
+        id: caches
+        env:
+          MAZE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 scripts/ci_cache.py configure --environment "$MAZE_RUNNER_ENVIRONMENT"
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           version: '0.12.19'
           python-version: '3.13'
-          enable-cache: true
+          enable-cache: ${{ steps.caches.outputs.remote }}
+          cache-local-path: ${{ steps.caches.outputs.uv }}
+          cache-dependency-glob: ${{ github.workspace }}/uv.lock
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
+      - name: Restore verified analyzer downloads
+        if: steps.caches.outputs.remote == 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.caches.outputs.downloads }}
+          key: maze-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('toolchain.lock.json') }}-full-v1
+      - name: Prune oversized package cache
+        run: python3 scripts/ci_cache.py prune-uv
       - run: make setup
       - name: Install pinned actionlint
         run: |
@@ -38,21 +54,37 @@ jobs:
           echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
       - run: make lint typecheck unit workflows
   integration:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, maze-pc]
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select CI caches
+        id: caches
+        env:
+          MAZE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 scripts/ci_cache.py configure --environment "$MAZE_RUNNER_ENVIRONMENT"
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           version: '0.12.19'
           python-version: '3.13'
-          enable-cache: true
+          enable-cache: ${{ steps.caches.outputs.remote }}
+          cache-local-path: ${{ steps.caches.outputs.uv }}
+          cache-dependency-glob: ${{ github.workspace }}/uv.lock
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
+      - name: Restore verified analyzer downloads
+        if: steps.caches.outputs.remote == 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.caches.outputs.downloads }}
+          key: maze-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('toolchain.lock.json') }}-full-v1
+      - name: Prune oversized package cache
+        run: python3 scripts/ci_cache.py prune-uv
       - run: make setup
       - run: make integration e2e
       - name: Exercise staged pipeline CLI
@@ -70,18 +102,16 @@ jobs:
       - name: Publish static report summaries
         if: always()
         run: |
-          for pillar in logical security energy; do
-            if [ -f "reports/$pillar/summary.md" ]; then
-              cat "reports/$pillar/summary.md" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "## $pillar: report missing — analysis incomplete" >> "$GITHUB_STEP_SUMMARY"
-            fi
+          for report_root in reports research-reports; do
+            echo "# $report_root" >> "$GITHUB_STEP_SUMMARY"
+            for section in decision logical security energy; do
+              if [ -f "$report_root/$section/summary.md" ]; then
+                cat "$report_root/$section/summary.md" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "## $section: report missing — pipeline incomplete" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            done
           done
-          if [ -f reports/decision/summary.md ]; then
-            cat reports/decision/summary.md >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "## Gate decision unavailable — pipeline incomplete" >> "$GITHUB_STEP_SUMMARY"
-          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
