@@ -93,6 +93,11 @@ def checkout_provenance(source: Path, claim: str | None = None) -> CheckoutProve
         root = Path(git("rev-parse", "--show-toplevel")).resolve()
         revision = git("rev-parse", "HEAD")
         prefix = source.resolve().relative_to(root).as_posix()
+        if not git("ls-files", "--cached", "--", "."):
+            return CheckoutProvenance(
+                VerificationStatus.UNAVAILABLE,
+                "Selected source has no tracked files in the containing Git checkout.",
+            )
         dirty = bool(git("status", "--porcelain", "--untracked-files=all", "--", "."))
     except (OSError, ValueError, subprocess.SubprocessError):
         return CheckoutProvenance(

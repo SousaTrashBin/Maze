@@ -27,6 +27,35 @@ class RuntimeProvenanceTests(unittest.TestCase):
             ["git", "-C", str(source), *arguments], text=True, stderr=subprocess.PIPE
         ).strip()
 
+    def test_untracked_and_ignored_snapshots_do_not_inherit_parent_checkout_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tracked.txt").write_text("Repository content")
+            (root / ".gitignore").write_text("ignored-snapshot/\n")
+            self.git(root, "init", "--quiet")
+            self.git(root, "add", ".")
+            self.git(
+                root,
+                "-c",
+                "user.name=MAZE Test",
+                "-c",
+                "user.email=maze@example.invalid",
+                "commit",
+                "--quiet",
+                "-m",
+                "fixture",
+            )
+            for name in ("untracked-snapshot", "ignored-snapshot"):
+                with self.subTest(name=name):
+                    source = root / name
+                    source.mkdir()
+                    (source / "Source.java").write_text("Materialized fixture source")
+                    observed = checkout_provenance(source, "materialized-source-fingerprint")
+                    self.assertIs(observed.status, VerificationStatus.UNAVAILABLE)
+                    self.assertIsNone(observed.revision)
+                    self.assertIsNone(observed.dirty)
+                    self.assertTrue(observed.reason)
+
     def test_checkout_checks_selected_source_and_preserves_unavailable_verification(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
