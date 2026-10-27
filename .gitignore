@@ -20,3 +20,6 @@ reports/
 
 # Local project documentation
 /docs/
+
+# Finder metadata
+.DS_Store
