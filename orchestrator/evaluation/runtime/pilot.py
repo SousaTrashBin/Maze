@@ -15,7 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -23,6 +23,14 @@ from xml.etree import ElementTree as ET
 
 from orchestrator.core.source import SNAPSHOT_IGNORED, contained, source_identity
 from orchestrator.core.tooling.toolchain import ROOT, tool_command
+from orchestrator.evaluation.runtime.provenance import (
+    CheckoutProvenance,
+    InputSnapshot,
+    Verification,
+    VerificationStatus,
+    checkout_provenance,
+    listener_provenance,
+)
 
 
 @dataclass(frozen=True)
@@ -135,8 +143,12 @@ def verify_experiment(
     evidence: dict[str, Any], identity: str, seed: int, url: str, exit_code: int
 ) -> str:
     runs = evidence.get("runs")
+    admissibility = Verification.from_dict(evidence.get("admissibility"))
+    checkout = CheckoutProvenance.from_dict(evidence.get("checkout"))
+    checkout_after = CheckoutProvenance.from_dict(evidence.get("checkout_after"))
+    deployment = Verification.from_dict(evidence.get("deployment"))
     if (
-        evidence.get("schema_version") != 1
+        evidence.get("schema_version") != 2
         or evidence.get("execution_requested") is not True
         or evidence.get("source_fingerprint") != identity
         or evidence.get("seed") != seed
@@ -145,6 +157,16 @@ def verify_experiment(
         or not isinstance(runs, list)
         or len(runs) != 1
         or not isinstance(runs[0], dict)
+        or any(
+            observation.status is VerificationStatus.MISMATCH
+            for observation in (admissibility, checkout, checkout_after, deployment)
+        )
+        or checkout != checkout_after
+        or admissibility.status is VerificationStatus.VERIFIED
+        and any(
+            observation.status is not VerificationStatus.VERIFIED
+            for observation in (checkout, checkout_after, deployment)
+        )
     ):
         raise ValueError("Generated experiment identity or run inventory is inconsistent")
     status = runs[0].get("status")
@@ -228,21 +250,51 @@ def _http(case: PilotCase) -> dict[str, Any]:
         }
 
 
+def _verify_listener(
+    process: subprocess.Popen[bytes], host: str, port: int, directory: Path
+) -> None:
+    if process.poll() is not None:
+        raise ValueError("Provider exited before observation")
+    observed = listener_provenance(host, port, process.pid)
+    (directory / "listener.json").write_text(json.dumps(asdict(observed), indent=2) + "\n")
+    if observed.status is not VerificationStatus.VERIFIED:
+        raise ValueError(f"Provider listener ownership is unverified: {observed.reason}")
+
+
 def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict[str, Any]:
     destination.mkdir()
     source, build = destination / "source", destination / "build"
-    source_identity(case.source)
+    original = InputSnapshot.capture(case.source)
+    checkout = checkout_provenance(case.source)
     shutil.copytree(case.source, source, ignore=shutil.ignore_patterns(*SNAPSHOT_IGNORED))
+    overlay = InputSnapshot.capture(case.overlay) if case.overlay else None
+    overlay_checkout = checkout_provenance(case.overlay) if case.overlay else None
     if case.overlay:
-        source_identity(case.overlay)
         shutil.copytree(
             case.overlay,
             source,
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns(*SNAPSHOT_IGNORED),
         )
-    identity = source_identity(source)
+    materialized = InputSnapshot.capture(source)
+    identity = materialized.fingerprint
     shutil.copytree(source, build)
+    artifacts: dict[str, str] | None = None
+
+    def verify_inputs() -> None:
+        original.verify(case.source)
+        if checkout_provenance(case.source) != checkout:
+            raise ValueError("Pilot source checkout changed during observation")
+        if case.overlay and overlay:
+            overlay.verify(case.overlay)
+            if checkout_provenance(case.overlay) != overlay_checkout:
+                raise ValueError("Pilot overlay checkout changed during observation")
+        if source_identity(source) != identity:
+            raise ValueError("Pilot source changed during observation")
+        materialized.verify(build, allow_outputs=True)
+        if artifacts is not None and _artifacts(build) != artifacts:
+            raise ValueError("Pilot built artifacts changed during observation")
+
     java = tool_command("javaparser")[0]
     maven = shutil.which("mvn") or str(ROOT / ".tools/apache-maven-3.9.11/bin/mvn")
     environment = {
@@ -272,29 +324,18 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
     static = asyncio.run(static_observation(case, source, destination))
     if static["source_fingerprint"] != identity:
         raise ValueError("Static and runtime source identities disagree")
-    revision = subprocess.check_output(
-        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
-    ).strip()
-    dirty = bool(
-        subprocess.check_output(
-            [
-                "git",
-                "-C",
-                str(ROOT),
-                "status",
-                "--porcelain",
-                "--",
-                "tests/fixtures/runtime",
-                "orchestrator/evaluation/runtime",
-            ],
-            text=True,
-        )
-    )
+    verify_inputs()
     build_started = time.perf_counter()
-    built = subprocess.run(
-        command(case.build), cwd=build, env=environment, capture_output=True, timeout=600
-    )
-    (destination / "build.log").write_bytes(built.stdout + built.stderr)
+    try:
+        built = subprocess.run(
+            command(case.build), cwd=build, env=environment, capture_output=True, timeout=600
+        )
+        (destination / "build.log").write_bytes(built.stdout + built.stderr)
+    except subprocess.TimeoutExpired as exc:
+        (destination / "build.log").write_bytes((exc.stdout or b"") + (exc.stderr or b""))
+        raise
+    finally:
+        verify_inputs()
     if built.returncode:
         raise ValueError("Fixture build failed; see build.log")
     artifacts = _artifacts(build)
@@ -304,8 +345,14 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
         json.dumps(
             {
                 "source_fingerprint": identity,
-                "checkout_revision": revision,
-                "checkout_dirty": dirty,
+                "schema_version": 2,
+                "checkout_revision": checkout.revision,
+                "checkout_dirty": checkout.dirty,
+                "checkout": asdict(checkout),
+                "original_fingerprint": original.fingerprint,
+                "overlay_fingerprint": overlay.fingerprint if overlay else None,
+                "overlay_checkout": asdict(overlay_checkout) if overlay_checkout else None,
+                "build_input_fingerprint": materialized.fingerprint,
                 "build_elapsed_seconds": time.perf_counter() - build_started,
                 "artifacts": artifacts,
                 "provider_command": provider,
@@ -322,7 +369,9 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
     rows = []
     parsed = urlsplit(case.url)
     assert parsed.hostname is not None and parsed.port is not None
+    hostname, port_number = parsed.hostname, parsed.port
     for seed in seeds:
+        verify_inputs()
         run = destination / str(seed)
         run.mkdir()
         with socket.socket() as port:
@@ -340,6 +389,7 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                 start_new_session=True,
             )
             started = time.time()
+
             try:
                 ready = time.monotonic() + 120
                 while True:
@@ -349,11 +399,12 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                         if probe.connect_ex((parsed.hostname, parsed.port)) == 0:
                             break
                     time.sleep(0.1)
+                _verify_listener(process, hostname, port_number, run)
                 (run / "process.json").write_text(
                     json.dumps(
                         {
                             "pid": process.pid,
-                            "process_group": process.pid,
+                            "process_group": os.getpgid(process.pid),
                             "started_at_unix": started,
                             "command": provider,
                             "source_fingerprint": identity,
@@ -365,6 +416,7 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                 )
                 witness = _http(case)
                 (run / "http.json").write_text(json.dumps(witness, indent=2) + "\n")
+                _verify_listener(process, hostname, port_number, run)
                 consumer = subprocess.run(
                     command(case.consumer),
                     cwd=build,
@@ -398,6 +450,7 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                     "experiment_status": "incomplete",
                 }
                 (run / "result.json").write_text(json.dumps(run_row, indent=2) + "\n")
+                _verify_listener(process, hostname, port_number, run)
                 experiment = subprocess.run(
                     [
                         sys.executable,
@@ -436,6 +489,7 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                 status = verify_experiment(
                     evidence, identity, seed, case.url, experiment.returncode
                 )
+                _verify_listener(process, hostname, port_number, run)
                 run_row.update(experiment_exit=experiment.returncode, experiment_status=status)
                 (run / "result.json").write_text(json.dumps(run_row, indent=2) + "\n")
                 rows.append(run_row)
@@ -457,14 +511,37 @@ def run_case(case: PilotCase, destination: Path, seeds: tuple[int, ...]) -> dict
                     json.dumps({"exit_code": process.returncode, "stopped_at_unix": time.time()})
                     + "\n"
                 )
-    if source_identity(source) != identity or _artifacts(build) != artifacts:
-        raise ValueError("Pilot source or built artifacts changed during observation")
+                admissibility = Verification(
+                    VerificationStatus.UNAVAILABLE, "Input verification did not complete."
+                )
+                try:
+                    verify_inputs()
+                    admissibility = Verification(VerificationStatus.VERIFIED)
+                except (OSError, ValueError) as exc:
+                    admissibility = Verification(VerificationStatus.MISMATCH, str(exc))
+                    for previous_seed in seeds:
+                        previous = destination / str(previous_seed) / "result.json"
+                        if previous.is_file():
+                            row = json.loads(previous.read_text())
+                            row["observed_expected_match"] = row["expected_match"]
+                            row.update(
+                                status="incomplete",
+                                expected_match=False,
+                                admissibility=asdict(admissibility),
+                            )
+                            previous.write_text(json.dumps(row, indent=2) + "\n")
+                    raise
+                finally:
+                    (run / "admissibility.json").write_text(
+                        json.dumps(asdict(admissibility), indent=2) + "\n"
+                    )
     return {
         "id": case.name,
         "status": "complete",
         "source_fingerprint": identity,
         "expected": case.expected,
         "static": static,
+        "admissibility": asdict(Verification(VerificationStatus.VERIFIED)),
         "runs": rows,
     }
 

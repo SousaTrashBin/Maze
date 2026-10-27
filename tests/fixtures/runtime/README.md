@@ -72,6 +72,29 @@ Static metrics retain unsupported coverage and missed findings rather than treat
 those cases as proven clean. The GitHub evaluation workflow uses the selected WSL
 runner and JDK 21; quality and static benchmark jobs never start these fixtures.
 
+Runtime experiment evidence now uses schema **2**. Regenerate older runtime
+experiments before importing them into the pilot; schema-1 records lack the required
+admissibility evidence. This does not change preparation or pillar schemas.
+The standalone runner records the selected checkout's actual revision, source-local
+dirty state and verification reason. A mismatched revision claim makes observations
+incomplete; materialized non-Git snapshots retain unavailable checkout verification.
+An already-running deployment remains explicitly unverified by that runner, even
+when its generated tests pass. Source changes, runner startup failures and missing
+or malformed trace input retain incomplete records and the original test outcome.
+
+The pilot additionally binds the original fixture, optional overlay, materialized
+source and original build inputs by content. It rechecks their checkout identities
+and permits new build files only beneath Maven `target` directories. Built artifacts
+are checked around trials and on failure; changes invalidate earlier saved witnesses
+while preserving their originally observed outcomes. Keep the fixture checkout at
+the recorded revision throughout a pilot run.
+
+Before and after generated experiments, the pilot independently checks that the
+loopback listener belongs to the launched provider's process group: Linux uses
+`/proc` socket/process observations, and macOS uses `lsof`. An unrelated listener or
+unavailable ownership observation makes the case incomplete. This establishes local
+process ownership, not remote deployment authenticity or complete runtime behavior.
+
 The Spring pair uses `postForObject` to exercise the implemented request/response
 subset; `exchange` destination recovery has its own labeled static control and
 its payload semantics remain unsupported. Probe JSON output does not create or
