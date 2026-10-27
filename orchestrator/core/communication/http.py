@@ -65,6 +65,7 @@ class RestOperation:
     contract_coverage_reason: CoverageReason | None = None
     routing_sources: tuple[SourceExcerpt, ...] = ()
     receiver: HttpReceiverKind = HttpReceiverKind.UNKNOWN
+    response_media: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -630,6 +631,8 @@ def extract_rest(
                 "bodyToFlux",
             }:
                 continue
+            if candidate.name == "exchange" and candidate.method is not None:
+                continue
             if candidate.name == "exchange":
                 exchange_arguments = candidate.arguments
                 literal = _LITERAL.fullmatch(exchange_arguments[0]) if exchange_arguments else None
@@ -660,19 +663,29 @@ def extract_rest(
                 )
             )
         for candidate in candidates:
-            if candidate.name in {
-                "exchange",
-                "execute",
-                "patchForObject",
-                "retrieve",
-                "bodyToMono",
-                "bodyToFlux",
-            }:
+            if (
+                candidate.name == "exchange"
+                and candidate.method is None
+                or candidate.name
+                in {
+                    "execute",
+                    "patchForObject",
+                    "retrieve",
+                    "bodyToMono",
+                    "bodyToFlux",
+                }
+            ):
                 continue
             call_arguments = candidate.arguments
             call_name = candidate.name
             response_index = (
-                1 if call_name.startswith("get") else 2 if call_name.startswith("post") else None
+                3
+                if call_name == "exchange"
+                else 1
+                if call_name.startswith("get")
+                else 2
+                if call_name.startswith("post")
+                else None
             )
             if not call_arguments or (
                 response_index is not None and len(call_arguments) <= response_index
@@ -690,6 +703,8 @@ def extract_rest(
                 continue
             literal = _LITERAL.fullmatch(call_arguments[0])
             value = literal[1] if literal else ""
+            if call_name == "exchange" and not value:
+                value = candidate.destination or ""
             value = expand(resolver.configs[source], value)
             parsed = urlsplit(value)
             template = bool(re.search(r"[{}]", value))
@@ -728,7 +743,8 @@ def extract_rest(
                         resolver.resolve(source, value) if value else None,
                         relative.as_posix(),
                         candidate.line,
-                        {
+                        candidate.method
+                        or {
                             "put": "PUT",
                             "delete": "DELETE",
                             "headForHeaders": "HEAD",
@@ -962,6 +978,8 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
             response_type = next(iter(types)) if len(types) == 1 else "?ambiguous"
         else:
             response_type = "?" + operation.response_type if operation.response_type else None
+        media_selections = {reference.media for reference in candidates}
+        response_media = next(iter(media_selections)) if len(media_selections) == 1 else None
         requests = request_index.get(identity, [])
         if requests:
             width = min(r.last - r.first for r in requests)
@@ -980,6 +998,7 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
                 request_type=request_type,
                 request_present=present,
                 request_media=media,
+                response_media=response_media,
                 request_body_known=present is not None,
             )
         )

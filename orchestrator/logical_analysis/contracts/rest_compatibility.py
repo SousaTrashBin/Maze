@@ -300,6 +300,23 @@ class RestCompatibilityValidator(ContextValidator):
                         f"Success response {code} content is unresolved or absent.",
                     )
                     continue
+                if call.response_media:
+                    selected = {media.strip().lower() for media in call.response_media}
+                    if any("*" in media or ";" in media for media in selected):
+                        gap(
+                            CoverageReason.UNKNOWN_SCHEMA,
+                            f"Success response {code} explicit Accept selection is wildcard or parameterized; response media is unresolved.",
+                        )
+                        continue
+                    if not selected.issubset(content):
+                        gap(
+                            CoverageReason.UNKNOWN_SCHEMA,
+                            f"Success response {code} does not establish all explicitly accepted response media.",
+                        )
+                        continue
+                    content = {
+                        media: value for media, value in content.items() if media in selected
+                    }
                 incompatible: list[tuple[str, ResponseComparison | None]] = []
                 incompatible_media = 0
                 for media_name, media in content.items():
@@ -353,8 +370,7 @@ class RestCompatibilityValidator(ContextValidator):
                     if issues:
                         incompatible_media += 1
                         incompatible.extend((issue, comparison) for issue in issues)
-                # No Accept/header selection is inferred. Alternative media can make
-                # an otherwise incompatible representation inapplicable to this call.
+                # Unselected alternatives cannot establish a response incompatibility.
                 if incompatible_media == len(content):
                     for issue, comparison in incompatible:
                         error(issue, response=comparison)

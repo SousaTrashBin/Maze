@@ -71,6 +71,12 @@ def decode_maven(data: dict[str, Any], target: Path) -> tuple[tuple[Path, MavenP
 def decode_http(
     data: dict[str, Any], target: Path
 ) -> tuple[RestExtraction, tuple[ClientResilience, ...]]:
+    for operation in data["rest_operations"]:
+        media = operation["response_media"]
+        if media is not None and (
+            not isinstance(media, list) or not all(isinstance(m, str) and m for m in media)
+        ):
+            raise ValueError("Invalid prepared REST response media")
     operations = tuple(
         RestOperation(
             **{
@@ -85,6 +91,9 @@ def decode_http(
                 else None,
                 "request_media": tuple(op["request_media"])
                 if op["request_media"] is not None
+                else None,
+                "response_media": tuple(op["response_media"])
+                if op["response_media"] is not None
                 else None,
             }
         )
@@ -317,6 +326,11 @@ def verify_http(target: Path, services: tuple[Service, ...], rest: RestExtractio
             and not isinstance(operation.request_type, str)
             or operation.request_media is not None
             and not all(isinstance(m, str) for m in operation.request_media)
+            or operation.response_media is not None
+            and (
+                not isinstance(operation.response_media, tuple)
+                or not all(isinstance(m, str) and m for m in operation.response_media)
+            )
             or type(operation.request_body_known) is not bool
             or operation.request_body_known != (operation.request_present is not None)
         ):

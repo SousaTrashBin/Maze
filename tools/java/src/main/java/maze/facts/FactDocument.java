@@ -54,7 +54,12 @@ final class FactDocument {
       @SerializedName("wire_name") String wireName,
       Boolean serialize, Boolean deserialize, boolean jackson, Shape shape, List<String> limits) {}
 
-  record Response(String file, int first, int last, String type, ResponseKind kind, int column) {}
+  record Response(String file, int first, int last, String type, ResponseKind kind, int column,
+      List<String> media) {
+    Response(String file, int first, int last, String type, ResponseKind kind, int column) {
+      this(file, first, last, type, kind, column, null);
+    }
+  }
 
   record Controller(String file, int line, String name, List<String> fields) {}
 
@@ -94,7 +99,8 @@ final class FactDocument {
       String name,
       HttpReceiverKind receiver,
       List<String> arguments,
-      String destination) {}
+      String destination,
+      String method) {}
 
   record SourceMethod(
       String file,
