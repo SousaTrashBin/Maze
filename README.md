@@ -70,6 +70,8 @@ provider or architecture engines.
 
 Owned JSX/TSX sources are reported as unsupported, including in mixed Java repositories;
 they retain coverage gaps through portable preparation and strict policy.
+With an explicit deployment context, network database sharing uses selected profile
+and environment settings; inactive defaults and unresolved values cannot establish sharing.
 
 Service ownership, ambiguous aliases, dynamic configuration and unsupported sources
 retain coverage gaps. Nested wire checks do not establish runtime values, presence,

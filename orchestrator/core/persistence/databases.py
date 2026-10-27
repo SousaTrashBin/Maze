@@ -8,7 +8,9 @@ from urllib.parse import urlsplit
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.discovery.deployment import current_context
+from orchestrator.core.discovery.config import environment_spellings, read_config
+from orchestrator.core.discovery.deployment import DeploymentContext, current_context
+from orchestrator.core.discovery.resolution import expand
 from orchestrator.core.discovery.services import Service, owner
 from orchestrator.core.persistence.sqlite import sqlite_references
 from orchestrator.core.presentation import SourceExcerpt
@@ -45,6 +47,14 @@ IGNORED_DIRECTORIES = frozenset(
 DB_URL_REGEX = re.compile(
     r"(jdbc:[^\s\"']+)|(mongodb(?:\+srv)?://[^\s\"']+)|(postgres(?:ql)?://[^\s\"']+)"
 )
+DATABASE_KEYS = frozenset(
+    {
+        "spring.datasource.url",
+        "spring.data.mongodb.uri",
+        "quarkus.datasource.jdbc.url",
+        "quarkus.datasource.reactive.url",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +72,7 @@ class DatabaseExtraction:
 
 def normalize_database(raw_url: str) -> str | None:
     value = raw_url.removeprefix("jdbc:")
-    if "$" in value or ":mem:" in value or "memory:" in value:
+    if any(c in value for c in "${}#") or ":mem:" in value or "memory:" in value:
         return None
     try:
         url = urlsplit(value)
@@ -77,14 +87,81 @@ def normalize_database(raw_url: str) -> str | None:
         return None
 
 
+def _selected_databases(
+    target: Path,
+    services: tuple[Service, ...],
+    context: DeploymentContext,
+    cache: ExtractionCache | None,
+) -> DatabaseExtraction:
+    references = []
+    coverage = []
+    for service in services:
+        selection = context.service_for(target / service.root)
+        if selection is None:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    service.root,
+                    1,
+                    "Database configuration has no selected service deployment context.",
+                )
+            )
+            continue
+        config = read_config(target / service.root, cache=cache)
+        environment = dict(selection.environment)
+        for key in DATABASE_KEYS - config.keys():
+            values = {
+                value
+                for n in environment_spellings(key, selection.framework)
+                if (value := environment.get(n)) is not None
+            }
+            if values:
+                config[key] = next(iter(values)) if len(values) == 1 else "${MAZE_CONFLICT}"
+        for key, raw in sorted(config.items()):
+            if key in environment or not (
+                key in DATABASE_KEYS
+                or re.search(r"(?:datasource|mongodb)\..*(?:url|uri|connection-string)$", key)
+                or DB_URL_REGEX.search(raw)
+            ):
+                continue
+            database = (
+                normalize_database(expand(config, raw))
+                if "maze.unsupported-config" not in config
+                else None
+            )
+            if database is None:
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.DYNAMIC_DESTINATION,
+                        selection.config_files[0],
+                        1,
+                        f"{service.name}: selected database setting {key} is unresolved or unsupported; sharing cannot be established.",
+                    )
+                )
+                continue
+            # Effective values can come from environment overrides, not a literal source span.
+            references.append(DatabaseReference(service.name, database, ()))
+    return DatabaseExtraction(tuple(dict.fromkeys(references)), tuple(coverage))
+
+
 async def extract_databases(
     target: Path, services: tuple[Service, ...], *, cache: ExtractionCache | None = None
 ) -> DatabaseExtraction:
-    """Resolve source references, not active profiles or proven runtime connections."""
+    """Resolve selected configuration or unselected declarations, not runtime connections."""
     scan = await run_semgrep(target, rule_path("persistency-rules.yml"), cache=cache)
     sources: dict[tuple[str, str], list[SourceExcerpt]] = defaultdict(list)
-    coverage = []
+    coverage: list[CoverageIssue] = []
+    context = current_context(target, cache=cache)
+    if context is not None:
+        selected = _selected_databases(target, services, context, cache)
+        for selected_reference in selected.references:
+            sources[selected_reference.service, selected_reference.identity].extend(
+                selected_reference.sources
+            )
+        coverage.extend(selected.coverage)
     for finding in scan.findings:
+        if context is not None:
+            continue
         content = read_source_line(finding.path, finding.line)
         match = DB_URL_REGEX.search(content)
         if not match:
@@ -124,7 +201,6 @@ async def extract_databases(
             )
         )
     references, sqlite_coverage = sqlite_references(target, services)
-    context = current_context(target, cache=cache)
     selected_inputs = {i.path for i in context.inputs} if context else None
     for reference in references:
         if selected_inputs is not None and reference.file not in selected_inputs:
