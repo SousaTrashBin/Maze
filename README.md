@@ -68,6 +68,9 @@ provider or architecture engines.
 | Coupling | Shared database/library references and hardcoded endpoints | Static identities and declarations; deployment/dependency uncertainty stays explicit |
 | Supporting checks | OpenAPI tooling, protobuf declarations, JSON validation annotations and controller layering | Optional local hygiene; no proof of cross-service failure |
 
+Owned JSX/TSX sources are reported as unsupported, including in mixed Java repositories;
+they retain coverage gaps through portable preparation and strict policy.
+
 Service ownership, ambiguous aliases, dynamic configuration and unsupported sources
 retain coverage gaps. Nested wire checks do not establish runtime values, presence,
 nullability, coercion or arbitrary serializer behavior. A clean result applies only
