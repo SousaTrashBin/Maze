@@ -172,6 +172,7 @@ class JavaResponse:
     type: str
     kind: JavaResponseKind
     column: int = 0
+    media: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -319,6 +320,7 @@ class JavaHttpCall:
     receiver: HttpReceiverKind
     arguments: tuple[str, ...]
     destination: str | None = None
+    method: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

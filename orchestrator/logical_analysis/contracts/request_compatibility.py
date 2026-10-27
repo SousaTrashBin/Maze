@@ -63,6 +63,10 @@ def _compare(
         return (), (
             "String request conversion may send raw text; JSON serialization is not established.",
         )
+    if name in {"byte[]", "char[]"}:
+        return (), (
+            "Byte/character array request conversion does not establish JSON array serialization.",
+        )
     if name in SCALARS:
         compatible, scalar_gaps = _shape(name, schema)
         scalar_issues = (

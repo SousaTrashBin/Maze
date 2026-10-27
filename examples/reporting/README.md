@@ -37,10 +37,20 @@ omission counts. Detailed/debug retain every finding and location.
 
 Presentation metadata does not change finding equality, severity, policy or raw
 messages. Canonical `maze:<rule-key>` finding IDs are distinct from validator
-`check_id`s. Pillar schema is **4**; preparation schema is **25**. Incompatible or
+`check_id`s. Pillar schema is **4**; preparation schema is **27**. Incompatible or
 stale preparations/reports must be regenerated. Source excerpts are retained
 snapshots, including verified AST-owned HTTP/path spans for routing disagreements;
 renderers do not reread changed files or infer positions from prose.
+
+Schema 27 retains explicit consumer response-media selections. Regenerate older
+preparations after rebuilding helpers with `make setup-tools`; pillar schema 4 is
+unchanged. Synchronous four-argument `RestTemplate.exchange` calls with a qualified
+literal `HttpMethod` and response `Class` now participate in REST compatibility.
+Literal local `HttpEntity`/`HttpHeaders` setup supplies body and Content-Type/Accept
+evidence. Conditional setup, escaping or aliased headers, unknown methods,
+unsupported overloads and wildcard media retain coverage gaps. Bare request bodies
+retain unknown default media; converter selection is not inferred from a starter
+dependency alone. Static checks do not construct target objects or invoke clients.
 
 ## Reproduce the examples
 

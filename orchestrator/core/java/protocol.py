@@ -86,6 +86,15 @@ def decode_java(
             or not all(isinstance(a, str) for a in row["arguments"])
             or row.get("receiver") not in {kind.value for kind in HttpReceiverKind}
             or (row.get("destination") is not None and not isinstance(row["destination"], str))
+            or "method" not in row
+            or row["method"] is not None
+            and (
+                row["name"] != "exchange"
+                or row["receiver"] != HttpReceiverKind.SUPPORTED.value
+                or not isinstance(row["method"], str)
+                or row["method"]
+                not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
+            )
         ):
             raise ScanError("JavaParser returned invalid HTTP receiver provenance")
         file = (directory / row["file"]).resolve()
@@ -102,6 +111,7 @@ def decode_java(
                     HttpReceiverKind(row["receiver"]),
                     tuple(row["arguments"]),
                     row.get("destination"),
+                    row["method"],
                 )
             )
 
@@ -351,6 +361,15 @@ def decode_java(
     for row in data["responses"]:
         if not isinstance(row, dict) or row.get("kind") not in {"declaration", "call"}:
             raise ScanError("JavaParser returned invalid response provenance")
+        if (
+            "media" not in row
+            or row["media"] is not None
+            and (
+                not isinstance(row["media"], list)
+                or not all(isinstance(m, str) and m for m in row["media"])
+            )
+        ):
+            raise ScanError("JavaParser returned invalid response media provenance")
         file = (directory / row["file"]).resolve()
         if not file.is_relative_to(target) or not file.is_file():
             raise ScanError("JavaParser response file escapes source")
@@ -373,6 +392,7 @@ def decode_java(
                     str(row["type"]),
                     JavaResponseKind(row["kind"]),
                     row["column"],
+                    tuple(row["media"]) if row["media"] is not None else None,
                 )
             )
     for row in data["dtos"]:

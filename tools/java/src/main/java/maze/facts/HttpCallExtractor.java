@@ -80,6 +80,8 @@ final class HttpCallExtractor {
       String name = call.getNameAsString();
       if (!HTTP_METHODS.contains(name)) continue;
       FactDocument.HttpReceiverKind receiver = HttpReceiverResolver.httpReceiver(call);
+      String method = receiver == FactDocument.HttpReceiverKind.SUPPORTED
+          ? ProgrammaticRequestFacts.method(call) : null;
       var position = call.getName().getBegin().orElseThrow();
       facts.httpCalls.add(
           new FactDocument.HttpCall(
@@ -90,27 +92,28 @@ final class HttpCallExtractor {
               receiver,
               call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList(),
               receiver == FactDocument.HttpReceiverKind.SUPPORTED && !call.getArguments().isEmpty()
-                  ? HttpDestination.value(call.getArgument(0)) : null));
+                  ? HttpDestination.value(call.getArgument(0)) : null,
+              method));
       if (receiver != FactDocument.HttpReceiverKind.SUPPORTED) continue;
-      if (BODY_METHODS.contains(name) && call.getArguments().size() > 1) {
-        var body = call.getArgument(1);
-        String bodyType = null;
-        try {
-          if (!body.isNullLiteralExpr()) bodyType = body.calculateResolvedType().describe();
-        } catch (RuntimeException unresolved) {
-          // Unknown body types remain null in the wire facts.
-        }
+      if (!ProgrammaticRequestFacts.policySupported(call)) {
+        facts.coverage.add(new FactDocument.Coverage(file, position.line,
+            "Programmatic HTTP client customization, construction or escape is outside the default converter model; request/response conversion remains unresolved."));
+        continue;
+      }
+      ProgrammaticRequestFacts.Body body = null;
+      if (BODY_METHODS.contains(name) && call.getArguments().size() > 1 || method != null) {
+        body = ProgrammaticRequestFacts.body(call.getArgument(method == null ? 1 : 2), call);
         RequestExtractor.request(
             facts.requests,
             file,
             call,
             FactDocument.ResponseKind.CALL,
-            bodyType,
-            !body.isNullLiteralExpr(),
-            null);
+            body.type(),
+            body.present(),
+            body.media());
       }
       int argument =
-          GET_RESPONSE_METHODS.contains(name) ? 1 : POST_RESPONSE_METHODS.contains(name) ? 2 : -1;
+          method != null ? 3 : GET_RESPONSE_METHODS.contains(name) ? 1 : POST_RESPONSE_METHODS.contains(name) ? 2 : -1;
       if (argument < 0
           || call.getArguments().size() <= argument
           || !call.getArgument(argument).isClassExpr()) continue;
@@ -121,7 +124,8 @@ final class HttpCallExtractor {
               call.getEnd().map(p -> p.line).orElse(line(call)),
               type(call.getArgument(argument).asClassExpr().getType()),
               FactDocument.ResponseKind.CALL,
-              position.column));
+              position.column,
+              body == null ? null : body.accept()));
     }
   }
 }
