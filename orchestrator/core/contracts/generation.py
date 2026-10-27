@@ -19,6 +19,7 @@ from orchestrator.core.integrations.autooas import (
 )
 from orchestrator.core.source import source_identity
 from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.execution import execution_scope, ordered_map
 from orchestrator.core.tooling.toolchain import run_tool, tool_versions
 
 if TYPE_CHECKING:
@@ -391,8 +392,8 @@ async def generate_contracts(
     else:
         raise ValueError("Generation requires reviewed inputs")
     verify_generation_context(root, services, requests, cache)
-    result = []
-    for request in requests:
+
+    async def generate(request: GenerationRequest) -> GeneratedContract:
         paths = (*request.sources, *request.dependencies)
         suffix = ".java" if request.engine is GenerationEngine.AUTOOAS else ".class"
         identities = tuple(input_identity(root, p, suffix=suffix) for p in paths)
@@ -429,24 +430,24 @@ async def generate_contracts(
         schema.setdefault("info", {"title": request.service, "version": "generated"})
         document = ContractDocument.from_schema(request.service, schema)
         assert manifest is not None
-        result.append(
-            GeneratedContract(
-                request.service,
-                request.framework,
-                document.document,
-                identities,
-                manifest,
-                request.preparation,
-                request.context_path,
-                dict(tool_versions())[request.engine],
-                request.engine,
-                request.profile,
-                coverage,
-                selection,
-                operations,
-            )
+        return GeneratedContract(
+            request.service,
+            request.framework,
+            document.document,
+            identities,
+            manifest,
+            request.preparation,
+            request.context_path,
+            dict(tool_versions())[request.engine],
+            request.engine,
+            request.profile,
+            coverage,
+            selection,
+            operations,
         )
-    return tuple(result)
+
+    with execution_scope(cache.execution if cache is not None else None):
+        return await ordered_map(generate, requests)
 
 
 def verify_generated(

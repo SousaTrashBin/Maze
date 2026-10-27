@@ -8,7 +8,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.discovery.services import IGNORED, Service, owner
+from orchestrator.core.discovery.services import IGNORED, Service
 from orchestrator.core.tooling.toolchain import java_runtime_version, tool_versions
 
 
@@ -90,26 +90,36 @@ def input_identity(root: Path, relative: str) -> JavaInputIdentity:
 def source_inputs(root: Path, services: tuple[Service, ...]) -> tuple[JavaAnalysisInputs, ...]:
     result = []
     runtime = ""
+    owners = {Path(service.root): service.name for service in reversed(services)}
+
+    def owned(path: Path, name: str) -> bool:
+        relative = path.relative_to(root)
+        for ancestor in (relative, *relative.parents):
+            if ancestor in owners:
+                return owners[ancestor] == name
+        return False
+
     for service in services:
         directory = local_path(root, service.root)
-        files = tuple(
-            p.relative_to(root).as_posix()
-            for p in sorted(directory.rglob("*.java"))
-            if not any(
-                part in IGNORED or part.startswith(".") for part in p.relative_to(directory).parts
+        java_files: list[Path] = []
+        java_roots: list[Path] = []
+        for current, directories, filenames in directory.walk():
+            directories[:] = [
+                name
+                for name in directories
+                if name not in IGNORED
+                and not name.startswith(".")
+                and owned(current / name, service.name)
+            ]
+            if current != directory and current.parts[-3:] == ("src", "main", "java"):
+                java_roots.append(current)
+            java_files.extend(
+                current / name
+                for name in filenames
+                if name.endswith(".java") and not name.startswith(".")
             )
-            and owner(p.relative_to(root).as_posix(), services) == service.name
-        )
-        roots = tuple(
-            p.relative_to(root).as_posix()
-            for p in sorted(directory.rglob("java"))
-            if p.is_dir()
-            and p.parts[-3:] == ("src", "main", "java")
-            and not any(
-                part in IGNORED or part.startswith(".") for part in p.relative_to(directory).parts
-            )
-            and owner(p.relative_to(root).as_posix(), services) == service.name
-        )
+        files = tuple(p.relative_to(root).as_posix() for p in sorted(java_files))
+        roots = tuple(p.relative_to(root).as_posix() for p in sorted(java_roots))
         if files and not runtime:
             runtime = java_runtime_version()
         result.append(

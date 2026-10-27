@@ -1,6 +1,5 @@
 """Portable extraction artifacts bound to source, baseline, and rule fingerprints."""
 
-import asyncio
 from dataclasses import replace
 from pathlib import Path
 
@@ -29,7 +28,8 @@ from orchestrator.core.discovery.maven import projects
 from orchestrator.core.discovery.services import discover_services, owner
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.source import rule_path
-from orchestrator.core.tooling.semgrep import run_semgrep
+from orchestrator.core.tooling.execution import timed, verify_timing_location
+from orchestrator.core.tooling.semgrep import run_semgrep_many
 from orchestrator.pipeline.preparation.identity import RULES, fingerprint, rules_fingerprint
 from orchestrator.pipeline.preparation.java_dependencies import select_java_inputs
 from orchestrator.pipeline.preparation.models import PreparedAnalysis, application_model
@@ -65,6 +65,9 @@ async def prepare(
     if not target.is_dir():
         raise ValueError("Source directory does not exist")
     baseline = baseline.resolve() if baseline is not None else None
+    verify_timing_location(target)
+    if baseline is not None:
+        verify_timing_location(baseline)
     if baseline is not None and not baseline.is_dir():
         raise ValueError("Baseline directory does not exist")
     if baseline_generation_manifest is not None and baseline is None:
@@ -98,12 +101,14 @@ async def prepare(
         if generation_manifest is not None:
             _, requests = generation_requests(target, services, generation_manifest)
             verify_generation_context(target, services, requests, cache)
-        await asyncio.gather(*(run_semgrep(target, rule_path(rule), cache=cache) for rule in RULES))
+        await run_semgrep_many(target, tuple(rule_path(rule) for rule in RULES), cache=cache)
         cache.java_inputs = select_java_inputs(target, services, java_dependency_manifest)
-        java = await extract_java(target, services, cache=cache)
+        with timed("preparation.java"):
+            java = await extract_java(target, services, cache=cache)
         rest = extract_rest(target, services, java, cache=cache)
         cache.rest = with_java_facts(rest, java)
-        await AnalysisContext(cache, contract_source=contract_source).ensure_providers()
+        with timed("preparation.providers"):
+            await AnalysisContext(cache, contract_source=contract_source).ensure_providers()
         generated = cache.generated_contracts
         cache.resilience = extract_resilience(target, services, java, cache.rest, cache=cache)
         cache.graph = await extract_topology(target, services, cache.rest, java, cache=cache)
@@ -127,7 +132,9 @@ async def prepare(
             repository.load(baseline)
             if baseline_generation_manifest is not None:
                 baseline_generation_manifest = (baseline / baseline_generation_manifest).resolve()
-                baseline_cache = ExtractionCache(baseline, extraction_mode=ExtractionMode.NATIVE)
+                baseline_cache = ExtractionCache(
+                    baseline, extraction_mode=ExtractionMode.NATIVE, execution=cache.execution
+                )
                 with extraction_scope(baseline_cache):
                     baseline_generated = await generate_contracts(
                         baseline,

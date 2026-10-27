@@ -10,6 +10,7 @@ __pycache__/
 
 .tools/
 .hypothesis/
+.cache/maze-tests/
 
 # Analysis reports
 reports/
@@ -19,3 +20,6 @@ reports/
 
 # Local project documentation
 /docs/
+
+# Finder metadata
+.DS_Store

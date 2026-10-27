@@ -6,6 +6,7 @@ import json
 import subprocess
 import tempfile
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -38,6 +39,7 @@ from orchestrator.core.java.models import (
 from orchestrator.core.java.protocol import decode_java
 from orchestrator.core.java.serialization import SerializerKind, serializer_context
 from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.execution import execution_scope, ordered_map
 from orchestrator.core.tooling.toolchain import TIMEOUT_SECONDS, run_tool, tool_command
 
 if TYPE_CHECKING:
@@ -123,11 +125,12 @@ async def _extract_java(
     loops: list[JavaLoopCall] = []
     messages: list[JavaMessage] = []
     payloads: list[JavaPayload] = []
-    for service, analysis_inputs in zip(services, inputs, strict=True):
+
+    async def extract(item: tuple[Service, JavaAnalysisInputs]) -> JavaFacts:
+        service, analysis_inputs = item
         directory = (target / service.root).resolve()
         serializer, serializer_evidence = serializer_context(target, service, services, cache=cache)
         validate_dependencies(target, analysis_inputs)
-        coverage.extend(dependency_coverage(analysis_inputs))
         # Target JARs are solver inputs, never entries on the analyzer's runtime classpath.
         with tempfile.TemporaryDirectory(prefix="maze-java-inputs-") as temporary:
             boundary = Path(temporary) / "inputs.json"
@@ -146,6 +149,11 @@ async def _extract_java(
         facts = decode_java(
             data, target, directory, service, services, serializer, serializer_evidence
         )
+        return replace(facts, coverage=(*dependency_coverage(analysis_inputs), *facts.coverage))
+
+    with execution_scope(cache.execution if cache is not None else None):
+        extracted = await ordered_map(extract, tuple(zip(services, inputs, strict=True)))
+    for facts in extracted:
         dtos.extend(facts.dtos)
         responses.extend(facts.responses)
         coverage.extend(facts.coverage)

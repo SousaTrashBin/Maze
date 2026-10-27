@@ -27,6 +27,7 @@ from orchestrator.core.discovery.services import Service, discover_services
 from orchestrator.core.integrations.code2dfd import verify_architecture, verify_binding_agreement
 from orchestrator.core.java.inputs import dependency_coverage
 from orchestrator.core.source import source_excerpt
+from orchestrator.core.tooling.execution import timed, verify_timing_location
 from orchestrator.pipeline.preparation.identity import fingerprint, rules_fingerprint
 from orchestrator.pipeline.preparation.java_dependencies import verify_java_inputs
 
@@ -59,6 +60,7 @@ class PreparedAnalysis:
     def analysis_context(self) -> AnalysisContext:
         cache = ExtractionCache(
             self.cache.target,
+            execution=self.cache.execution,
             deployment_context=self.cache.deployment_context,
             extraction_mode=self.cache.extraction_mode,
         )
@@ -75,6 +77,13 @@ class PreparedAnalysis:
         return self.analysis_context().legacy_cache()
 
     def verify(self) -> None:
+        verify_timing_location(self.cache.target)
+        if self.baseline is not None:
+            verify_timing_location(self.baseline)
+        with timed("preparation.verify"):
+            self._verify()
+
+    def _verify(self) -> None:
         from orchestrator.core.java.extraction import verify_http_receivers, verify_serializers
 
         if fingerprint(self.cache.target) != self.source_fingerprint:

@@ -324,7 +324,7 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
             with patch(
-                "orchestrator.pipeline.preparation.coordinator.run_semgrep",
+                "orchestrator.pipeline.preparation.coordinator.run_semgrep_many",
                 side_effect=AssertionError("No scans"),
             ):
                 with self.assertRaisesRegex(ValueError, "profile selections disagree"):

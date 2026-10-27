@@ -10,6 +10,7 @@ from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.core.analysis.context import AnalysisContext
 from orchestrator.core.analysis.context_validator import ContextValidator
 from orchestrator.core.results import AnalysisReport, ValidationResult
+from orchestrator.core.tooling.execution import execution_scope, timed, verify_timing_location
 
 
 async def _run_validator(
@@ -22,7 +23,8 @@ async def _run_validator(
             isinstance(validator, ContextValidator)
             and getattr(validator.validate, "__func__", None) is ContextValidator.validate
         ):
-            result = await validator.validate_context(context)
+            with timed(f"validator.{validator.check_id or validator.name}"):
+                result = await validator.validate_context(context)
         else:
             with extraction_scope(context.legacy_cache()):
                 result = await validator.validate(target_dir)
@@ -49,7 +51,9 @@ async def run_validators(
     context: AnalysisContext | None = None,
 ) -> AnalysisReport:
     context = context if context is not None else AnalysisContext.for_target(target_dir)
-    results = await asyncio.gather(
-        *(_run_validator(validator, target_dir, context) for validator in validators)
-    )
+    verify_timing_location(context.target)
+    with execution_scope(context.cache.execution):
+        results = await asyncio.gather(
+            *(_run_validator(validator, target_dir, context) for validator in validators)
+        )
     return AnalysisReport(tuple(results))

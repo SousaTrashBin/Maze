@@ -351,6 +351,7 @@ class AnalysisContext:
         model = self.model
         cache = ExtractionCache(
             self.target,
+            execution=self.cache.execution,
             deployment_context=self.cache.deployment_context,
             extraction_mode=self.cache.extraction_mode,
             providers_ready=True,

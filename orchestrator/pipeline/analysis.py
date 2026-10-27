@@ -10,6 +10,7 @@ from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.discovery.services import owner
 from orchestrator.core.results import AnalysisReport, AnalysisStatus, LogicalScope, ValidationResult
+from orchestrator.core.tooling.execution import timed, verify_timing_location
 from orchestrator.core.tooling.toolchain import tool_versions
 from orchestrator.logical_analysis.registry import build_validators
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
@@ -202,4 +203,8 @@ async def analyze(
         if pillar is Pillar.LOGICAL
         else UnimplementedAnalyzer(pillar)
     )
-    return await analyzer.analyze(prepared)
+    verify_timing_location(prepared.cache.target)
+    if prepared.baseline is not None:
+        verify_timing_location(prepared.baseline)
+    with timed(f"pillar.{pillar.value}"):
+        return await analyzer.analyze(prepared)

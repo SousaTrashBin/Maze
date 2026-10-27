@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.execution import analyzer_slot
 from orchestrator.core.tooling.java_helpers import java_helper
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -105,37 +106,40 @@ def tool_command(name: str) -> tuple[str, ...]:
 async def run_tool(
     name: str, *args: str, accepted: tuple[int, ...] = (0,), cwd: Path | None = None
 ) -> bytes:
-    creation = asyncio.create_task(
-        asyncio.create_subprocess_exec(
-            *tool_command(name),
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd,
+    async with analyzer_slot(name):
+        creation = asyncio.create_task(
+            asyncio.create_subprocess_exec(
+                *tool_command(name),
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=cwd,
+            )
         )
-    )
-    try:
-        process = await asyncio.shield(creation)
-    except asyncio.CancelledError:
-        process = await creation
-        if process.returncode is None:
-            process.kill()
-        await process.communicate()
-        raise
-    try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), TIMEOUT_SECONDS)
-    except (TimeoutError, asyncio.CancelledError):
-        if process.returncode is None:
-            process.kill()
-        await process.communicate()
-        raise
-    if process.returncode not in accepted:
-        raise ScanError(
-            f"{name} failed with exit code {process.returncode}; analysis is incomplete."
-        )
-    if process.returncode == 100 and not stdout.strip():
-        raise ScanError(f"{name} failed without structured diagnostics; analysis is incomplete.")
-    return stdout
+        try:
+            process = await asyncio.shield(creation)
+        except asyncio.CancelledError:
+            process = await creation
+            if process.returncode is None:
+                process.kill()
+            await process.communicate()
+            raise
+        try:
+            stdout, _ = await asyncio.wait_for(process.communicate(), TIMEOUT_SECONDS)
+        except (TimeoutError, asyncio.CancelledError):
+            if process.returncode is None:
+                process.kill()
+            await process.communicate()
+            raise
+        if process.returncode not in accepted:
+            raise ScanError(
+                f"{name} failed with exit code {process.returncode}; analysis is incomplete."
+            )
+        if process.returncode == 100 and not stdout.strip():
+            raise ScanError(
+                f"{name} failed without structured diagnostics; analysis is incomplete."
+            )
+        return stdout
 
 
 def tool_versions() -> tuple[tuple[str, str], ...]:
