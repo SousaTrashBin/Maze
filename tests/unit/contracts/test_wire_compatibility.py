@@ -195,6 +195,35 @@ class WireCompatibilityTests(unittest.TestCase):
                 response, _ = dto_response(self.call, (item,), (schema,), {})
                 self.assertFalse(response)
 
+    def test_primitive_binary_and_character_arrays_keep_encoding_unknowns(self):
+        for primitive in ("byte", "char"):
+            for array_schema in (
+                {"type": "string"},
+                {"type": "array", "items": {"type": "integer"}},
+            ):
+                with self.subTest(primitive=primitive, schema=array_schema["type"]):
+                    item = self.dto(
+                        [
+                            JavaField("special", primitive + "[]", 4),
+                            JavaField("sibling", "java.lang.String", 5),
+                        ]
+                    )
+                    schema = {
+                        "type": "object",
+                        "properties": {
+                            "special": array_schema,
+                            "sibling": {"type": "boolean"},
+                        },
+                    }
+                    requests, request_gaps = self.requests([item], schema)
+                    responses, response_gaps = dto_response(self.call, (item,), (schema,), {})
+                    self.assertEqual(len(requests), 1)
+                    self.assertEqual(len(responses), 1)
+                    self.assertIn("sibling", requests[0].message)
+                    self.assertIn("sibling", responses[0])
+                    for gaps in (request_gaps, response_gaps):
+                        self.assertTrue(any("special encoding" in gap.lower() for gap in gaps))
+
 
 if __name__ == "__main__":
     unittest.main()

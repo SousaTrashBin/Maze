@@ -4,17 +4,16 @@ import static maze.facts.AstValues.line;
 import static maze.facts.AstValues.type;
 
 import com.github.javaparser.ast.CompilationUnit;
-import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.body.TypeDeclaration;
-import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.AnnotationExpr;
 import com.github.javaparser.resolution.types.ResolvedType;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Service-owned fields/records with bounded Jackson projections and concrete types. */
+/** Service-owned bean/record properties with bounded Jackson projections and concrete types. */
 final class DtoExtractor {
   private DtoExtractor() {}
 
@@ -33,19 +32,10 @@ final class DtoExtractor {
         var cls = declaration.asClassOrInterfaceDeclaration();
         if (!cls.getExtendedTypes().isEmpty() || !cls.getTypeParameters().isEmpty())
           limits.add("Inheritance/generic DTO declarations are unsupported");
-        for (FieldDeclaration field : cls.getFields()) {
-          if (field.isStatic()) continue;
-          if (!field.isPublic() || field.isTransient()) {
-            limits.add("Only public unannotated non-transient DTO fields are supported");
-            continue;
-          }
-          for (VariableDeclarator variable : field.getVariables()) {
-            fields.add(
-                field(variable.getNameAsString(), variable.getType(), line(variable), field.getAnnotations()));
-          }
-        }
-        if (!cls.getMethods().isEmpty())
-          limits.add("DTO accessors/custom serialization methods are not modeled");
+        fields.addAll(DtoProperties.extract(cls, limits));
+        if (fields.stream().noneMatch(f -> Boolean.TRUE.equals(f.serialize()))
+            && fields.stream().noneMatch(f -> f.serialize() == null))
+          limits.add("Default Jackson serialization has no visible properties; empty-bean behavior is not modeled");
       } else {
         var rec = declaration.asRecordDeclaration();
         if (!rec.getTypeParameters().isEmpty() || !rec.getMethods().isEmpty())
@@ -71,21 +61,25 @@ final class DtoExtractor {
     }
   }
 
-  private static FactDocument.Field field(String name, com.github.javaparser.ast.type.Type declared,
+  static FactDocument.Field field(String name, com.github.javaparser.ast.type.Type declared,
       int line, List<AnnotationExpr> annotations) {
     String wireName = name;
     Boolean serialize = true, deserialize = true;
     boolean jackson = false, ignored = false;
     List<String> limits = new ArrayList<>();
+    Set<String> names = new LinkedHashSet<>(), accessModes = new LinkedHashSet<>();
+    Set<Boolean> ignoreModes = new LinkedHashSet<>();
+    Set<String> aliases = new LinkedHashSet<>();
     for (var annotation : annotations) {
       String qualified = AstValues.qualified(annotation);
       var values = AstValues.attributes(annotation);
       if (qualified.equals("com.fasterxml.jackson.annotation.JsonIgnore")) {
         jackson = true;
         var value = values.get("value");
-        if (value == null) ignored = true;
-        else if (value.isBooleanLiteralExpr()) ignored |= value.asBooleanLiteralExpr().getValue();
+        if (value == null) ignoreModes.add(true);
+        else if (value.isBooleanLiteralExpr()) ignoreModes.add(value.asBooleanLiteralExpr().getValue());
         else limits.add("JsonIgnore value is not a literal boolean");
+        ignored = ignoreModes.contains(true);
       } else if (qualified.equals("com.fasterxml.jackson.annotation.JsonProperty")) {
         jackson = true;
         if (values.keySet().stream().anyMatch(k -> !Set.of("value", "access").contains(k)))
@@ -94,7 +88,7 @@ final class DtoExtractor {
         if (value != null) {
           if (value.isStringLiteralExpr()) {
             String renamed = value.asStringLiteralExpr().asString();
-            if (!renamed.isEmpty()) wireName = renamed;
+            if (!renamed.isEmpty()) names.add(renamed);
           } else limits.add("JsonProperty name is not a literal string");
         }
         var access = values.get("access");
@@ -115,17 +109,33 @@ final class DtoExtractor {
           if (!owner.equals("com.fasterxml.jackson.annotation.JsonProperty.Access")
               || !Set.of("AUTO", "READ_WRITE", "READ_ONLY", "WRITE_ONLY").contains(mode))
             limits.add("JsonProperty access identity is unresolved");
-          else { serialize = !mode.equals("WRITE_ONLY"); deserialize = !mode.equals("READ_ONLY"); }
+          else {
+            accessModes.add(mode);
+            serialize = !mode.equals("WRITE_ONLY");
+            deserialize = !mode.equals("READ_ONLY");
+          }
         }
+      } else if (qualified.equals("com.fasterxml.jackson.annotation.JsonAlias")) {
+        jackson = true;
+        if (values.keySet().stream().anyMatch(k -> !k.equals("value")))
+          limits.add("JsonAlias attributes beyond literal input names are not modeled");
+        var value = values.get("value");
+        var selected = value == null ? List.<String>of() : AstValues.strings(value);
+        if (selected == null || selected.stream().anyMatch(String::isEmpty))
+          limits.add("JsonAlias input names are not nonempty string literals");
+        else aliases.addAll(selected);
       } else limits.add("Field annotation/serialization policy is not modeled: " + annotation.getNameAsString());
     }
+    if (names.size() > 1 || accessModes.size() > 1 || ignoreModes.size() > 1)
+      limits.add("Conflicting Jackson property names/access require an unmodeled precedence choice");
+    if (!names.isEmpty()) wireName = names.iterator().next();
     if (ignored) { serialize = false; deserialize = false; }
     if (!limits.isEmpty()) { serialize = null; deserialize = null; }
     FactDocument.Shape shape;
     try { shape = shape(declared.resolve(), 0); }
     catch (RuntimeException unresolved) { shape = new FactDocument.Shape("unknown", type(declared), null); }
     return new FactDocument.Field(name, type(declared), line, wireName,
-        serialize, deserialize, jackson, shape, limits);
+        serialize, deserialize, jackson, shape, limits, List.copyOf(aliases));
   }
 
   private static FactDocument.Shape shape(ResolvedType type, int depth) {
