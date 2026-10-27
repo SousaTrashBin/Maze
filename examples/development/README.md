@@ -48,6 +48,9 @@ Package initializers document ownership; import implementations from their owner
 
 ## Tests and verification
 
+[Performance controls and WSL measurements](performance.md) describe parallel
+test workers, analyzer limits and reproducible timing commands.
+
 Tests keep their `unit`, `integration` and `e2e` levels, then group by feature.
 `tests/support` owns paths, analyzer environment, isolated application factories,
 deployment manifests and validator doubles. Test suites do not import helpers from

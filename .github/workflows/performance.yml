@@ -1,0 +1,78 @@
+name: MAZE performance measurement
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Workload to measure without overlapping runtime experiments
+        type: choice
+        options: [tests, native, research]
+        default: tests
+      workers:
+        description: Space-separated worker counts
+        type: string
+        default: '1 2 4'
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: maze-performance
+  cancel-in-progress: false
+jobs:
+  measure:
+    runs-on: [self-hosted, Linux, X64, maze-pc]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: '0.12.19'
+          python-version: '3.13'
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: make setup
+      - name: Initialize isolated measurement output
+        run: |
+          root=$(mktemp -d "$RUNNER_TEMP/maze-performance-XXXXXXXX")
+          echo "PERFORMANCE_ROOT=$root" >> "$GITHUB_ENV"
+      - name: Measure fixed workload at each worker count
+        env:
+          PERFORMANCE_MODE: ${{ inputs.mode }}
+          PERFORMANCE_WORKERS: ${{ inputs.workers }}
+        run: |
+          read -r -a workers <<< "$PERFORMANCE_WORKERS"
+          test "${#workers[@]}" -gt 0
+          for worker in "${workers[@]}"; do
+            [[ "$worker" =~ ^[1-9][0-9]*$ ]] || { echo "Workers must be positive integers" >&2; exit 2; }
+          done
+          arguments=(--output "$PERFORMANCE_ROOT/results" --workers "${workers[@]}" --repeats 3)
+          case "$PERFORMANCE_MODE" in
+            tests)
+              uv run --locked --no-sync python -m scripts.benchmark_performance "${arguments[@]}" -- make integration e2e
+              ;;
+            native)
+              uv run --locked --no-sync python -m scripts.benchmark_performance "${arguments[@]}" --mode analysis -- \
+                uv run --locked --no-sync python -m orchestrator.pipeline run \
+                --target tests/fixtures/microservices --baseline tests/fixtures/openapi/baseline \
+                --output '{output}' --revision "$GITHUB_SHA" --extraction-mode native
+              ;;
+            research)
+              uv run --locked --no-sync python -m scripts.benchmark_performance "${arguments[@]}" --mode analysis -- \
+                uv run --locked --no-sync python -m orchestrator.pipeline run \
+                --target tests/fixtures/labeled/integrations/spring-aligned-clean \
+                --deployment-context tests/fixtures/labeled/integrations/spring-aligned-clean/context.json \
+                --output '{output}' --revision "$GITHUB_SHA"
+              ;;
+          esac
+      - name: Publish performance evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: performance-${{ inputs.mode }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.PERFORMANCE_ROOT }}/
+          retention-days: 30

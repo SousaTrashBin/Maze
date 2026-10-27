@@ -8,11 +8,11 @@ setup:
 	$(MAKE) setup-tools
 
 setup-tools:
-	uv run --locked --no-sync python -m scripts.setup_tools
+	uv run --locked --no-sync python -m scripts.setup_tools --download-cache "$${MAZE_DOWNLOAD_CACHE:-$${XDG_CACHE_HOME:-$$HOME/.cache}/maze-downloads}"
 
 setup-runtime:
 	uv sync --locked --no-dev
-	uv run --locked --no-sync python -m scripts.setup_tools --profile runtime
+	uv run --locked --no-sync python -m scripts.setup_tools --profile runtime --download-cache "$${MAZE_DOWNLOAD_CACHE:-$${XDG_CACHE_HOME:-$$HOME/.cache}/maze-downloads}"
 
 check: lint typecheck test workflows
 
