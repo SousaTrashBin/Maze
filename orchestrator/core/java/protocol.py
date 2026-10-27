@@ -412,6 +412,10 @@ def decode_java(
                 CoverageIssue(CoverageReason.UNSUPPORTED, relative, line, str(row["problem"]))
             )
             continue
+        if "ignores_unknown" not in row or (
+            row["ignores_unknown"] is not None and type(row["ignores_unknown"]) is not bool
+        ):
+            raise ScanError("JavaParser returned malformed unknown-property policy")
         try:
             fields = tuple(JavaField.parse(f) for f in row["fields"])
         except (ValueError, TypeError, KeyError) as exc:
@@ -428,6 +432,7 @@ def decode_java(
                 tuple(row["limits"]),
                 serializer,
                 serializer_evidence,
+                row["ignores_unknown"],
             )
         )
     return JavaFacts(

@@ -26,23 +26,36 @@ final class DtoExtractor {
         continue;
       List<FactDocument.Field> fields = new ArrayList<>();
       List<String> limits = new ArrayList<>();
-      if (!declaration.getAnnotations().isEmpty())
-        limits.add("Class annotations/serialization policy are not modeled");
+      Boolean omitNull = false, ignoresUnknown = null;
+      for (var annotation : declaration.getAnnotations()) {
+        String qualified = AstValues.qualified(annotation);
+        if (qualified.equals("com.fasterxml.jackson.annotation.JsonInclude")) {
+          omitNull = DtoPolicy.inclusion(annotation, limits);
+        } else if (qualified.equals("com.fasterxml.jackson.annotation.JsonIgnoreProperties")) {
+          var values = AstValues.attributes(annotation);
+          var ignored = values.get("ignoreUnknown");
+          if (values.size() == 1 && ignored != null && ignored.isBooleanLiteralExpr()
+              && ignored.asBooleanLiteralExpr().getValue()) ignoresUnknown = true;
+          else limits.add("Unknown-property annotation policy is not modeled");
+        } else limits.add("Class annotations/serialization policy are not modeled");
+      }
       if (declaration.isClassOrInterfaceDeclaration()) {
         var cls = declaration.asClassOrInterfaceDeclaration();
         if (!cls.getExtendedTypes().isEmpty() || !cls.getTypeParameters().isEmpty())
           limits.add("Inheritance/generic DTO declarations are unsupported");
-        fields.addAll(DtoProperties.extract(cls, limits));
+        fields.addAll(DtoProperties.extract(cls, limits, omitNull));
         if (fields.stream().noneMatch(f -> Boolean.TRUE.equals(f.serialize()))
             && fields.stream().noneMatch(f -> f.serialize() == null))
           limits.add("Default Jackson serialization has no visible properties; empty-bean behavior is not modeled");
       } else {
         var rec = declaration.asRecordDeclaration();
-        if (!rec.getTypeParameters().isEmpty() || !rec.getMethods().isEmpty())
+        if (!rec.getTypeParameters().isEmpty() || !rec.getMethods().isEmpty()
+            || rec.getMembers().stream().anyMatch(m ->
+                m.isConstructorDeclaration() || m.isCompactConstructorDeclaration()))
           limits.add("Generic/customized records are unsupported");
         for (Parameter field : rec.getParameters()) {
           fields.add(
-              field(field.getNameAsString(), field.getType(), line(field), field.getAnnotations()));
+              field(field.getNameAsString(), field.getType(), line(field), field.getAnnotations(), omitNull, true));
         }
       }
       var names = fields.stream().filter(f -> !Boolean.FALSE.equals(f.serialize())
@@ -57,19 +70,26 @@ final class DtoExtractor {
                   ? declaration.getNameAsString()
                   : packageName + "." + declaration.getNameAsString(),
               fields,
-              limits));
+              limits, ignoresUnknown));
     }
   }
 
   static FactDocument.Field field(String name, com.github.javaparser.ast.type.Type declared,
       int line, List<AnnotationExpr> annotations) {
+    return field(name, declared, line, annotations, false, false);
+  }
+
+  static FactDocument.Field field(String name, com.github.javaparser.ast.type.Type declared,
+      int line, List<AnnotationExpr> annotations, Boolean defaultOmitNull, boolean record) {
     String wireName = name;
     Boolean serialize = true, deserialize = true;
     boolean jackson = false, ignored = false;
+    Boolean omitNull = defaultOmitNull, rejectsNull = false, requiredOnInput = false;
     List<String> limits = new ArrayList<>();
     Set<String> names = new LinkedHashSet<>(), accessModes = new LinkedHashSet<>();
     Set<Boolean> ignoreModes = new LinkedHashSet<>();
     Set<String> aliases = new LinkedHashSet<>();
+    Set<Boolean> nullModes = new LinkedHashSet<>(), inclusionModes = new LinkedHashSet<>();
     for (var annotation : annotations) {
       String qualified = AstValues.qualified(annotation);
       var values = AstValues.attributes(annotation);
@@ -82,8 +102,13 @@ final class DtoExtractor {
         ignored = ignoreModes.contains(true);
       } else if (qualified.equals("com.fasterxml.jackson.annotation.JsonProperty")) {
         jackson = true;
-        if (values.keySet().stream().anyMatch(k -> !Set.of("value", "access").contains(k)))
-          limits.add("JsonProperty attributes beyond name/access are not modeled");
+        if (values.keySet().stream().anyMatch(k -> !Set.of("value", "access", "required").contains(k)))
+          limits.add("JsonProperty attributes beyond name/access/required are not modeled");
+        var required = values.get("required");
+        if (required != null) {
+          if (!required.isBooleanLiteralExpr()) limits.add("JsonProperty required is not literal");
+          else if (record) requiredOnInput = required.asBooleanLiteralExpr().getValue();
+        }
         var value = values.get("value");
         if (value != null) {
           if (value.isStringLiteralExpr()) {
@@ -115,6 +140,18 @@ final class DtoExtractor {
             deserialize = !mode.equals("READ_ONLY");
           }
         }
+      } else if (qualified.equals("com.fasterxml.jackson.annotation.JsonInclude")) {
+        jackson = true;
+        omitNull = DtoPolicy.inclusion(annotation, limits);
+        if (omitNull != null) inclusionModes.add(omitNull);
+      } else if (qualified.equals("com.fasterxml.jackson.annotation.JsonSetter")) {
+        jackson = true;
+        if (record) limits.add("Record JsonSetter policy is version-dependent and not modeled");
+        var selected = DtoPolicy.enumValue(values.get("nulls"),
+            "com.fasterxml.jackson.annotation.Nulls", Set.of("FAIL", "SET"), annotation);
+        if (selected == null || values.keySet().stream().anyMatch(k -> !k.equals("nulls")))
+          limits.add("JsonSetter null policy is unresolved or unsupported");
+        else nullModes.add(selected.equals("FAIL"));
       } else if (qualified.equals("com.fasterxml.jackson.annotation.JsonAlias")) {
         jackson = true;
         if (values.keySet().stream().anyMatch(k -> !k.equals("value")))
@@ -126,16 +163,20 @@ final class DtoExtractor {
         else aliases.addAll(selected);
       } else limits.add("Field annotation/serialization policy is not modeled: " + annotation.getNameAsString());
     }
-    if (names.size() > 1 || accessModes.size() > 1 || ignoreModes.size() > 1)
+    if (names.size() > 1 || accessModes.size() > 1 || ignoreModes.size() > 1
+        || nullModes.size() > 1 || inclusionModes.size() > 1)
       limits.add("Conflicting Jackson property names/access require an unmodeled precedence choice");
     if (!names.isEmpty()) wireName = names.iterator().next();
     if (ignored) { serialize = false; deserialize = false; }
+    if (!nullModes.isEmpty()) rejectsNull = nullModes.iterator().next();
+    if (!limits.isEmpty()) { omitNull = null; rejectsNull = null; requiredOnInput = null; }
     if (!limits.isEmpty()) { serialize = null; deserialize = null; }
     FactDocument.Shape shape;
     try { shape = shape(declared.resolve(), 0); }
     catch (RuntimeException unresolved) { shape = new FactDocument.Shape("unknown", type(declared), null); }
     return new FactDocument.Field(name, type(declared), line, wireName,
-        serialize, deserialize, jackson, shape, limits, List.copyOf(aliases));
+        serialize, deserialize, jackson || !Boolean.FALSE.equals(defaultOmitNull), shape, limits,
+        List.copyOf(aliases), omitNull, rejectsNull, requiredOnInput);
   }
 
   private static FactDocument.Shape shape(ResolvedType type, int depth) {

@@ -29,7 +29,7 @@ final class DtoProperties {
       this.name = name;
     }
 
-    FactDocument.Field fact() {
+    FactDocument.Field fact(Boolean defaultOmitNull) {
       var annotations = new ArrayList<AnnotationExpr>();
       var limits = new ArrayList<String>();
       var types = new ArrayList<Type>();
@@ -64,7 +64,7 @@ final class DtoProperties {
           : !fields.isEmpty() ? fields.get(0).getType() : setters.get(0).getParameter(0).getType();
       int location = !fields.isEmpty() ? line(fields.get(0))
           : !getters.isEmpty() ? line(getters.get(0)) : line(setters.get(0));
-      var fact = DtoExtractor.field(name, declared, location, annotations);
+      var fact = DtoExtractor.field(name, declared, location, annotations, defaultOmitNull, false);
       limits.addAll(fact.limits());
       if (!getters.isEmpty() && setters.isEmpty() && fields.isEmpty()
           && (fact.shape().kind().equals("array")
@@ -84,12 +84,13 @@ final class DtoProperties {
         deserialize = null;
       }
       return new FactDocument.Field(name, type(declared), location, fact.wireName(),
-          serialize, deserialize, fact.jackson() || accessor, fact.shape(), limits, fact.aliases());
+          serialize, deserialize, fact.jackson() || accessor || Boolean.TRUE.equals(defaultOmitNull),
+          fact.shape(), limits, fact.aliases(), fact.omitNull(), fact.rejectsNull(), fact.requiredOnInput());
     }
   }
 
   static List<FactDocument.Field> extract(
-      ClassOrInterfaceDeclaration declaration, List<String> limits) {
+      ClassOrInterfaceDeclaration declaration, List<String> limits, Boolean defaultOmitNull) {
     Map<String, Property> properties = new LinkedHashMap<>();
     for (var field : declaration.getFields()) {
       if (field.isStatic()) continue;
@@ -142,7 +143,7 @@ final class DtoProperties {
     }
     var result = new ArrayList<FactDocument.Field>();
     for (var property : properties.values()) {
-      var fact = property.fact();
+      var fact = property.fact(defaultOmitNull);
       if (fact != null) result.add(fact);
       else if (property.fields.stream().anyMatch(v ->
           ((FieldDeclaration) v.getParentNode().orElseThrow()).getAnnotations().stream()
