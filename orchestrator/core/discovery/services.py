@@ -37,32 +37,24 @@ class Service:
 
 
 def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> tuple[Service, ...]:
-    from orchestrator.core.analysis.basis import AnalysisBasis
-    from orchestrator.core.analysis.cache import current_cache
     from orchestrator.core.discovery.inventory import ModuleRole, project_inventory
 
-    cache = current_cache(cache)
     target = target.resolve()
     modules = project_inventory(target, cache=cache).modules
-    selected = current_cache(cache)
-    source_basis = (
-        selected is not None
-        and selected.target == target
-        and selected.analysis_basis is AnalysisBasis.SOURCE
-    )
+    same_root = cache is not None and cache.target == target
     libraries = {
         module.root
         for module in modules
         if module.role in {ModuleRole.LIBRARY, ModuleRole.AGGREGATOR}
     }
-    if not source_basis:
+    if not same_root:
         libraries.difference_update(
             s.root for s in read_compose(target, cache=cache).services if s.root is not None
         )
-    if not source_basis and cache is not None and cache.deployment_context is not None:
+    if not same_root and cache is not None and cache.deployment_context is not None:
         libraries.difference_update(s.root for s in cache.deployment_context.services)
     roots = {target / module.root for module in modules}
-    if not source_basis:
+    if not same_root:
         roots.update(
             target / service.root
             for service in read_compose(target, cache=cache).services
@@ -95,16 +87,15 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
                 roots.add(directory)
             elif (
                 marker == "Dockerfile"
-                and not source_basis
+                and not same_root
                 and ((directory / "src").is_dir() or any(directory.glob("*.py")))
             ):
                 roots.add(directory)
     if not roots and (target / "src").is_dir() and not (target / "pyproject.toml").is_file():
         roots.add(target)
-    selected_cache = current_cache(cache)
-    selection = selected_cache.deployment_context if selected_cache is not None else None
+    selection = cache.deployment_context if cache is not None else None
     if (
-        not source_basis
+        not same_root
         and selection is not None
         and selection.target.resolve() == target
         and selection.compose_profiles is not None
@@ -145,9 +136,7 @@ def service_aliases(
             for network in service.networks:
                 for alias in network.aliases:
                     aliases.setdefault(alias, set()).add(roots[service.root])
-    from orchestrator.core.analysis.cache import current_cache
 
-    cache = current_cache(cache)
     if (
         cache is not None
         and cache.target.resolve() == target.resolve()

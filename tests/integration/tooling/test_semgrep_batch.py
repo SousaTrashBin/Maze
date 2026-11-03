@@ -1,6 +1,8 @@
 """Batched real scans retain the same rule-specific findings and identities."""
 
+import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +19,134 @@ from tests.support.environment import tool_environment
 
 
 class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_or_malformed_skip_metadata_cannot_be_a_clean_scan(self):
+        from orchestrator.core.tooling.semgrep import _scan_process
+
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
+            for paths in (None, {}, {"skipped": "unknown"}, {"skipped": [{}]}):
+                with (
+                    self.subTest(paths=paths),
+                    patch(
+                        "orchestrator.core.tooling.semgrep.capture",
+                        return_value=(
+                            0,
+                            json.dumps({"results": [], "errors": [], "paths": paths}).encode(),
+                        ),
+                    ),
+                    self.assertRaisesRegex(ScanError, "invalid scan coverage"),
+                ):
+                    await _scan_process(Path(temporary), (rule_path("infra-rules.yml"),))
+
+    async def test_size_skips_fail_closed_without_rejecting_intentional_exclusions(self):
+        from orchestrator.core.capture import capture as capture_inputs
+        from orchestrator.pipeline.cli import execute, parser
+
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.dict(os.environ, tool_environment()),
+        ):
+            root = Path(temporary)
+            target = root / "source"
+            target.mkdir()
+            config = target / "application.properties"
+            endpoint = "api.url=http://127.0.0.1:8080/orders\n"
+            config.write_text(endpoint)
+            rules = tuple(rule_path(name) for name in RULES)
+            original = await run_semgrep(target, rules[0])
+            self.assertEqual(len(original.findings), 1)
+            excluded = target / "src/test/oversized.properties"
+            excluded.parent.mkdir(parents=True)
+            excluded.write_text("# padding\n" * 100100 + endpoint)
+            self.assertEqual(await run_semgrep(target, rules[0]), original)
+
+            config.write_bytes(excluded.read_bytes())
+            captured = capture_inputs(target)
+            self.assertIn("application.properties", captured.files)
+            self.assertFalse(captured.coverage)
+            with self.assertRaisesRegex(ScanError, "size limit.*incomplete"):
+                await run_semgrep(target, rules[0])
+            cache = ExtractionCache(target)
+            with self.assertRaisesRegex(ScanError, "size limit.*incomplete"):
+                await run_semgrep_many(target, rules, cache=cache)
+            self.assertEqual(cache.scans, {})
+
+            for policy in ("enforce", "report"):
+                output = root / policy
+                status = await execute(
+                    parser().parse_args(
+                        [
+                            "run",
+                            "--target",
+                            str(target),
+                            "--output",
+                            str(output),
+                            "--policy-mode",
+                            policy,
+                            "--no-color",
+                        ]
+                    )
+                )
+                self.assertEqual(status, 1)
+                report = json.loads((output / "report.json").read_text())
+                self.assertFalse(report["analysis_complete"])
+                self.assertFalse(report["decision"]["allowed"])
+                self.assertTrue(report["decision"]["operational_failure"])
+                self.assertEqual(
+                    {p.name for p in output.iterdir()},
+                    {"report.json", "report.txt", "summary.md"},
+                )
+            self.assertEqual(config.read_bytes(), captured.files["application.properties"])
+            config.write_text(endpoint)
+            self.assertEqual(await run_semgrep(target, rules[0]), original)
+
+    async def test_target_ignore_files_cannot_hide_captured_infrastructure_facts(self):
+        from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
+            HardcodedEndpointsValidator,
+        )
+        from orchestrator.logical_analysis.infrastructure.shared_persistency import (
+            SharedPersistencyValidator,
+        )
+
+        rules = tuple(rule_path(name) for name in RULES)
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            config = target / "orders/src/main/resources/application.properties"
+            config.write_text(config.read_text() + "\napi.url=http://127.0.0.1:8080/orders\n")
+            payments = target / "payments/src/main/resources/application.properties"
+            payments.write_text(
+                payments.read_text().replace("payments-db/payments", "orders-db/orders")
+            )
+            # Keep the existing MAZE-owned exclusion of test-only application code.
+            test_source = target / "orders/src/test/java/Hidden.java"
+            test_source.parent.mkdir(parents=True, exist_ok=True)
+            test_source.write_text('class Hidden { String url = "http://127.0.0.9/test"; }')
+            original = {rule.name: await run_semgrep(target, rule) for rule in rules}
+            self.assertTrue(all(scan.findings for scan in original.values()))
+            model_before = await prepare(target)
+            self.assertTrue(model_before.hardcoded_endpoints)
+            self.assertTrue(model_before.databases.references)
+
+            (target / ".semgrepignore").write_text("*\n")
+            (target / ".gitignore").write_text("*\n")
+            (target / "orders/.semgrepignore").write_text("src/\n")
+            for rule in rules:
+                self.assertEqual(await run_semgrep(target, rule), original[rule.name])
+            cache = ExtractionCache(target)
+            await run_semgrep_many(target, rules, cache=cache)
+            self.assertEqual(cache.scans, original)
+            self.assertFalse(
+                any(f.path == test_source for scan in cache.scans.values() for f in scan.findings)
+            )
+
+            model = await prepare(target)
+            self.assertIn(".semgrepignore", model.source_files)
+            self.assertIn("orders/.semgrepignore", model.source_files)
+            self.assertEqual(model.hardcoded_endpoints, model_before.hardcoded_endpoints)
+            self.assertEqual(model.databases, model_before.databases)
+            checks = (HardcodedEndpointsValidator(), SharedPersistencyValidator())
+            expected = tuple([await check.validate(model_before) for check in checks])
+            shutil.rmtree(target)
+            self.assertEqual(tuple([await check.validate(model) for check in checks]), expected)
+
     async def test_failed_batch_cannot_publish_partial_scans(self):
         with (
             microservices() as target,

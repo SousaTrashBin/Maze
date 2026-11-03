@@ -366,9 +366,7 @@ def _route_uri(value: str | None) -> tuple[str | None, tuple[str, ...], bool]:
 
 def _bind_contract(call: RestOperation, resolver: ServiceResolver, value: str) -> RestOperation:
     """Keep deployed destinations separate from reviewed contract ownership."""
-    from orchestrator.core.analysis.cache import current_cache
-
-    cache = current_cache(resolver.cache)
+    cache = resolver.cache
     context = current_context(cache.target, cache=cache) if cache else None
     if (
         context is None
@@ -1208,9 +1206,6 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
 
 async def rest_facts(target: Path, *, cache: ExtractionCache | None = None) -> RestExtraction:
     """Reuse normalized Java/HTTP facts in prepared jobs, otherwise parse source."""
-    from orchestrator.core.analysis.cache import current_cache
-
-    cache = current_cache(cache)
     if cache is not None and cache.target == target:
         async with cache.rest_lock:
             cache.verify_java_context()

@@ -93,9 +93,7 @@ class ServiceResolver:
                 self.aliases.setdefault(service_alias_key(alias), set()).add(name)
                 self._suffix_aliases.setdefault(_stem(alias), set()).add(name)
 
-        from orchestrator.core.analysis.cache import current_cache
-
-        cache = current_cache(self.cache)
+        cache = self.cache
         if cache is not None:
             bindings = read_compose(cache.target, cache=cache).services
             self._network_bindings = {
@@ -176,9 +174,8 @@ class ServiceResolver:
                     return None
             except ValueError:
                 return None
-        from orchestrator.core.analysis.cache import current_cache
 
-        cache = current_cache(self.cache)
+        cache = self.cache
         context = (
             current_context(cache.target, cache=cache)
             if cache and "maze.selected-context" in config
@@ -204,9 +201,8 @@ class ServiceResolver:
         return next(iter(candidates)) if len(candidates) == 1 else None
 
     def matching_routes(self, source: str, value: str) -> tuple[GatewayRoute, ...]:
-        from orchestrator.core.analysis.cache import current_cache
 
-        cache = current_cache(self.cache)
+        cache = self.cache
         context = current_context(cache.target, cache=cache) if cache else None
         if context is None:
             return ()
@@ -221,9 +217,8 @@ class ServiceResolver:
     def destination_kind(self, source: str, value: str, destination: str | None) -> DestinationKind:
         if destination is not None:
             return DestinationKind.INTERNAL
-        from orchestrator.core.analysis.cache import current_cache
 
-        cache = current_cache(self.cache)
+        cache = self.cache
         context = (
             current_context(cache.target, cache=cache)
             if cache and "maze.selected-context" in self.configs[source]

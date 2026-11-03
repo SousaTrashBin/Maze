@@ -448,7 +448,7 @@ class TextReporter:
             )
             if reason is CoverageReason.MISSING_GENERATION_INPUT:
                 self._line(
-                    "Next: run doctor; resolve deployment/profile selections or supply --generate-openapi.",
+                    "Next: resolve provider sources and configuration; select --deployment-context when needed.",
                     stream,
                     indent="    ",
                 )

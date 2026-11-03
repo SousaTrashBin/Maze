@@ -5,7 +5,7 @@ import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from orchestrator.core.analysis.basis import AnalysisBasis, source_limitations
+from orchestrator.core.analysis.basis import source_limitations
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.analysis.probes import local_probe_lines
 from orchestrator.core.analysis.proto_declarations import ProtoDeclarations
@@ -64,9 +64,12 @@ def rules_fingerprint() -> str:
     files = sorted((root / "orchestrator").rglob("*.py"))
     files.extend(sorted((root / "orchestrator/rules").glob("*.yml")))
     files.extend(sorted((root / "tools/java").rglob("*.java")))
+    files.extend(root / name for name in ("pyproject.toml", "uv.lock", "toolchain.lock.json"))
     for path in files:
         digest.update(path.relative_to(root).as_posix().encode() + b"\0")
         digest.update(hashlib.sha256(path.read_bytes()).digest())
+    for name, version in tool_versions():
+        digest.update(name.encode() + b"\0" + version.encode() + b"\0")
     return digest.hexdigest()
 
 
@@ -207,7 +210,6 @@ def _source_context(
     cache = ExtractionCache(
         root,
         execution=CURRENT_EXECUTION.get() or Execution(),
-        analysis_basis=AnalysisBasis.SOURCE,
         configurations={},
         captured_hashes=captured.file_hashes,
     )

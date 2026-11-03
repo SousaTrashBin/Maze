@@ -4,8 +4,9 @@ These eighteen hand-authored cases exercise source extraction and logical valida
 Each contains two service roots, small framework source/configuration fragments and,
 where relevant, an existing OpenAPI contract. Gradle files are discovery markers;
 these are not buildable Spring Boot or Quarkus applications. The current regression
-suite inspects them without compiling, starting or contacting them. This fixture
-property does not prohibit compilation-based static analysis of buildable targets.
+suite inspects them without compiling, starting or contacting them. MAZE
+also analyzes buildable applications from source; target compilation is outside
+the selected product boundary.
 
 The [manifest](manifest.json) records each mutation, expected finding or coverage
 gap, framework syntax and rationale. Labels describe the intentionally authored
@@ -33,17 +34,18 @@ uv run --locked --no-sync python -m orchestrator.evaluation \
 ```
 
 The expected aggregate is eight matched findings, zero false positives/negatives,
-five clean cases and seven unevaluated cases, with zero missing/unexpected coverage
+three clean cases and eleven unevaluated cases, with zero missing/unexpected coverage
 and zero scanner failures. Precision/recall are null because coverage is partial.
 The CLI exits 1 for these intentional unresolved cases even when every label matches;
 that exit does not mean a scanner failed. Inspect the separate report counts.
 
-Each case is copied outside the repository's scanner-excluded test paths and uses a
-fresh extraction cache. Reports retain source, manifest and detector fingerprints,
-tool versions, timing, structured findings and coverage. Label schema 3 can select
-stable rule IDs where available, independently of display messages. Output schema 2
-also retains `actual_issues` for existing consumers. The four parent regression cases also use schema 3. Their gRPC cases use the
-registered Buf checker, preserving both replica directions and binding uncertainty.
+Each case uses shared capture/ingestion and the fixed analyzer stack. Reports
+retain source, manifest and detector fingerprints, tool versions, timing,
+structured findings and coverage. Label schema 3 selects stable rule IDs
+independently of display messages. Evaluation report schema 3 also carries
+labeled topology recovery where schema 4 supplies dependency/location labels.
+The four parent regression cases use the registered Buf checker, preserving
+replica directions and binding uncertainty.
 
 Matching these labels validates bounded regressions only. It does not establish
 representative accuracy, framework completeness, dynamic correctness or energy

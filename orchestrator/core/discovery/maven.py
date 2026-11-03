@@ -10,7 +10,7 @@ from typing import Any
 import xmltodict
 
 from orchestrator.core.analysis.base_validator import TargetPath
-from orchestrator.core.analysis.cache import ExtractionCache, current_cache
+from orchestrator.core.analysis.cache import ExtractionCache
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,7 +160,6 @@ def projects(
     directory: TargetPath, *, cache: ExtractionCache | None = None
 ) -> Iterator[tuple[Path, MavenProject]]:
     directory = Path(directory).resolve()
-    cache = current_cache(cache)
     if cache is not None:
         if directory not in cache.maven:
             cache.maven[directory] = tuple(_projects(directory))

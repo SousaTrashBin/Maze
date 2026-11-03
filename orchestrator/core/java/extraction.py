@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from orchestrator.core.analysis.cache import ExtractionCache, current_cache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.java.inputs import (
@@ -73,7 +73,6 @@ async def extract_java(
     cache: ExtractionCache | None = None,
 ) -> JavaFacts:
     target = target.resolve()
-    cache = current_cache(cache)
     if inputs is None and cache is not None and cache.target == target:
         inputs = cache.java_inputs
     inputs = inputs if inputs is not None else source_inputs(target, services)
@@ -86,7 +85,6 @@ async def extract_java(
                 or cache.java_fingerprint != identity
             ):
                 cache.rest = None
-                cache.graph = None
                 cache.java = None
                 cache.java_services = services
                 cache.java_inputs = inputs

@@ -12,7 +12,7 @@ from typing import Any
 import yaml
 
 from orchestrator.core.analysis.base_validator import TargetPath
-from orchestrator.core.analysis.cache import ExtractionCache, current_cache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.presentation import FindingPresentation
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId, external_rule_id
@@ -101,7 +101,6 @@ class SemgrepScan:
 async def run_semgrep(
     target_dir: TargetPath, rules_path: TargetPath, *, cache: ExtractionCache | None = None
 ) -> SemgrepScan:
-    cache = current_cache(cache)
     key = Path(rules_path).name
     if cache is not None and Path(target_dir).resolve() == cache.target:
         async with cache.scan_locks.setdefault(key, asyncio.Lock()):
@@ -160,9 +159,13 @@ async def _scan_process(target_dir: TargetPath, rules: tuple[Path, ...]) -> Semg
         executable,
         "scan",
         "--json",
-        "--quiet",
+        # Verbose JSON includes skipped-input reasons; stderr is never published.
+        "--verbose",
         "--metrics=off",
         "--strict",
+        # MAZE selects inputs; target ignore files must not hide captured facts.
+        "--no-git-ignore",
+        "--x-ignore-semgrepignore-files",
     ]
     for rule in rules:
         cmd.extend(["--config", str(rule)])
@@ -187,6 +190,16 @@ async def _scan_process(target_dir: TargetPath, rules: tuple[Path, ...]) -> Semg
         raise ScanError(
             f"Semgrep reported {len(result['errors'])} scan error(s); analysis is incomplete."
         )
+    paths = result.get("paths")
+    if not isinstance(paths, dict) or not isinstance(paths.get("skipped"), list):
+        raise ScanError("Semgrep returned invalid scan coverage.")
+    for skipped in paths["skipped"]:
+        if not isinstance(skipped, dict) or not isinstance(skipped.get("reason"), str):
+            raise ScanError("Semgrep returned invalid scan coverage.")
+        if skipped["reason"] == "exceeded_size_limit":
+            raise ScanError(
+                "Semgrep skipped input files exceeding its size limit; analysis is incomplete."
+            )
     try:
         return SemgrepScan(
             tuple(SemgrepFinding.from_json(finding) for finding in result["results"])

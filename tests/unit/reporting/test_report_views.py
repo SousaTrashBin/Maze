@@ -48,6 +48,39 @@ def rendered(report: AnalysisReport, view: ReportView) -> str:
 
 
 class ReportViewTests(unittest.TestCase):
+    def test_missing_provider_input_advice_uses_supported_source_context_option(self):
+        detail = "Provider HTTP prefix is unresolved or composed."
+        report = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="REST compatibility",
+                    coverage=(
+                        CoverageIssue(
+                            CoverageReason.MISSING_GENERATION_INPUT, "producer", 0, detail
+                        ),
+                    ),
+                ),
+            )
+        )
+        overview = rendered(report, ReportView.OVERVIEW)
+        advice = next(line.strip() for line in overview.splitlines() if "Next:" in line)
+        self.assertNotIn("doctor", advice)
+        self.assertEqual(set(re.findall(r"--[a-z-]+", advice)), {"--deployment-context"})
+        settings = parser().parse_args(
+            [
+                "run",
+                "--target",
+                "/source",
+                "--output",
+                "/reports",
+                "--deployment-context",
+                "context.json",
+            ]
+        )
+        self.assertEqual(settings.deployment_context, Path("context.json"))
+        for view in (ReportView.DETAILED, ReportView.DEBUG):
+            self.assertIn(detail, rendered(report, view))
+
     def test_groups_separate_contracts_operations_pairs_direction_baselines_and_severity(
         self,
     ) -> None:

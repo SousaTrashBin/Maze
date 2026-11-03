@@ -1,13 +1,8 @@
 """Source extraction limits; target preparation and execution are not supported."""
 
-from enum import StrEnum
 from pathlib import Path
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-
-
-class AnalysisBasis(StrEnum):
-    SOURCE = "source"
 
 
 def source_limitations(target: Path) -> tuple[CoverageIssue, ...]:

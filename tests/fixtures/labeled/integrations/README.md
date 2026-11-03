@@ -1,9 +1,9 @@
-# Research integration pilot
+# Fixed-stack integration regression cases
 
-Twelve controlled source cases compare native MAZE, Code2DFD preparation,
-AutoOAS preparation and both integrations together. Each uses the same selected
-deployment context and one labeled detector. No target application is compiled,
-started or contacted; the analyzer tooling may compile its own helpers.
+Twelve controlled source cases exercise REST/topology findings through the same
+Semgrep/JavaParser/Code2DFD/AutoOAS ingestion and application model as normal
+analysis. Each uses one labeled detector and, where declared, one selected
+deployment context. No target is built, started or contacted.
 
 For each of Spring and Quarkus, the cases are:
 
@@ -25,29 +25,26 @@ These are source fragments, not runnable framework applications, dynamic ground
 truth or an expert-reviewed representative corpus. Deliberately stale inputs favor
 source-derived contracts; include aligned controls and retain this selection bias
 when interpreting results.
-Native findings can correctly describe the supplied specification while disagreeing
-with the source oracle. Those mismatches demonstrate stale-input effects, rather
-than necessarily a defect in MAZE's compatibility predicate.
+Declared documentation and source-derived provider contracts retain separate
+origins; documentation alone is not independent provider evidence.
 
 ```bash
-uv run python -m orchestrator.evaluation \
+uv run --locked --no-sync python -m orchestrator.evaluation \
   --manifest tests/fixtures/labeled/integrations/manifest.json \
-  --compare-integrations --output /tmp/maze-integration-comparison.json
+  --output /tmp/maze-integration-evaluation.json
 ```
 
-Use a new output path. The sibling `*-artifacts` directory retains each preparation
-and case result. Every variant reports matched/missed labels, extra findings,
-unevaluated cases, binding counts, coverage and preparation/detector seconds.
-Failures remain incomplete, not misses or clean controls. Source identities stay
-fixed across variants; sources, labels and analyzer code must remain unchanged.
+Use output outside the dataset. Reports retain case findings, coverage,
+source/tool identities and elapsed time. Misses, extra findings, incomplete or
+unevaluated cases, and unmatched coverage produce a nonzero exit. Partial
+precision/recall remain null; inspect counts and failure reasons separately.
 
-The comparison command returns nonzero for finding mismatches or incomplete engine
-runs. Coverage alone does not fail this ablation command; aggregate precision and
-recall stay null when evidence is partial or coverage differs from labels. The
-single-detector evaluator retains its stricter coverage exit behavior.
+## Historical research context
 
-Timing is a sequential single run with fixed variant order and installed-tool
-cache effects. It excludes setup and artifact writing and measures full preparation
-plus only the case's detector, not the full logical pipeline. Concurrent workloads
-and cache order prevent a reliable speed ranking. Code2DFD receives MAZE's shared
-client bindings; agreement on those bindings is not independent accuracy evidence.
+These sources were originally authored for a native/Code2DFD/AutoOAS ablation.
+That comparison runner and its prepared artifacts are retired. Retained
+generation.json files are frozen source-selection/provenance evidence; normal
+ingestion derives selections from owned source and resolved context. Current
+evaluation has one fixed stack and does not reproduce variants or establish
+their performance ranking. Dated results remain historical observations; shared
+Code2DFD client bindings are not independent ground truth.

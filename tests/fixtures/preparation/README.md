@@ -1,7 +1,12 @@
-# Isolated preparation controls
+# Static build-declaration and ownership fixtures
 
-Four small Java applications exercise Maven/Gradle and Spring/Quarkus production
-classpath preparation with a shared source library. They contain no application
-startup or test task. The manually dispatched `adoption.yml` workflow compiles and
-analyzes them in Docker on GitHub-hosted Ubuntu. Adding this workflow does not
-establish a passing hosted run or representative framework accuracy.
+Four Maven/Gradle Spring/Quarkus source trees retain application markers, build
+declarations and a shared source library. The directory name is historical:
+current tests read declarations/owned sources without compiling them, resolving
+target dependencies, running build hooks or starting services.
+
+The Spring Maven tree is reused by [single-application pipeline tests](../../integration/pipeline/test_single_application.py)
+and [Kubernetes context tests](../../integration/contracts/test_kubernetes_inputs.py).
+Copy fixtures into isolated temporary directories before modifying them in tests.
+Target binaries/classpaths are not analysis inputs. See the current
+[source-only adoption guide](../../../examples/development/adoption.md).
