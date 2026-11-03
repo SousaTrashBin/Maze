@@ -257,3 +257,40 @@ class ActionTests(unittest.TestCase):
                 + flag
                 + "'] == 'true' }}",
             )
+
+    def test_evaluation_output_is_initialized_before_setup_and_upload_is_bounded(self):
+        import subprocess
+
+        import yaml
+
+        workflow = yaml.safe_load((ci_action.ROOT / ".github/workflows/evaluation.yml").read_text())
+        steps = workflow["jobs"]["labeled"]["steps"]
+        initialize = next(step for step in steps if step.get("id") == "evaluation-output")
+        setup = next(step for step in steps if step.get("run") == "make setup")
+        self.assertLess(steps.index(initialize), steps.index(setup))
+        upload = next(
+            step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")
+        )
+        self.assertEqual(upload["if"], "always() && env.EVALUATION_OUTPUT != ''")
+        with tempfile.TemporaryDirectory(prefix="maze workflow-") as temporary:
+            root = Path(temporary).resolve()
+            environment = root / "github-env"
+            result = subprocess.run(
+                ["bash", "-e", "-c", initialize["run"]],
+                cwd=root,
+                env=os.environ | {"RUNNER_TEMP": str(root), "GITHUB_ENV": str(environment)},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            values = dict(line.split("=", 1) for line in environment.read_text().splitlines())
+            output = Path(values["EVALUATION_OUTPUT"])
+            self.assertTrue(output.is_relative_to(root))
+            self.assertNotEqual(output, root)
+            self.assertTrue(output.is_dir())
+            self.assertTrue((output / "README.md").is_file())
+            self.assertFalse((output / "results.json").exists())
+            upload_path = upload["with"]["path"].replace(
+                "${{ env.EVALUATION_OUTPUT }}", str(output)
+            )
+            self.assertEqual(Path(upload_path), output)
