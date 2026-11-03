@@ -50,12 +50,20 @@ def _code(text: str, *, strings: bool = False) -> str:
 
 
 def project_inventory(target: Path, *, cache: ExtractionCache | None = None) -> ProjectInventory:
-    from orchestrator.core.discovery.services import IGNORED
-
     target = target.resolve()
     if not target.is_dir():
         raise ValueError("Source directory does not exist")
-    maven = tuple(projects(target, cache=ExtractionCache(target)))
+    if cache is None:
+        return _project_inventory(target)
+    if target not in cache.inventories:
+        cache.inventories[target] = _project_inventory(target, cache=cache)
+    return cache.inventories[target]
+
+
+def _project_inventory(target: Path, *, cache: ExtractionCache | None = None) -> ProjectInventory:
+    from orchestrator.core.discovery.services import IGNORED
+
+    maven = tuple(projects(target, cache=cache))
     coordinates: dict[tuple[str, str], list[str]] = {}
     for path, project in maven:
         coordinates.setdefault(project.coordinates, []).append(

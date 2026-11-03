@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from orchestrator.core.contracts.protobuf import ProtoBundle
     from orchestrator.core.coverage import CoverageIssue
     from orchestrator.core.discovery.deployment import DeploymentContext
+    from orchestrator.core.discovery.inventory import ProjectInventory
     from orchestrator.core.discovery.maven import MavenProject
     from orchestrator.core.discovery.services import Service
     from orchestrator.core.integrations.code2dfd import ArchitectureExtraction
@@ -37,6 +38,7 @@ class ExtractionCache:
     analysis_basis: AnalysisBasis = AnalysisBasis.SOURCE
     scans: dict[str, SemgrepScan] = field(default_factory=dict)
     maven: dict[Path, tuple[tuple[Path, MavenProject], ...]] = field(default_factory=dict)
+    inventories: dict[Path, ProjectInventory] = field(default_factory=dict)
     specs: dict[Path, dict[str, dict[str, Any]]] = field(default_factory=dict)
     spec_paths: dict[Path, dict[str, tuple[str, ...]]] = field(default_factory=dict)
     rest: RestExtraction | None = None
