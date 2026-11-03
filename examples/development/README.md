@@ -19,3 +19,22 @@ Add facts to the existing application model and populate them during ingestion. 
 Run `make setup` after dependency/helper changes, focused checks during implementation, and `make check` before handoff. Do not introduce target compilation, dependency resolution, code generation or endpoint execution. MAZE's own Java analyzer helper is compiled during setup.
 
 There are no path-based validator compatibility interfaces, prepared-model replay or alternate extraction modes. Tests should exercise source facts and externally observable findings, not retired orchestration mechanics.
+
+## Model authority and preservation
+
+The authority map below distinguishes raw source evidence from normalized application facts. Preserve these distinctions when adding or removing model fields.
+
+| Representation | Authority | Preserve the distinction |
+| --- | --- | --- |
+| JavaAnalysisInputs / JavaFacts | Owned/resolution-only identities and decoded source-qualified Java types, methods and sites | Source qualification occurs during ingestion; these retained evidence records are not an unvalidated JSON cache or a universal AST. |
+| RestExtraction | Normalized calls, DTOs, clients, payloads, loops and coverage | Normalization does not replace all native method/serializer/position evidence. |
+| provider_endpoints / rest.endpoints | Effective qualified inventory / independent native endpoint evidence | Provider drift needs native corroboration; declared documents cannot witness their own runtime registration. |
+| ContractDocument / GeneratedContract / contract_facts | Declared docs / source-derived analysis contracts / effective selection | Keep candidate and baseline origins, uncertainty and independent decoded JSON copies. |
+| ProjectInventory / MavenModule | Application/library/aggregator/unknown roles and local source closure / static build declarations | Build files do not establish deployment or resolve external dependencies. |
+| ProtoBundle / BufFacts / ProtoDeclarationFact | Bounded native parsing / qualified descriptors and compatibility / declaration hygiene | Proto2/edition hygiene does not imply native grammar support; imports and compatibility remain explicit. |
+| ServiceCall / DeploymentContext / ArchitectureExtraction | Possible application calls / selected static context / retained engine relationship evidence | Deployment, storage and unqualified engine relationships do not automatically become call edges. |
+| Failures / coverage / identity | Completion truth / bounded support / captured source-rule-tool provenance | A clean independent check cannot conceal failed ingestion, and repeated independent gaps must not be blindly deduplicated. |
+
+`java`, `java_inputs` and `protobuf` currently have retained evidence/test uses rather than direct pillar readers; preserve them until an explicitly assigned change establishes their disposition. `resilience` is still acquired today but has no live pillar consumer; P03-05 owns removing normal acquisition while retaining standalone research helpers. `repository_url` is disconnected from normal report links; P07-03 owns its removal. Do not implement those removals as documentation cleanup.
+
+Mapping safety and coverage ownership are unfinished work with named owners: P03-02 must copy/freeze caller-owned and nested maps and add captured source_hashes; P03-03 must remove duplicate baseline generation coverage. The current frozen dataclass does not protect arbitrary caller dictionaries. Keep canonical JSON strings and independent decode copies; introduce no schema engine or mutable model graph. Pillars and renderers consume finalized facts without discovering files or consulting host environment.
