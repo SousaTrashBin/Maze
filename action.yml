@@ -43,13 +43,13 @@ outputs:
     value: ${{ steps.publish.outputs.source-revision }}
   analysis-complete:
     description: Whether logical analysis completed.
-    value: ${{ steps.publish.outputs.analysis-complete }}
+    value: ${{ steps.publish.outcome == 'success' && steps.publish.outputs['analysis-complete'] == 'true' }}
   coverage-complete:
     description: Whether logical analysis recorded no gaps or skipped checks.
-    value: ${{ steps.publish.outputs.coverage-complete }}
+    value: ${{ steps.publish.outcome == 'success' && steps.publish.outputs['coverage-complete'] == 'true' }}
   gate-allowed:
     description: Whether the logical CI decision allows the change.
-    value: ${{ steps.publish.outputs.gate-allowed }}
+    value: ${{ steps.publish.outcome == 'success' && steps.publish.outputs['gate-allowed'] == 'true' }}
 runs:
   using: composite
   steps:
