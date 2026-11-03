@@ -1,18 +1,23 @@
 """Real JavaParser request facts remain conservative and portable across jobs."""
 
+import asyncio
 import json
 import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.communication.http import rest_facts
+from orchestrator.core.results import AnalysisStatus, Severity
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
+from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.models import Pillar, PillarStatus
+from orchestrator.pipeline.policy import DecisionPolicy
 from tests.support.applications import microservices
 from tests.support.environment import tool_environment
 from tests.support.ingestion import captured_model
@@ -34,7 +39,7 @@ class RequestExtractionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(operation.request_type, "Item")
             self.assertEqual(operation.request_media, ("application/json",))
             self.assertTrue(operation.request_present)
-            target.rename(root / "relocated")
+            shutil.rmtree(target)
             with patch(
                 "orchestrator.core.java.extraction.run_tool",
                 side_effect=ScanError("Must reuse captured facts"),
@@ -97,3 +102,69 @@ class RequestExtractionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("requires a request body for PUT", result.violations[0].issue)
             self.assertTrue(any("media selection" in c.detail for c in result.coverage))
             self.assertEqual(list(target.rglob("*.class")), [])
+
+    async def test_topology_failure_retains_real_request_evidence_and_blocks_acceptance(self):
+        source = PROJECT_ROOT / "tests/fixtures/labeled/cross-service/quarkus-request-dto-mismatch"
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
+            target, baseline = Path(temporary) / "source", Path(temporary) / "baseline"
+            shutil.copytree(source, target)
+            shutil.copytree(source, baseline)
+            normal = await captured_model(target, baseline)
+            expected = await RestCompatibilityValidator().validate(normal)
+            with patch(
+                "orchestrator.core.communication.topology.extract_code2dfd",
+                new=AsyncMock(side_effect=ScanError("Injected architecture engine failure")),
+            ) as failed_engine:
+                partial = await captured_model(target, baseline)
+            failed_engine.assert_awaited_once()
+            self.assertTrue(partial.rest.operations)
+            self.assertTrue(partial.contracts)
+            self.assertTrue(partial.baseline_contracts)
+            self.assertTrue(partial.topology_failure)
+            self.assertTrue(partial.ingestion_failures)
+            with (
+                patch(
+                    "orchestrator.core.communication.topology.extract_code2dfd",
+                    new=AsyncMock(side_effect=asyncio.CancelledError),
+                ),
+                self.assertRaises(asyncio.CancelledError),
+            ):
+                await captured_model(target, baseline)
+            self.assertFalse(list(target.rglob("*.class")))
+            shutil.rmtree(target)
+            shutil.rmtree(baseline)
+            reports = tuple(
+                [
+                    await analyze(partial, pillar, include_supporting_checks=True)
+                    for pillar in Pillar
+                ]
+            )
+            logical = reports[0]
+            self.assertIs(logical.status, PillarStatus.INCOMPLETE)
+            result = next(
+                r for r in logical.analysis.results if r.check_id == "contract.rest_compatibility"
+            )
+            self.assertEqual(result.violations, expected.violations)
+            self.assertEqual(len(result.violations), 1)
+            self.assertIs(result.violations[0].severity, Severity.ERROR)
+            self.assertTrue(result.violations[0].presentation.sources)
+            self.assertIn("request field name", result.violations[0].issue)
+            for check in (
+                "graph.cyclic_dependency",
+                "graph.message_chains",
+                "graph.hublike_dependency",
+            ):
+                affected = next(r for r in logical.analysis.results if r.check_id == check)
+                self.assertIs(affected.status, AnalysisStatus.INCOMPLETE)
+                self.assertEqual(affected.failure_reason, partial.topology_failure)
+            declared = next(
+                r for r in logical.analysis.results if r.check_id == "contract.openapi_diff"
+            )
+            self.assertIsNone(declared.failure_reason)
+            self.assertIsNone(declared.skipped_reason)
+            decision = DecisionPolicy(expected_settings=logical.analysis_settings).evaluate(reports)
+            self.assertFalse(decision.allowed)
+            self.assertTrue(decision.operational_failure)
+            for report in reports[1:]:
+                self.assertIs(report.status, PillarStatus.NOT_IMPLEMENTED)
+                self.assertIsNone(report.to_dict()["metrics"])

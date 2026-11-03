@@ -3,10 +3,8 @@
 from dataclasses import asdict, dataclass
 from typing import Any
 
-import networkx as nx
-
 from orchestrator.core.application import ApplicationModel
-from orchestrator.core.communication.topology import CallOrigin
+from orchestrator.core.communication.topology import CallOrigin, call_graph
 from orchestrator.core.discovery.deployment import DestinationKind
 from orchestrator.core.integrations.code2dfd import FlowKind
 from orchestrator.core.results import ValidationResult
@@ -207,8 +205,7 @@ def evaluate_topology(
         if model.architecture
         else ()
     )
-    graph: nx.DiGraph = nx.DiGraph()
-    graph.add_edges_from((e.source, e.destination) for e in edges)
+    graph = call_graph(model)
     identities = {
         v.presentation.identity
         for v in result.violations

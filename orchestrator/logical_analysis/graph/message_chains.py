@@ -1,5 +1,6 @@
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.application import ApplicationModel
+from orchestrator.core.communication.topology import call_graph
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
@@ -34,7 +35,7 @@ class MessageChainsValidator(GraphAnalysisValidator):
     async def validate(self, model: ApplicationModel) -> ValidationResult:
         violations = []
         coverage = []
-        graph = self.model_graph(model)
+        graph = call_graph(model)
         unique_chains = set()
         expansions = 0
         truncated = False

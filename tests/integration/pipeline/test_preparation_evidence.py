@@ -3,8 +3,10 @@
 import json
 import os
 import shutil
+import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 import yaml
@@ -115,3 +117,48 @@ class CapturedEvidenceTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(result.failure_reason)
             self.assertTrue(result.coverage)
             self.assertIsNone(result.skipped_reason)
+
+    async def test_ingestion_owns_candidate_and_baseline_generation_coverage_once(self):
+        from collections import Counter
+
+        from orchestrator.core.analysis.contracts import contract_facts
+        from orchestrator.core.contracts.generation import generation_coverage
+        from tests.support.applications import autooas_subject
+
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
+            root = Path(temporary).resolve()
+            target, baseline = root / "source", root / "baseline"
+            autooas_subject(target)
+            shutil.copytree(target, baseline)
+            model = await captured_model(target, baseline)
+            self.assertEqual({c.service for c in model.generated_contracts}, {"spring", "quarkus"})
+            self.assertEqual(
+                {c.service for c in model.baseline_generated_contracts}, {"spring", "quarkus"}
+            )
+            for old, contracts, owned in (
+                (False, model.generated_contracts, model.contract_coverage),
+                (True, model.baseline_generated_contracts, model.baseline_contract_coverage),
+            ):
+                with self.subTest(baseline=old):
+                    expected = Counter(owned)
+                    self.assertTrue(expected)
+                    for contract in contracts:
+                        self.assertEqual(expected[generation_coverage(contract)], 1)
+                    for prefer_declared in (False, True):
+                        selected = contract_facts(
+                            model, baseline=old, prefer_declared=prefer_declared
+                        )
+                        self.assertEqual(Counter(selected.coverage), expected)
+            shutil.rmtree(target)
+            shutil.rmtree(baseline)
+            result = await OpenApiDiffValidator().validate(model)
+            self.assertFalse(result.violations)
+            self.assertIsNone(result.failure_reason)
+            for contract in model.baseline_generated_contracts:
+                issue = generation_coverage(contract)
+                self.assertEqual(
+                    result.coverage.count(
+                        replace(issue, detail="Baseline contract: " + issue.detail)
+                    ),
+                    1,
+                )

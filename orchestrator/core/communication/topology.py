@@ -7,6 +7,7 @@ values and raw URL literals are deliberately excluded from extracted facts.
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import networkx as nx
 
@@ -28,6 +29,9 @@ from orchestrator.core.integrations.code2dfd import (
 )
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.models import JavaFacts, JavaResponseKind
+
+if TYPE_CHECKING:
+    from orchestrator.core.application import ApplicationModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +69,21 @@ class ServiceCall:
     communication: CommunicationKind = CommunicationKind.UNKNOWN
     condition: ExecutionCondition = ExecutionCondition.UNKNOWN
     origin: CallOrigin = CallOrigin.NATIVE
+
+
+def call_graph(model: "ApplicationModel") -> nx.DiGraph:
+    """Build an independent application-call view from captured model facts only."""
+    graph: nx.DiGraph = nx.DiGraph()
+    graph.add_nodes_from(service.name for service in model.services)
+    graph.add_edges_from(model.edges)
+    graph.graph.update(
+        coverage=model.coverage,
+        failure_reason=model.topology_failure,
+        capabilities=model.rest.capabilities,
+        calls=model.calls,
+        unresolved_calls=tuple(call for call in model.calls if call.destination is None),
+    )
+    return graph
 
 
 def architecture_calls(

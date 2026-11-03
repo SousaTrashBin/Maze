@@ -7,11 +7,11 @@ from unittest.mock import patch
 import yaml
 
 from orchestrator.core.communication.http import rest_facts
+from orchestrator.core.communication.topology import call_graph
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
 from tests.support.applications import microservices
 from tests.support.environment import require_semgrep, tool_environment
 from tests.support.ingestion import captured_model
@@ -26,7 +26,7 @@ class GraphIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "orchestrator.core.communication.topology.extract_topology",
                 side_effect=AssertionError("Extraction finished"),
             ):
-                graphs = [GraphAnalysisValidator.model_graph(model) for _ in range(3)]
+                graphs = [call_graph(model) for _ in range(3)]
             self.assertTrue(all(set(graph.edges) == set(graphs[0].edges) for graph in graphs))
             self.assertEqual(set(graphs[0].nodes), {"orders", "payments", "inventory"})
             self.assertEqual(
@@ -56,7 +56,7 @@ class StructuralTopologyTests(unittest.IsolatedAsyncioTestCase):
             path.write_text(
                 'class Client { org.springframework.web.client.RestTemplate rest; void call() { Object x = rest.getForObject(\n"http://payments/items",\nInteger.class); } // rest.getForObject("http://inventory/items", Integer.class);\n}'
             )
-            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
+            graph = call_graph(await captured_model(target))
             self.assertIn(("orders", "payments"), graph.edges)
             self.assertNotIn(("orders", "inventory"), graph.edges)
             extraction = await rest_facts(target)

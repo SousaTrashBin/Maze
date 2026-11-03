@@ -1,10 +1,13 @@
 """Every logical check consumes retained facts after source access ends."""
 
+import hashlib
 import json
 import unittest
 from contextlib import ExitStack
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
+from types import MappingProxyType
 from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.analysis.checks import LogicalCheckId
@@ -26,6 +29,9 @@ from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.registry import build_validators
+from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.markdown import MarkdownReporter
+from orchestrator.reporting.terminal import TextReporter
 from tests.support.models import application_model
 
 
@@ -130,6 +136,11 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                 build_validators(chain_length=2, hub_degree=1, include_supporting_checks=True),
                 model,
             )
+            for view in ReportView:
+                terminal = StringIO()
+                TextReporter(view=view).render(report, stream=terminal)
+                self.assertTrue(terminal.getvalue())
+                self.assertTrue(MarkdownReporter().render(report, view))
         self.assertEqual(len(report.results), 16)
         self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
         found = {r.check_id for r in report.results if r.violations}
@@ -153,6 +164,144 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
         rest = next(r for r in report.results if r.check_id == LogicalCheckId.REST_COMPATIBILITY)
         self.assertEqual(rest.violations[0].file, "consumer/Client.java")
         self.assertTrue(rest.violations[0].presentation.sources)
+
+    async def test_caller_owned_mappings_cannot_change_sibling_model_analysis(self):
+        files = {
+            "consumer/Client.java": "class Client {\n    void call() {}\n}\n",
+            "provider/Resource.java": "class Resource {}",
+        }
+        hashes = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}
+        provider = {"server.servlet.context-path": "/v1"}
+        configuration = {"provider": provider}
+        versions = {"javaparser": "locked"}
+        model = replace(
+            self.model(),
+            source_files=MappingProxyType(files),
+            source_hashes=MappingProxyType(hashes),
+            configuration=MappingProxyType(configuration),
+            tool_versions=MappingProxyType(versions),
+        )
+        sibling = replace(model, target_name="sibling")
+        validators = build_validators(chain_length=2, hub_degree=1, include_supporting_checks=True)
+        expected = await run_validators(validators, model)
+        original_files, original_hashes = dict(files), dict(hashes)
+        files.clear()
+        hashes.clear()
+        provider["server.servlet.context-path"] = "/changed"
+        configuration.clear()
+        versions["javaparser"] = "changed"
+        for captured in (model, sibling):
+            self.assertEqual(captured.source_files, original_files)
+            self.assertEqual(captured.source_hashes, original_hashes)
+            self.assertEqual(
+                captured.configuration, {"provider": {"server.servlet.context-path": "/v1"}}
+            )
+            self.assertEqual(captured.tool_versions, {"javaparser": "locked"})
+            for mapping in (
+                captured.source_files,
+                captured.source_hashes,
+                captured.configuration,
+                captured.configuration["provider"],
+                captured.tool_versions,
+            ):
+                with self.assertRaises(TypeError):
+                    mapping["mutation"] = "changed"
+            with ExitStack() as stack:
+                for operation in ("open", "read_text", "read_bytes", "is_file", "is_dir", "rglob"):
+                    stack.enter_context(
+                        patch.object(
+                            Path, operation, side_effect=AssertionError("Offline checks only")
+                        )
+                    )
+                actual = await run_validators(validators, captured)
+            self.assertEqual(actual, expected)
+            self.assertEqual(len(actual.results), 16)
+
+    async def test_graph_consumers_share_evidence_without_sharing_mutable_graphs(self):
+        from orchestrator.core.communication.topology import call_graph
+        from orchestrator.core.coverage import CoverageIssue, CoverageReason
+        from orchestrator.evaluation.static.manifest import ExpectedDependency, ExpectedUnresolved
+        from orchestrator.evaluation.static.topology import evaluate_topology
+
+        model = self.model()
+        unknown = ServiceCall("consumer", None, Path("consumer/Client.java"), 3, "dynamic")
+        model = replace(
+            model,
+            services=(*model.services, Service("isolated", "isolated")),
+            calls=(*model.calls, unknown),
+            coverage=(
+                CoverageIssue(
+                    CoverageReason.DYNAMIC_DESTINATION,
+                    "consumer/Client.java",
+                    3,
+                    "Unknown destination",
+                ),
+            ),
+        )
+        graphs = []
+
+        def recorded(captured):
+            graph = call_graph(captured)
+            graphs.append(graph)
+            return graph
+
+        with ExitStack() as stack:
+            builders = [
+                stack.enter_context(patch(module + ".call_graph", side_effect=recorded))
+                for module in (
+                    "orchestrator.logical_analysis.graph.cyclic_dependency",
+                    "orchestrator.logical_analysis.graph.message_chains",
+                    "orchestrator.logical_analysis.graph.hublike_dependency",
+                    "orchestrator.evaluation.static.topology",
+                )
+            ]
+            for operation in (
+                "open",
+                "read_text",
+                "read_bytes",
+                "is_file",
+                "is_dir",
+                "exists",
+                "rglob",
+            ):
+                stack.enter_context(
+                    patch.object(
+                        Path, operation, side_effect=AssertionError("Offline graph consumers only")
+                    )
+                )
+            report = await run_validators(
+                build_validators(chain_length=2, hub_degree=1, include_supporting_checks=True),
+                model,
+            )
+            cycle = next(
+                r for r in report.results if r.check_id == LogicalCheckId.CYCLIC_DEPENDENCY
+            )
+            topology = evaluate_topology(model, None, cycle)
+        self.assertEqual(len(report.results), 16)
+        self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
+        for builder in builders:
+            builder.assert_called_once_with(model)
+        self.assertEqual(len({id(graph) for graph in graphs}), 4)
+        for graph in graphs:
+            self.assertEqual(set(graph.nodes), {"consumer", "provider", "isolated"})
+            self.assertEqual(set(graph.edges), set(model.edges))
+            self.assertEqual(graph.graph["calls"], model.calls)
+            self.assertEqual(graph.graph["unresolved_calls"], (unknown,))
+        self.assertEqual(topology.edges, tuple(ExpectedDependency(*edge) for edge in model.edges))
+        self.assertEqual(
+            topology.unresolved, (ExpectedUnresolved("consumer", "consumer/Client.java", 3),)
+        )
+        self.assertEqual(
+            [c.services for c in topology.cycles],
+            [v.presentation.identity for v in cycle.violations],
+        )
+        self.assertEqual(topology.counts.unlabeled_cases, 1)
+        self.assertTrue(topology.partial)
+        graphs[0].clear()
+        for graph in graphs[1:]:
+            self.assertEqual(set(graph.edges), set(model.edges))
+            self.assertEqual(graph.graph["calls"], model.calls)
+        self.assertEqual(set(call_graph(model).edges), set(model.edges))
 
     async def test_version_prefix_uses_captured_configuration_and_unknown_paths_abstain(self):
         model = self.model()
@@ -320,6 +469,13 @@ class CaptureAvailabilityTests(unittest.IsolatedAsyncioTestCase):
             ):
                 model = await build_application_model(source)
             self.assertEqual(model.source_files, {"valid.txt": "valid sibling"})
+            self.assertEqual(
+                model.source_hashes,
+                {
+                    "pom.xml": hashlib.sha256(b"private-secret\xff").hexdigest(),
+                    "valid.txt": hashlib.sha256(b"valid sibling").hexdigest(),
+                },
+            )
             self.assertEqual([g.file for g in model.coverage], ["pom.xml"])
             self.assertTrue(model.provider_failure)
             self.assertTrue(model.topology_failure)

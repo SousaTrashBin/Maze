@@ -1,5 +1,6 @@
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.application import ApplicationModel
+from orchestrator.core.communication.topology import call_graph
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
@@ -31,7 +32,7 @@ class HublikeDependencyValidator(GraphAnalysisValidator):
 
     async def validate(self, model: ApplicationModel) -> ValidationResult:
         violations = []
-        graph = self.model_graph(model)
+        graph = call_graph(model)
         for service in graph.nodes:
             out_deg = graph.out_degree(service)
             in_deg = graph.in_degree(service)

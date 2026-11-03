@@ -6,7 +6,7 @@ import networkx as nx
 
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.application import ApplicationModel
-from orchestrator.core.communication.topology import ServiceCall
+from orchestrator.core.communication.topology import ServiceCall, call_graph
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
@@ -52,7 +52,7 @@ class CyclicDependencyValidator(GraphAnalysisValidator):
         return "Detects directed cycles in possible service dependencies."
 
     async def validate(self, model: ApplicationModel) -> ValidationResult:
-        graph = self.model_graph(model)
+        graph = call_graph(model)
         calls: dict[tuple[str, str], list[ServiceCall]] = {}
         for call in graph.graph.get("calls", ()):
             if isinstance(call, ServiceCall) and call.destination is not None:

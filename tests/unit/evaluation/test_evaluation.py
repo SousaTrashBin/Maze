@@ -1,11 +1,12 @@
 """Labels and coverage must not turn missing evidence into clean results."""
 
+import asyncio
 import json
 import tempfile
 import unittest
 from itertools import permutations
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.results import Severity, ValidationResult, Violation
@@ -239,3 +240,95 @@ class EvaluationFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["counts"]["true_negative_cases"], 0)
         self.assertIsNone(report["precision"])
         self.assertIn("Analyzer unavailable", report["cases"][0]["failure_reason"])
+
+    async def test_selected_and_ingestion_failures_keep_findings_and_named_reasons(self):
+        from orchestrator.evaluation.static.engine import evaluate
+        from tests.support.models import application_model
+        from tests.support.validators import StubValidator
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "source").mkdir()
+            manifest = root / "manifest.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 3,
+                        "label_provenance": "Independent partial failure control",
+                        "cases": [
+                            {
+                                "id": "partial",
+                                "target": "source",
+                                "detector": "rest",
+                                "frameworks": ["spring"],
+                                "rationale": "Named engine failures cannot hide findings or become misses",
+                                "expected_findings": [
+                                    {
+                                        "issue": "Known mismatch",
+                                        "severity": "ERROR",
+                                        "file": "Client.java",
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                )
+            )
+            gap = CoverageIssue(CoverageReason.UNKNOWN_SCHEMA, "Client.java", 1, "Bounded source")
+            finding = Violation(
+                severity=Severity.ERROR,
+                file="Client.java",
+                line_number=1,
+                line_content="call()",
+                issue="Known mismatch",
+            )
+            detector = StubValidator(
+                ValidationResult(
+                    validator_name="Selected REST check",
+                    violations=(finding,),
+                    coverage=(gap, gap),
+                    failure_reason="Selected REST schema acquisition failed.",
+                )
+            )
+            model = application_model(
+                source_fingerprint="captured",
+                ingestion_failures=("Architecture engine failed.", "Provider engine failed."),
+            )
+            with (
+                patch(
+                    "orchestrator.evaluation.static.engine.build_application_model",
+                    new=AsyncMock(return_value=model),
+                ),
+                patch("orchestrator.evaluation.static.engine.detector_for", return_value=detector),
+            ):
+                report = await evaluate(manifest)
+                detector.outcome = ValidationResult(
+                    validator_name="Selected REST check", failure_reason=model.ingestion_failures[0]
+                )
+                shared_reason = await evaluate(manifest)
+                self.assertEqual(
+                    shared_reason["cases"][0]["failure_reason"], "; ".join(model.ingestion_failures)
+                )
+                detector.outcome = asyncio.CancelledError()
+                with self.assertRaises(asyncio.CancelledError):
+                    await evaluate(manifest)
+            row = report["cases"][0]
+            self.assertEqual(
+                row["failure_reason"],
+                "Architecture engine failed.; Provider engine failed.; Selected REST schema acquisition failed.",
+            )
+            self.assertEqual(row["status"], "INCOMPLETE")
+            self.assertEqual(len(row["actual_findings"]), 1)
+            self.assertEqual(row["actual_findings"][0]["severity"], "ERROR")
+            self.assertEqual(len(row["coverage"]), 2)
+            self.assertEqual(report["counts"]["incomplete_cases"], 1)
+            self.assertEqual(report["counts"]["unevaluated_cases"], 1)
+            for name in (
+                "true_positive",
+                "false_positive",
+                "false_negative",
+                "true_negative_cases",
+            ):
+                self.assertEqual(report["counts"][name], 0)
+            self.assertIsNone(report["precision"])
+            self.assertIsNone(report["recall"])

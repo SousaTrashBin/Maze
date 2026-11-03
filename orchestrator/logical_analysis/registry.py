@@ -1,7 +1,5 @@
 """Logical validator registry, independent of command-line and pipeline APIs."""
 
-from enum import StrEnum
-
 from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contracts.buf_compatibility import (
@@ -35,15 +33,8 @@ from orchestrator.logical_analysis.infrastructure.shared_persistency import (
 )
 
 
-class AnalysisGroup(StrEnum):
-    INFRASTRUCTURE = "infra"
-    CONTRACT = "contract"
-    GRAPH = "graph"
-
-
 def build_validators(
     *,
-    groups: frozenset[AnalysisGroup] = frozenset(AnalysisGroup),
     chain_length: int = 4,
     hub_degree: int = 5,
     include_supporting_checks: bool = False,
@@ -52,41 +43,31 @@ def build_validators(
         raise ValueError("chain_length must be >= 2")
     if hub_degree < 1:
         raise ValueError("hub_degree must be >= 1")
-    validators: list[BaseValidator] = []
-    if AnalysisGroup.INFRASTRUCTURE in groups:
+    validators: list[BaseValidator] = [
+        HardcodedEndpointsValidator(),
+        SharedPersistencyValidator(),
+        SharedLibrariesValidator(),
+        ApiVersioningValidator(),
+        BufCompatibilityValidator(),
+        OpenApiDiffValidator(),
+        ProviderSpecDriftValidator(),
+        RestCompatibilityValidator(),
+    ]
+    if include_supporting_checks:
         validators.extend(
             (
-                HardcodedEndpointsValidator(),
-                SharedPersistencyValidator(),
-                SharedLibrariesValidator(),
+                OpenApiSchemaValidator(),
+                GrpcSchemaValidator(),
+                JsonSchemaValidator(),
+                ControllerLayeringValidator(),
             )
         )
-    if AnalysisGroup.CONTRACT in groups:
-        validators.extend(
-            (
-                ApiVersioningValidator(),
-                BufCompatibilityValidator(),
-                OpenApiDiffValidator(),
-                ProviderSpecDriftValidator(),
-                RestCompatibilityValidator(),
-            )
+    validators.extend(
+        (
+            CyclicDependencyValidator(),
+            MessageChainsValidator(chain_length),
+            HublikeDependencyValidator(hub_degree),
+            ChattyCallsValidator(),
         )
-        if include_supporting_checks:
-            validators.extend(
-                (
-                    OpenApiSchemaValidator(),
-                    GrpcSchemaValidator(),
-                    JsonSchemaValidator(),
-                    ControllerLayeringValidator(),
-                )
-            )
-    if AnalysisGroup.GRAPH in groups:
-        validators.extend(
-            (
-                CyclicDependencyValidator(),
-                MessageChainsValidator(chain_length),
-                HublikeDependencyValidator(hub_degree),
-                ChattyCallsValidator(),
-            )
-        )
+    )
     return tuple(validators)
