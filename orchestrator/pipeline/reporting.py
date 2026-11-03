@@ -13,6 +13,16 @@ from orchestrator.reporting.markdown import MarkdownReporter, prose
 from orchestrator.reporting.terminal import TextReporter
 
 
+def _analysis_complete(reports: Sequence[PillarReport], decision: GateDecision) -> bool:
+    logical = next((r for r in reports if r.pillar is Pillar.LOGICAL), None)
+    return bool(
+        logical
+        and logical.analysis_complete
+        and not decision.operational_failure
+        and not any(r.status is PillarStatus.INCOMPLETE for r in reports)
+    )
+
+
 def render_run(
     reports: Sequence[PillarReport],
     decision: GateDecision,
@@ -26,13 +36,7 @@ def render_run(
     reporter._rule("MAZE · " + target_name, stream)
     logical = next((r for r in reports if r.pillar is Pillar.LOGICAL), None)
     reporter._line(
-        "Run         "
-        + (
-            "Incomplete"
-            if decision.operational_failure
-            or any(r.status is PillarStatus.INCOMPLETE for r in reports)
-            else "Completed"
-        ),
+        "Run         " + ("Completed" if _analysis_complete(reports, decision) else "Incomplete"),
         stream,
         style="bold",
     )
@@ -92,11 +96,7 @@ def write_report(
     payload = {
         "schema_version": 1,
         "target": target_name,
-        "analysis_complete": bool(
-            logical
-            and logical.status in {PillarStatus.PASSED, PillarStatus.FAILED}
-            and not decision.operational_failure
-        ),
+        "analysis_complete": _analysis_complete(reports, decision),
         "coverage_complete": bool(logical and logical.coverage_complete),
         "policy_mode": policy_mode,
         "tool_versions": dict(tool_versions or {}),

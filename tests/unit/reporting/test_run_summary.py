@@ -1,13 +1,16 @@
 """Console run summaries distinguish completion, coverage, gate and enforcement."""
 
+import json
 import unittest
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from orchestrator.core.results import AnalysisReport, ValidationResult
+from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
 from orchestrator.pipeline.models import GateDecision, Pillar, PillarReport, PillarStatus
-from orchestrator.pipeline.reporting import render_run
+from orchestrator.pipeline.reporting import render_run, write_report
+from orchestrator.reporting.grouping import ReportView
 from orchestrator.reporting.terminal import TextReporter
 
 
@@ -108,3 +111,104 @@ class RunSummaryTests(unittest.TestCase):
         self.assertIn("Allowed", text)
         self.assertIn("On", text)
         self.assertNotIn("Reported outcome: PASSED", text)
+
+    def test_terminal_and_json_share_typed_completion_without_completing_unavailable_pillars(self):
+        clean = AnalysisReport((ValidationResult(validator_name="REST"),))
+        error = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="REST",
+                    violations=(
+                        Violation(
+                            severity=Severity.ERROR,
+                            file="Client.java",
+                            line_number=1,
+                            line_content="call()",
+                            issue="Mismatch",
+                        ),
+                    ),
+                ),
+            )
+        )
+        partial = AnalysisReport(
+            (ValidationResult(validator_name="Evolution", skipped_reason="No baseline"),)
+        )
+        logical = PillarReport(
+            Pillar.LOGICAL, PillarStatus.PASSED, "source", "rules", analysis=clean
+        )
+        placeholders = tuple(
+            PillarReport(
+                p,
+                PillarStatus.NOT_IMPLEMENTED,
+                "source",
+                "rules",
+                reason="No analyzer implemented.",
+            )
+            for p in (Pillar.SECURITY, Pillar.ENERGY)
+        )
+        cases = (
+            ("available", logical, placeholders, False, True),
+            (
+                "findings",
+                replace(logical, status=PillarStatus.FAILED, analysis=error),
+                placeholders,
+                False,
+                True,
+            ),
+            ("partial", replace(logical, analysis=partial), placeholders, False, True),
+            (
+                "unavailable",
+                replace(logical, status=PillarStatus.NOT_IMPLEMENTED, analysis=None),
+                placeholders,
+                False,
+                False,
+            ),
+            ("missing-data", replace(logical, analysis=None), placeholders, False, False),
+            ("operational", logical, placeholders, True, False),
+            (
+                "incomplete-peer",
+                logical,
+                (replace(placeholders[0], status=PillarStatus.INCOMPLETE), placeholders[1]),
+                False,
+                False,
+            ),
+        )
+        with TemporaryDirectory() as temporary:
+            for name, current, peers, operational, complete in cases:
+                with self.subTest(case=name):
+                    typed = (current, *peers)
+                    decision = GateDecision(False, (), ("Diagnostic outcome",), operational)
+                    before = [report.to_dict() for report in typed]
+                    saved = []
+                    for view in ReportView:
+                        directory = Path(temporary) / name / view.value
+                        write_report(typed, decision, directory, target_name=name, view=view)
+                        payload = json.loads((directory / "report.json").read_text())
+                        saved.append(payload)
+                        self.assertEqual(payload["analysis_complete"], complete)
+                        self.assertEqual(payload["coverage_complete"], current.coverage_complete)
+                        self.assertEqual(payload["reports"], before)
+                        self.assertEqual(payload["decision"], decision.to_dict())
+                        self.assertEqual(
+                            set(payload),
+                            {
+                                "schema_version",
+                                "target",
+                                "analysis_complete",
+                                "coverage_complete",
+                                "policy_mode",
+                                "tool_versions",
+                                "decision",
+                                "reports",
+                            },
+                        )
+                        text = (directory / "report.txt").read_text()
+                        self.assertIn(
+                            "Run         " + ("Completed" if complete else "Incomplete"), text
+                        )
+                        self.assertTrue((directory / "summary.md").read_text())
+                        for report in payload["reports"][1:]:
+                            self.assertIsNone(report["metrics"])
+                            self.assertEqual(report["results"], [])
+                    self.assertTrue(all(payload == saved[0] for payload in saved))
+                    self.assertEqual([report.to_dict() for report in typed], before)

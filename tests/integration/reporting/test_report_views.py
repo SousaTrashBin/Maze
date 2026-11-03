@@ -345,11 +345,24 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
             decision = DecisionPolicy().evaluate(reports)
             # Render only captured evidence after the original source disappears.
             shutil.rmtree(target)
+            saved = []
             for view in ReportView:
                 directory = target.parent / view.value
                 write_report(reports, decision, directory, target_name="fixture", view=view)
                 serialized = json.loads((directory / "report.json").read_text())
                 self.assertEqual(serialized["reports"], original)
+                saved.append(serialized)
+                self.assertEqual(serialized["decision"], decision.to_dict())
+                self.assertEqual(
+                    serialized["analysis_complete"],
+                    logical.analysis_complete and not decision.operational_failure,
+                )
+                self.assertEqual(serialized["coverage_complete"], logical.coverage_complete)
+                self.assertEqual(len(serialized["reports"]), 3)
+                self.assertEqual(
+                    {report["pillar"] for report in serialized["reports"]},
+                    {pillar.value for pillar in Pillar},
+                )
                 self.assertEqual(DecisionPolicy().evaluate(reports), decision)
                 output = (directory / "report.txt").read_text()
                 for evidence in (
@@ -363,3 +376,5 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("active", output)
                     self.assertIn("╭─", output)
                 self.assertIn("#### ERROR:", (directory / "summary.md").read_text())
+            self.assertTrue(all(payload == saved[0] for payload in saved))
+            self.assertEqual([report.to_dict() for report in reports], original)
