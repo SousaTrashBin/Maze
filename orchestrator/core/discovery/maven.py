@@ -50,10 +50,14 @@ def _items(value: Any) -> list[dict[str, Any]]:
     return value if isinstance(value, list) else [value] if isinstance(value, dict) else []
 
 
-def _read_pom(path: Path) -> dict[str, Any]:
+def _read_pom(path: Path, documents: dict[Path, dict[str, Any]] | None = None) -> dict[str, Any]:
+    if documents is not None and path in documents:
+        return documents[path]
     project = xmltodict.parse(path.read_bytes()).get("project")
     if not isinstance(project, dict):
         raise ValueError(f"Invalid POM: {path}")
+    if documents is not None:
+        documents[path] = project
     return project
 
 
@@ -68,12 +72,17 @@ def _expand(value: str | None, properties: Mapping[str, str]) -> str:
 
 
 def load_project(
-    path: TargetPath, seen: frozenset[Path] = frozenset(), root: Path | None = None
+    path: TargetPath,
+    seen: frozenset[Path] = frozenset(),
+    root: Path | None = None,
+    *,
+    documents: dict[Path, dict[str, Any]] | None = None,
 ) -> MavenProject:
     path = Path(path).resolve()
     if path in seen:
         raise ValueError(f"Circular parent POM chain: {path}")
-    project = _read_pom(path)
+    documents = {} if documents is None else documents
+    project = _read_pom(path, documents)
     parent = project.get("parent") or {}
     inherited: MavenProject | None = None
     relative = parent.get("relativePath", "../pom.xml")
@@ -82,14 +91,14 @@ def load_project(
         if parent_path.is_dir():
             parent_path /= "pom.xml"
         if parent_path.is_file() and (root is None or parent_path.is_relative_to(root)):
-            candidate = _read_pom(parent_path)
+            candidate = _read_pom(parent_path, documents)
             candidate_group = candidate.get("groupId") or (candidate.get("parent") or {}).get(
                 "groupId"
             )
             if candidate.get("artifactId") == parent.get(
                 "artifactId"
             ) and candidate_group == parent.get("groupId"):
-                inherited = load_project(parent_path, seen | {path}, root)
+                inherited = load_project(parent_path, seen | {path}, root, documents=documents)
     properties = {
         **(inherited.properties if inherited else {}),
         **(project.get("properties") or {}),
@@ -161,10 +170,11 @@ def projects(
 
 
 def _projects(directory: Path) -> Iterator[tuple[Path, MavenProject]]:
+    documents: dict[Path, dict[str, Any]] = {}
     for path in sorted(directory.rglob("pom.xml")):
         if any(
             part in {".git", ".github", ".venv", "node_modules", "target", "build", "tests", "test"}
             for part in path.relative_to(directory).parts
         ):
             continue
-        yield path, load_project(path, root=directory)
+        yield path, load_project(path, root=directory, documents=documents)

@@ -1,6 +1,7 @@
 """Bounded proto3 contract parser; never invokes protoc or resolves imports."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -202,9 +203,12 @@ class _Parser:
         return ProtoService(name, tuple(methods))
 
 
-def parse_proto(path: Path, relative: str, owner: str) -> ProtoParseResult:
+def parse_proto(
+    path: Path, relative: str, owner: str, *, text: str | None = None
+) -> ProtoParseResult:
     """Return typed facts or explicit coverage for unsupported source grammar."""
-    text = path.read_text(encoding="utf-8")
+    if text is None:
+        text = path.read_text(encoding="utf-8")
     parser: _Parser | None = None
     try:
         parser = _Parser(text)
@@ -279,15 +283,27 @@ class ProtoBundle:
     found: bool
 
 
-def extract_protobuf(target: Path, inventory: tuple[Service, ...] | None = None) -> ProtoBundle:
-    """Read existing contracts once, retaining explicit unsupported coverage."""
+def extract_protobuf(
+    target: Path,
+    inventory: tuple[Service, ...] | None = None,
+    *,
+    source_files: Mapping[str, str] | None = None,
+) -> ProtoBundle:
+    """Parse captured text or standalone files, retaining bounded coverage."""
     target = target.resolve()
     inventory = discover_services(target) if inventory is None else inventory
     contracts = []
     coverage = []
     found = False
-    for path in sorted(target.rglob("*.proto")):
-        relative = path.relative_to(target)
+    paths = (
+        sorted((name for name in source_files if name.endswith(".proto")), key=Path)
+        if source_files is not None
+        else [path.relative_to(target).as_posix() for path in sorted(target.rglob("*.proto"))]
+    )
+    for name in paths:
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError("Protobuf input must be source-relative without traversal")
         if any(p in IGNORED or p.startswith(".") for p in relative.parts):
             continue
         found = True
@@ -302,7 +318,12 @@ def extract_protobuf(target: Path, inventory: tuple[Service, ...] | None = None)
                 )
             )
             continue
-        parsed = parse_proto(path, relative.as_posix(), service)
+        parsed = parse_proto(
+            target / relative,
+            name,
+            service,
+            text=source_files[name] if source_files is not None else None,
+        )
         coverage.extend(parsed.coverage)
         if parsed.contract is not None:
             contracts.append(parsed.contract)

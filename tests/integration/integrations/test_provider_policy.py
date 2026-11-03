@@ -117,3 +117,49 @@ class ProviderPolicyTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(
                 any("prefix is unresolved" in issue.detail for issue in model.contract_coverage)
             )
+
+    async def test_provider_selection_reuses_inventory_and_final_configuration_once(self):
+        from orchestrator.core.contracts.generation import selected_generation_requests
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = self.fixture(Path(directory).resolve())
+            selections = []
+
+            def select(root, services, cache, **kwargs):
+                self.assertIn("inventory", kwargs)
+                self.assertIs(kwargs["inventory"], cache.inventories[root])
+                self.assertIn("configuration", kwargs)
+                with (
+                    patch(
+                        "orchestrator.core.discovery.inventory.project_inventory",
+                        side_effect=AssertionError("No provider discovery"),
+                    ),
+                    patch(
+                        "orchestrator.core.discovery.config.read_config",
+                        side_effect=AssertionError("Use selected configuration"),
+                    ),
+                ):
+                    result = selected_generation_requests(root, services, cache, **kwargs)
+                selections.append((kwargs["configuration"], result))
+                return result
+
+            with patch(
+                "orchestrator.pipeline.ingestion.selected_generation_requests",
+                side_effect=select,
+            ):
+                model = await build_application_model(
+                    target, deployment_context=target / "context.json"
+                )
+            self.assertEqual(len(selections), 1)
+            configuration, (_, requests, _) = selections[0]
+            self.assertEqual(configuration, model.configuration)
+            with self.assertRaises(TypeError):
+                model.configuration["producer"]["server.servlet.context-path"] = "/changed"
+            self.assertTrue(model.generated_contracts, model.provider_failure)
+            request = next(r for r in requests if r.service == "producer")
+            self.assertEqual(
+                (request.framework, request.context_path, request.profile),
+                ("spring", "/api", "prod"),
+            )
+            owned = next(i.sources for i in model.java_inputs if i.service == request.service)
+            self.assertEqual(request.sources, tuple(i.path for i in owned))

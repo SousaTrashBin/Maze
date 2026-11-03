@@ -16,19 +16,19 @@ from orchestrator.core.application import (
     MavenModule,
     ProtoDeclarationFact,
 )
-from orchestrator.core.capture import CapturedInputs, capture
-from orchestrator.core.communication.http import extract_rest, with_java_facts
+from orchestrator.core.capture import CapturedInputs, _inventory, capture
+from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
 from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.communication.topology import extract_topology
 from orchestrator.core.contracts.buf import BufFacts, extract_buf
 from orchestrator.core.contracts.generation import (
     generate_contracts,
     generation_coverage,
-    generation_selection_coverage,
+    selected_generation_requests,
 )
 from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
 from orchestrator.core.contracts.openapi_schema import effective_operation_paths
-from orchestrator.core.contracts.protobuf import extract_protobuf
+from orchestrator.core.contracts.protobuf import ProtoBundle, extract_protobuf
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.config import CONFIG_NAMES, read_config
@@ -47,11 +47,16 @@ from orchestrator.core.java.models import JavaEndpoint
 from orchestrator.core.persistence.databases import extract_databases
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.source import rule_path
-from orchestrator.core.tooling.execution import execution_scope, verify_timing_location
+from orchestrator.core.tooling.execution import (
+    CURRENT_EXECUTION,
+    Execution,
+    execution_scope,
+    verify_timing_location,
+)
 from orchestrator.core.tooling.semgrep import run_semgrep_many
-from orchestrator.core.tooling.toolchain import tool_versions
+from orchestrator.core.tooling.toolchain import tool_versions, verify_tools
 
-RULES = ("infra-rules.yml", "persistency-rules.yml", "graph-rules.yml")
+RULES = ("infra-rules.yml", "persistency-rules.yml")
 
 
 def rules_fingerprint() -> str:
@@ -77,9 +82,7 @@ def _deployment(
     candidates = deployment_selections(root)
     if not candidates:
         return None, ()
-    if len(candidates) != 1 or any(
-        not limit.startswith("Inventory candidate only;") for limit in candidates[0].limits
-    ):
+    if len(candidates) != 1 or not candidates[0].automatic_context_eligible:
         return None, (
             CoverageIssue(
                 CoverageReason.UNSUPPORTED,
@@ -199,18 +202,28 @@ def _provider_endpoints(cache: ExtractionCache) -> tuple[JavaEndpoint, ...]:
     return tuple(dict.fromkeys(endpoints))
 
 
-async def _extract(
+async def _extract_facts(
     root: Path, captured: CapturedInputs, deployment: str | None = None
 ) -> ApplicationModel:
-    cache = ExtractionCache(root, analysis_basis=AnalysisBasis.SOURCE)
-    inventory = project_inventory(root, cache=cache).modules
+    cache = ExtractionCache(
+        root,
+        execution=CURRENT_EXECUTION.get() or Execution(),
+        analysis_basis=AnalysisBasis.SOURCE,
+        configurations={},
+        captured_hashes=captured.file_hashes,
+    )
+    source_files = captured.text
+    proto_files = {name: text for name, text in source_files.items() if name.endswith(".proto")}
+    inventory = project_inventory(root, cache=cache)
     deployment_coverage: tuple[CoverageIssue, ...]
     if deployment is not None:
         cache.deployment_context = load_context(root, root / deployment)
         deployment_coverage = ()
     else:
         try:
-            cache.deployment_context, deployment_coverage = _deployment(root, cache, inventory)
+            cache.deployment_context, deployment_coverage = _deployment(
+                root, cache, inventory.modules
+            )
         except ValueError:
             cache.deployment_context = None
             deployment_coverage = (
@@ -236,7 +249,9 @@ async def _extract(
             relationships=(*relationships, *routes.relationships),
         )
     cache.java_services = services
-    cache.java_inputs = source_inputs(root, services)
+    cache.java_inputs = source_inputs(
+        root, services, inventory=inventory, file_hashes=captured.file_hashes
+    )
     with execution_scope(cache.execution):
         await run_semgrep_many(root, tuple(rule_path(rule) for rule in RULES), cache=cache)
         java = await extract_java(root, services, cache=cache)
@@ -244,26 +259,30 @@ async def _extract(
         cache.rest = replace(cache.rest, coverage=(*cache.rest.coverage, *source_limitations(root)))
         repository = OpenApiSpecRepository(cache=cache)
         specs = repository.load(root)
+        configuration = {item.root: read_config(root / item.root, cache=cache) for item in services}
+        generation_input, requests, selection_coverage = selected_generation_requests(
+            root, services, cache, inventory=inventory, configuration=configuration
+        )
         failures = []
         provider_failure = None
         try:
-            cache.generated_contracts = await generate_contracts(root, services, cache=cache)
+            cache.generated_contracts = await generate_contracts(
+                root, services, cache=cache, manifest=generation_input, requests=requests
+            )
         except Exception as exc:
             provider_failure = f"Provider extraction failed ({type(exc).__name__}): {exc}"
             failures.append(provider_failure)
         contract_coverage = (
             *repository.coverage,
             *(generation_coverage(item) for item in cache.generated_contracts),
-            *generation_selection_coverage(
-                services, frozenset(item.service for item in cache.generated_contracts), cache
-            ),
+            *selection_coverage,
         )
         cache.resilience = extract_resilience(root, services, java, cache.rest, cache=cache)
         graph = await extract_topology(root, services, cache.rest, java, cache=cache)
         if cache.topology_failure:
             failures.append(cache.topology_failure)
         databases = await extract_databases(root, services, cache=cache)
-        protobuf = extract_protobuf(root, services)
+        protobuf = extract_protobuf(root, services, source_files=proto_files)
         buf_failure = None
         try:
             buf = await extract_buf(root, services)
@@ -275,12 +294,9 @@ async def _extract(
             buf = BufFacts(
                 coverage=(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, buf_failure),)
             )
-    source_files = captured.text
     declarations = []
-    for file, content in source_files.items():
-        if not file.endswith(".proto") or any(
-            part.startswith(".") or part in {"tests", "test"} for part in Path(file).parts
-        ):
+    for file, content in proto_files.items():
+        if any(part.startswith(".") or part in {"tests", "test"} for part in Path(file).parts):
             continue
         parsed = ProtoDeclarations.parse(content)
         service = next((item for item in services if item.name == owner(file, services)), None)
@@ -294,9 +310,14 @@ async def _extract(
             )
         )
     hardcoded = []
-    for finding in cache.scans["infra-rules.yml"].findings:
+    findings = cache.scans["infra-rules.yml"].findings
+    probe_lines = {
+        relative: local_probe_lines(relative, source_files.get(relative, ""))
+        for relative in dict.fromkeys(f.path.relative_to(root).as_posix() for f in findings)
+    }
+    for finding in findings:
         relative = finding.path.relative_to(root).as_posix()
-        if finding.line in local_probe_lines(relative, source_files.get(relative, "")):
+        if finding.line in probe_lines[relative]:
             continue
         violation = finding.to_violation(relative_to=root)
         hardcoded.append(
@@ -349,10 +370,7 @@ async def _extract(
         resilience=cache.resilience,
         source_files=source_files,
         configuration=MappingProxyType(
-            {
-                item.root: MappingProxyType(read_config(root / item.root, cache=cache))
-                for item in services
-            }
+            {name: MappingProxyType(values) for name, values in configuration.items()}
         ),
         databases=databases,
         hardcoded_endpoints=tuple(hardcoded),
@@ -366,7 +384,7 @@ async def _extract(
         ingestion_failures=tuple(failures),
         buf_failure=buf_failure,
         topology_failure=cache.topology_failure,
-        application_inventory=inventory,
+        application_inventory=inventory.modules,
         source_fingerprint=captured.fingerprint,
         source_revision=captured.revision,
         target_name=captured.name,
@@ -374,6 +392,61 @@ async def _extract(
         rule_fingerprint=rules_fingerprint(),
         tool_versions=MappingProxyType(dict(tool_versions())),
     )
+
+
+async def _extract(
+    root: Path, captured: CapturedInputs, deployment: str | None = None
+) -> ApplicationModel:
+    try:
+        model = await _extract_facts(root, captured, deployment)
+    except Exception as exc:
+        if not captured.coverage:
+            raise
+        failure = (
+            f"Extraction failed ({type(exc).__name__}); captured inputs include unusable text."
+        )
+        model = ApplicationModel(
+            services=(),
+            calls=(),
+            contracts=(),
+            modules=(),
+            rest=RestExtraction(()),
+            protobuf=ProtoBundle((), (), False),
+            source_files=captured.text,
+            source_fingerprint=captured.fingerprint,
+            source_revision=captured.revision,
+            target_name=captured.name,
+            repository_url=captured.repository_url,
+            rule_fingerprint=rules_fingerprint(),
+            tool_versions=MappingProxyType(dict(tool_versions())),
+            provider_failure=failure,
+            topology_failure=failure,
+            buf_failure=failure,
+            ingestion_failures=(failure,),
+        )
+    return replace(
+        model,
+        coverage=(*model.coverage, *captured.coverage),
+        ingestion_failures=(
+            *model.ingestion_failures,
+            *(f"{issue.file}: {issue.detail}" for issue in captured.coverage),
+        ),
+    )
+
+
+def _verify_capture(root: Path, captured: CapturedInputs) -> None:
+    if root.resolve() != root or not root.is_dir():
+        raise ValueError("Captured source changed during extraction")
+    before = _inventory(root)
+    if (
+        before.keys() != captured.file_hashes.keys()
+        or any(
+            hashlib.sha256((root / name).read_bytes()).hexdigest() != expected
+            for name, expected in captured.file_hashes.items()
+        )
+        or _inventory(root) != before
+    ):
+        raise ValueError("Captured source changed during extraction")
 
 
 async def build_application_model(
@@ -389,7 +462,10 @@ async def build_application_model(
         selected = path.relative_to(target).as_posix()
     current = capture(target)
     previous = capture(baseline) if baseline is not None else None
-    with tempfile.TemporaryDirectory(prefix="maze-captured-") as temporary:
+    with (
+        execution_scope(Execution()) as execution,
+        tempfile.TemporaryDirectory(prefix="maze-captured-") as temporary,
+    ):
         root = Path(temporary).resolve() / "candidate"
         root.mkdir()
         current.materialize(root)
@@ -405,7 +481,7 @@ async def build_application_model(
                 baseline_fingerprint=previous.fingerprint,
                 baseline_contracts=old.contracts,
                 baseline_generated_contracts=old.generated_contracts,
-                baseline_contract_coverage=old.contract_coverage,
+                baseline_contract_coverage=(*old.contract_coverage, *previous.coverage),
                 buf=replace(
                     model.buf,
                     baseline_images=old.buf.images,
@@ -417,4 +493,7 @@ async def build_application_model(
                     *("Baseline: " + error for error in old.ingestion_failures),
                 ),
             )
+            _verify_capture(old_root, previous)
+        _verify_capture(root, current)
+        verify_tools(execution)
     return model

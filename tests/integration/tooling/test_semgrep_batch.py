@@ -10,6 +10,7 @@ from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.source import rule_path
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.semgrep import run_semgrep, run_semgrep_many
+from orchestrator.pipeline.ingestion import RULES
 from orchestrator.pipeline.ingestion import build_application_model as prepare
 from tests.support.applications import autooas_subject, microservices
 from tests.support.environment import tool_environment
@@ -44,10 +45,8 @@ class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(preparations[0], preparations[1])
 
     async def test_batch_matches_individual_scans_and_populates_cache(self):
-        rules = tuple(
-            rule_path(name)
-            for name in ("infra-rules.yml", "persistency-rules.yml", "graph-rules.yml")
-        )
+        self.assertEqual(RULES, ("infra-rules.yml", "persistency-rules.yml"))
+        rules = tuple(rule_path(name) for name in RULES)
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             separate = {rule.name: await run_semgrep(target, rule) for rule in rules}
             cache = ExtractionCache(target)

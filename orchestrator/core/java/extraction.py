@@ -91,10 +91,10 @@ async def extract_java(
                 cache.java_services = services
                 cache.java_inputs = inputs
                 cache.java_fingerprint = ()
-                verify_inputs(target, inputs, services)
+                verify_inputs(target, inputs, services, file_hashes=cache.captured_hashes)
                 cache.java = await _extract_java(target, services, inputs, cache=cache)
                 cache.java_fingerprint = identity
-            else:
+            elif cache.captured_hashes is None:
                 verify_inputs(target, inputs, services)
             return cache.java
     verify_inputs(target, inputs, services)
@@ -164,7 +164,8 @@ async def _extract_java(
         clients.extend(facts.clients)
         customizations.extend(facts.customizations)
         source_methods.extend(facts.source_methods)
-    verify_inputs(target, inputs, services)
+    if cache is None or cache.target != target or cache.captured_hashes is None:
+        verify_inputs(target, inputs, services)
     return JavaFacts(
         tuple(dtos),
         tuple(responses),
@@ -194,7 +195,8 @@ def source_witness_facts(
         return cache.witness_java
     files = files | cache.witness_java_files
     inputs = cache.java_inputs if cache.java_inputs is not None else source_inputs(root, services)
-    verify_inputs(root, inputs, services)
+    captured_hashes = cache.captured_hashes if cache.target == root else None
+    verify_inputs(root, inputs, services, file_hashes=captured_hashes)
     methods: list[JavaSourceMethod] = []
     calls: list[JavaHttpCall] = []
     endpoints: list[JavaEndpoint] = []
@@ -241,7 +243,8 @@ def source_witness_facts(
         methods.extend(facts.source_methods)
         calls.extend(facts.http_calls)
         endpoints.extend(facts.endpoints)
-    verify_inputs(root, inputs, services)
+    if captured_hashes is None:
+        verify_inputs(root, inputs, services)
     cache.witness_java = JavaFacts(
         http_calls=tuple(calls), source_methods=tuple(methods), endpoints=tuple(endpoints)
     )

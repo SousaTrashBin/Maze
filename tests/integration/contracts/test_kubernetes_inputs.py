@@ -1,6 +1,7 @@
 """One selected Kubernetes context supplies existing provider-generation contracts."""
 
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +9,10 @@ from unittest.mock import patch
 
 import yaml
 
+from orchestrator.core.discovery.config import read_config
+from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.ingestion import build_application_model
+from orchestrator.pipeline.models import Pillar
 from tests.support.environment import tool_environment
 
 
@@ -206,7 +210,39 @@ class KubernetesPreparationTests(unittest.IsolatedAsyncioTestCase):
                     sort_keys=False,
                 )
             )
-            model = await build_application_model(source)
+            observed = []
+
+            def configuration(directory, *, cache=None):
+                values = read_config(directory, cache=cache)
+                self.assertIsNotNone(cache.configurations)
+                key = (directory.relative_to(cache.target).as_posix(), cache.deployment_context)
+                self.assertEqual(cache.configurations[key], values)
+                observed.append((cache.deployment_context, dict(values)))
+                return values
+
+            with patch("orchestrator.pipeline.ingestion.read_config", side_effect=configuration):
+                model = await build_application_model(source)
             self.assertTrue(model.generated_contracts, model.provider_failure)
             self.assertEqual(model.generated_contracts[0].context_path, "/mounted")
             self.assertFalse(list(source.rglob("*.class")))
+            self.assertEqual(len(observed), 1)
+            final_context, values = observed[0]
+            self.assertEqual(final_context.services, model.deployment.services)
+            self.assertEqual(final_context.routes, model.deployment.routes)
+            self.assertEqual(model.configuration["."], values)
+            expected = (await analyze(model, Pillar.LOGICAL)).to_dict()
+            shutil.rmtree(source)
+            with (
+                patch(
+                    "orchestrator.core.discovery.config.read_config",
+                    side_effect=AssertionError("Model-only analysis"),
+                ),
+                patch.dict(
+                    os.environ,
+                    {"SERVER_SERVLET_CONTEXT_PATH": "/host", "SPRING_PROFILES_ACTIVE": "host"},
+                ),
+            ):
+                report = await analyze(model, Pillar.LOGICAL)
+            self.assertEqual(report.to_dict(), expected)
+            self.assertNotIn("private-config-value", str(report.to_dict()))
+            self.assertEqual(model.configuration["."], values)

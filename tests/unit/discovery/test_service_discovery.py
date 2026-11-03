@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.config import read_config
@@ -58,3 +59,108 @@ class ServiceDiscoveryTests(unittest.TestCase):
             (target / "accounts" / "application.yaml").write_text("spring: [\n")
             with self.assertRaises(ValueError):
                 read_config(target / "accounts")
+
+    def test_cached_inventory_and_parent_poms_are_reused_without_narrowing_services(self):
+        from collections import Counter
+
+        from orchestrator.core.analysis.cache import ExtractionCache
+        from orchestrator.core.discovery.inventory import ModuleRole, project_inventory
+        from orchestrator.core.discovery.maven import projects
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "pom.xml").write_text(
+                "<project><groupId>example</groupId><artifactId>parent</artifactId>"
+                "<version>1</version><packaging>pom</packaging>"
+                "<properties><shared.name>shared</shared.name><lib.version>1.2.3</lib.version></properties>"
+                "</project>"
+            )
+            for name in ("api", "shared", "unknown"):
+                java = root / name / "src/main/java"
+                java.mkdir(parents=True)
+                dependency = (
+                    "<dependencies><dependency><groupId>example</groupId>"
+                    "<artifactId>${shared.name}</artifactId><version>${lib.version}</version>"
+                    "</dependency></dependencies>"
+                    if name == "api"
+                    else ""
+                )
+                (root / name / "pom.xml").write_text(
+                    "<project><parent><groupId>example</groupId><artifactId>parent</artifactId>"
+                    f"<version>1</version></parent><artifactId>{name}</artifactId>{dependency}</project>"
+                )
+            source = root / "api/src/main/java/Application.java"
+            source.write_text(
+                "@org.springframework.boot.autoconfigure.SpringBootApplication class Application {}"
+            )
+            (root / "compose.yaml").write_text("services:\n  shared: {build: ./shared}\n")
+            cache = ExtractionCache(root)
+            raw_read, text_read = Path.read_bytes, Path.read_text
+            reads, source_reads = [], []
+
+            def read(path):
+                reads.append(path)
+                return raw_read(path)
+
+            def text(path, *args, **kwargs):
+                source_reads.append(path)
+                return text_read(path, *args, **kwargs)
+
+            with patch.object(Path, "read_bytes", read), patch.object(Path, "read_text", text):
+                inventory = project_inventory(root, cache=cache)
+                self.assertIs(project_inventory(root, cache=cache), inventory)
+                self.assertEqual(
+                    {s.root for s in discover_services(root, cache=cache)}, {"api", "unknown"}
+                )
+                self.assertEqual(
+                    {s.root for s in discover_services(root, cache=cache)}, {"api", "unknown"}
+                )
+                parsed = dict(projects(root, cache=cache))
+            self.assertEqual(Counter(reads), Counter(root.rglob("pom.xml")))
+            self.assertEqual(source_reads.count(source), 1)
+            modules = {m.root: m for m in inventory.modules}
+            self.assertEqual(
+                {name: module.role for name, module in modules.items()},
+                {
+                    ".": ModuleRole.AGGREGATOR,
+                    "api": ModuleRole.APPLICATION,
+                    "shared": ModuleRole.LIBRARY,
+                    "unknown": ModuleRole.UNKNOWN,
+                },
+            )
+            self.assertEqual(modules["api"].project_dependencies, ("shared",))
+            self.assertEqual(modules["shared"].consuming_applications, ("api",))
+            self.assertEqual(parsed[root / "api/pom.xml"].dependencies[0].version, "1.2.3")
+            self.assertEqual(
+                {s.root for s in discover_services(root)}, {"api", "shared", "unknown"}
+            )
+
+    def test_inventory_caches_are_root_local_and_direct_calls_remain_fresh(self):
+        from orchestrator.core.analysis.cache import ExtractionCache
+        from orchestrator.core.discovery.inventory import project_inventory
+
+        with tempfile.TemporaryDirectory() as directory:
+            roots = [Path(directory) / name for name in ("candidate", "baseline")]
+            for root, version in zip(roots, ("3.4.1", "3.5.9"), strict=True):
+                root.mkdir()
+                (root / "build.gradle.kts").write_text(
+                    f'plugins {{ id("org.springframework.boot") version "{version}" }}'
+                )
+            candidate, baseline = roots
+            current_cache, old_cache = ExtractionCache(candidate), ExtractionCache(baseline)
+            current = project_inventory(candidate, cache=current_cache)
+            old = project_inventory(baseline, cache=old_cache)
+            self.assertEqual(current.modules[0].framework_version, "3.4.1")
+            self.assertEqual(old.modules[0].framework_version, "3.5.9")
+            other_root = project_inventory(baseline, cache=current_cache)
+            self.assertEqual(other_root, old)
+            self.assertIsNot(other_root, old)
+            self.assertIs(project_inventory(baseline, cache=current_cache), other_root)
+            self.assertIs(project_inventory(candidate, cache=current_cache), current)
+            self.assertIs(project_inventory(baseline, cache=old_cache), old)
+            self.assertIsNot(current, old)
+            (candidate / "build.gradle.kts").write_text(
+                'plugins { id("org.springframework.boot") version "3.6.0" }'
+            )
+            self.assertEqual(project_inventory(candidate).modules[0].framework_version, "3.6.0")
+            self.assertEqual(current.modules[0].framework_version, "3.4.1")

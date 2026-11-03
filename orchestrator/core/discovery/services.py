@@ -6,7 +6,6 @@ from pathlib import Path
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.discovery.compose import read_compose
-from orchestrator.core.discovery.maven import projects
 
 IGNORED = frozenset(
     {
@@ -62,10 +61,7 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
         )
     if not source_basis and cache is not None and cache.deployment_context is not None:
         libraries.difference_update(s.root for s in cache.deployment_context.services)
-    roots = {
-        path.parent for path, project in projects(target, cache=cache) if project.packaging != "pom"
-    }
-    roots.update(target / module.root for module in modules)
+    roots = {target / module.root for module in modules}
     if not source_basis:
         roots.update(
             target / service.root

@@ -12,6 +12,7 @@ from unittest.mock import patch
 from orchestrator.core.contracts.generation import (
     GenerationEngine,
     generate_contracts,
+    generation_requests,
 )
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.integrations.autooas import generate_autooas
@@ -110,6 +111,10 @@ class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             manifest = subject(root)
+            identity, requests = generation_requests(root, discover_services(root), manifest)
+            self.assertEqual(len(identity.sha256), 64)
+            self.assertEqual({r.service for r in requests}, {"spring", "quarkus"})
+            self.assertTrue(all(not r.dependencies for r in requests))
             config = json.loads(manifest.read_text())
             config["services"]["spring"]["sources"] = ["quarkus/src/main/java"]
             manifest.write_text(json.dumps(config))
@@ -156,3 +161,45 @@ class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         tool_command("autooas")
                     path.write_bytes(data)
                 self.assertEqual(tool_command("autooas"), command)
+
+    async def test_invocation_trust_is_reused_and_final_source_tamper_is_rejected(self):
+        from orchestrator.core.tooling.execution import Execution, execution_scope
+        from orchestrator.core.tooling.toolchain import source_tool_identity, verify_tools
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            subject(source)
+            tools = root / ".tools"
+            tools.mkdir()
+            shutil.copyfile(TOOLS / "installation.json", tools / "installation.json")
+            shutil.copytree(TOOLS / "autooas", tools / "autooas")
+            execution = Execution()
+            with (
+                patch("orchestrator.core.tooling.toolchain.TOOLS", tools),
+                patch(
+                    "orchestrator.core.tooling.toolchain.source_tool_identity",
+                    wraps=source_tool_identity,
+                ) as identity,
+            ):
+                with execution_scope(execution):
+                    first = await generate_autooas(
+                        source, ("spring/src/main/java",), "spring", "/", "default"
+                    )
+                    second = await generate_autooas(
+                        source, ("spring/src/main/java",), "spring", "/", "default"
+                    )
+                    self.assertEqual(first, second)
+                    self.assertEqual(identity.call_count, 1)
+                    verify_tools(execution)
+                    self.assertEqual(identity.call_count, 2)
+                    changed = (
+                        tools / "autooas/source/src/main/java/at/aau/serg/parsers/MazeMain.java"
+                    )
+                    changed.write_bytes(
+                        changed.read_bytes() + b"\n// tool changed during invocation\n"
+                    )
+                    with self.assertRaises(ScanError):
+                        verify_tools(execution)
+                with execution_scope(execution), self.assertRaises(ScanError):
+                    tool_command("autooas")

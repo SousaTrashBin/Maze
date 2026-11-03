@@ -26,12 +26,19 @@ def positive_environment(name: str, default: int | None = None) -> int | None:
     return parsed
 
 
+@dataclass(frozen=True, slots=True)
+class ValidatedTool:
+    command: tuple[str, ...]
+    identity: str
+
+
 @dataclass(slots=True)
 class Execution:
     workers: int | None = field(
         default_factory=lambda: positive_environment("MAZE_ANALYZER_WORKERS")
     )
     semaphore: asyncio.Semaphore | None = field(init=False)
+    validated_tools: dict[str, ValidatedTool] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
         if self.workers is not None and self.workers < 1:
@@ -45,12 +52,15 @@ CURRENT_EXECUTION: ContextVar[Execution | None] = ContextVar("execution", defaul
 
 @contextmanager
 def execution_scope(execution: Execution | None = None) -> Iterator[Execution]:
-    selected = execution or CURRENT_EXECUTION.get() or Execution()
+    parent = CURRENT_EXECUTION.get()
+    selected = execution or parent or Execution()
     token = CURRENT_EXECUTION.set(selected)
     try:
         yield selected
     finally:
         CURRENT_EXECUTION.reset(token)
+        if selected is not parent:
+            selected.validated_tools.clear()
 
 
 def verify_timing_location(root: Path) -> None:

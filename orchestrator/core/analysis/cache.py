@@ -11,6 +11,8 @@ from orchestrator.core.analysis.basis import AnalysisBasis
 from orchestrator.core.tooling.execution import Execution
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import networkx as nx
 
     from orchestrator.core.application import ContractDocument
@@ -21,6 +23,7 @@ if TYPE_CHECKING:
     from orchestrator.core.contracts.protobuf import ProtoBundle
     from orchestrator.core.coverage import CoverageIssue
     from orchestrator.core.discovery.deployment import DeploymentContext
+    from orchestrator.core.discovery.inventory import ProjectInventory
     from orchestrator.core.discovery.maven import MavenProject
     from orchestrator.core.discovery.services import Service
     from orchestrator.core.integrations.code2dfd import ArchitectureExtraction
@@ -37,6 +40,12 @@ class ExtractionCache:
     analysis_basis: AnalysisBasis = AnalysisBasis.SOURCE
     scans: dict[str, SemgrepScan] = field(default_factory=dict)
     maven: dict[Path, tuple[tuple[Path, MavenProject], ...]] = field(default_factory=dict)
+    inventories: dict[Path, ProjectInventory] = field(default_factory=dict)
+    # Only ingestion enables reuse for its immutable captured root.
+    configurations: dict[tuple[str, DeploymentContext | None], Mapping[str, str]] | None = field(
+        default=None, kw_only=True
+    )
+    captured_hashes: Mapping[str, str] | None = field(default=None, kw_only=True)
     specs: dict[Path, dict[str, dict[str, Any]]] = field(default_factory=dict)
     spec_paths: dict[Path, dict[str, tuple[str, ...]]] = field(default_factory=dict)
     rest: RestExtraction | None = None
@@ -64,11 +73,16 @@ class ExtractionCache:
         self.target = self.target.resolve()
 
     def verify_java_context(self) -> None:
-        """Cached derived facts must not hide changed dependency or source inputs."""
+        """Validate live inputs or captured metadata before reusing Java facts."""
         if self.java_inputs is not None:
             from orchestrator.core.java.inputs import verify_inputs
 
-            verify_inputs(self.target, self.java_inputs, self.java_services)
+            if self.captured_hashes is None:
+                verify_inputs(self.target, self.java_inputs, self.java_services)
+            elif tuple(i.service for i in self.java_inputs) != tuple(
+                service.name for service in self.java_services
+            ):
+                raise ValueError("Java source service inventory is inconsistent")
             if self.java_fingerprint and self.java_fingerprint != tuple(
                 i.fingerprint for i in self.java_inputs
             ):

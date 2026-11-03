@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import yaml
@@ -153,6 +154,15 @@ def _yaml_pairs(text: str) -> Iterator[tuple[str, str]]:
 def read_config(directory: TargetPath, *, cache: ExtractionCache | None = None) -> dict[str, str]:
     directory = Path(directory).resolve()
     context = current_context(directory, cache=cache)
+    if cache is None or cache.configurations is None or not directory.is_relative_to(cache.target):
+        return _read_config(directory, context)
+    key = (directory.relative_to(cache.target).as_posix(), context)
+    if key not in cache.configurations:
+        cache.configurations[key] = MappingProxyType(_read_config(directory, context))
+    return dict(cache.configurations[key])
+
+
+def _read_config(directory: Path, context: DeploymentContext | None) -> dict[str, str]:
     selected = context.service_for(directory) if context else None
     if context is not None and selected is not None:
         return selected_config(context, selected)

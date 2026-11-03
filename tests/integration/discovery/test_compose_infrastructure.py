@@ -110,7 +110,21 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             (root / "logs.yaml").write_text(
                 "data: |\n  # Example: 10.244.1.3:40537\n  # GET 127.0.0.1:38266\n"
             )
-            result = await HardcodedEndpointsValidator().validate(await captured_model(root))
+            from collections import Counter
+
+            from orchestrator.core.analysis.probes import local_probe_lines
+
+            parsed_files = []
+
+            def probes(relative, text):
+                parsed_files.append(relative)
+                return local_probe_lines(relative, text)
+
+            with patch("orchestrator.pipeline.ingestion.local_probe_lines", side_effect=probes):
+                result = await HardcodedEndpointsValidator().validate(await captured_model(root))
+            self.assertEqual(set(Counter(parsed_files).values()), {1})
+            self.assertIn("compose.yml", parsed_files)
+            self.assertIn("prometheus.yml", parsed_files)
             self.assertEqual(len(result.violations), 2)
             self.assertTrue(any("10.1.2.3" in v.line_content for v in result.violations))
             self.assertTrue(any("10.1.2.4" in v.line_content for v in result.violations))
@@ -203,3 +217,37 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(result.violations, bare.violations)
             self.assertEqual(AnalysisReport((result,)).exit_code, AnalysisReport((bare,)).exit_code)
+
+    async def test_ingestion_native_proto_uses_the_captured_text_inventory(self):
+        from orchestrator.core.contracts.protobuf import extract_protobuf
+
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
+            root = Path(temporary).resolve()
+            app = root / "app"
+            app.mkdir()
+            (app / "build.gradle").write_text("// source-only marker")
+            source = app / "schema.proto"
+            source.write_text('syntax="proto3"; package sample; message Item { string id=1; }')
+            calls = []
+
+            def extract(target, services, **kwargs):
+                self.assertIn("source_files", kwargs)
+                self.assertEqual(kwargs["source_files"], {"app/schema.proto": source.read_text()})
+                with (
+                    patch.object(Path, "rglob", side_effect=AssertionError("Use captured paths")),
+                    patch.object(
+                        Path, "read_text", side_effect=AssertionError("Use captured text")
+                    ),
+                ):
+                    result = extract_protobuf(target, services, **kwargs)
+                calls.append(result)
+                return result
+
+            with patch("orchestrator.pipeline.ingestion.extract_protobuf", side_effect=extract):
+                model = await captured_model(root)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(model.protobuf, calls[0])
+            self.assertEqual(len(model.protobuf.contracts), 1)
+            self.assertEqual(model.proto_declarations[0].file, "app/schema.proto")
+            shutil.rmtree(root)
+            self.assertEqual(model.protobuf.contracts[0].package, "sample")

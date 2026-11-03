@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -288,3 +289,87 @@ class DeploymentContextTests(unittest.TestCase):
             path.write_text(json.dumps(data))
             with self.assertRaises(ValueError):
                 load_context(root, path)
+
+    def test_configuration_cache_uses_complete_context_and_returns_isolated_values(self):
+        from orchestrator.core.discovery.config import selected_config
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            path, _ = manifest(root, environment={"PEER_URL": "http://first"})
+            source = root / "consumer/src/main/resources/application.properties"
+            source.write_text(source.read_text() + "%prod.marker=prod\n%dev.marker=dev\n")
+            first = load_context(root, path)
+            second_service = replace(
+                first.services[0], environment=(("PEER_URL", "http://second"),)
+            )
+            second = replace(first, services=(second_service, *first.services[1:]))
+            self.assertEqual(first.fingerprint, second.fingerprint)
+            dev = replace(
+                second, services=(replace(second_service, profile="dev"), *second.services[1:])
+            )
+            enriched = replace(
+                second, routes=(*second.routes, GatewayRoute("http://new-gateway", None))
+            )
+            self.assertEqual(enriched.fingerprint, second.fingerprint)
+            cache = ExtractionCache(root, configurations={})
+            directory = root / "consumer"
+            unselected = read_config(directory, cache=cache)
+            self.assertNotIn("marker", unselected)
+            with patch(
+                "orchestrator.core.discovery.config.selected_config", wraps=selected_config
+            ) as select:
+                cache.deployment_context = first
+                values = read_config(directory, cache=cache)
+                self.assertEqual(values["peer/mp-rest/url"], "http://first")
+                self.assertEqual(values["marker"], "prod")
+                values["peer/mp-rest/url"] = "caller mutation"
+                self.assertEqual(
+                    read_config(directory, cache=cache)["peer/mp-rest/url"], "http://first"
+                )
+                self.assertEqual(select.call_count, 1)
+                cache.deployment_context = second
+                self.assertEqual(
+                    read_config(directory, cache=cache)["peer/mp-rest/url"], "http://second"
+                )
+                cache.deployment_context = dev
+                self.assertEqual(read_config(directory, cache=cache)["marker"], "dev")
+                cache.deployment_context = enriched
+                self.assertEqual(
+                    read_config(directory, cache=cache)["peer/mp-rest/url"], "http://second"
+                )
+                self.assertEqual(select.call_count, 4)
+                cache.deployment_context = first
+                self.assertEqual(
+                    read_config(directory, cache=cache)["peer/mp-rest/url"], "http://first"
+                )
+                self.assertEqual(select.call_count, 4)
+                other = ExtractionCache(root, deployment_context=first, configurations={})
+                self.assertEqual(read_config(directory, cache=other)["marker"], "prod")
+                self.assertEqual(select.call_count, 5)
+            with self.assertRaises(TypeError):
+                cache.configurations[("consumer", first)]["marker"] = "changed"
+            cache.deployment_context = None
+            self.assertEqual(read_config(directory, cache=cache), unselected)
+
+    def test_configuration_cache_does_not_hide_failures_or_change_standalone_freshness(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            source = root / "application.yaml"
+            source.write_text("value: original\n")
+            cache = ExtractionCache(root, configurations={})
+            values = read_config(root, cache=cache)
+            values["value"] = "caller mutation"
+            self.assertEqual(read_config(root, cache=cache)["value"], "original")
+            source.write_text("value: changed\n")
+            self.assertEqual(read_config(root)["value"], "changed")
+            self.assertEqual(read_config(root, cache=ExtractionCache(root))["value"], "changed")
+            sibling = root / "sibling"
+            sibling.mkdir()
+            broken = sibling / "application.yaml"
+            broken.write_text("value: [invalid")
+            with self.assertRaises(ValueError):
+                read_config(sibling, cache=cache)
+            self.assertNotIn(("sibling", None), cache.configurations)
+            broken.write_text("value: sibling\n")
+            self.assertEqual(read_config(sibling, cache=cache)["value"], "sibling")
+            self.assertEqual(read_config(root, cache=cache)["value"], "original")

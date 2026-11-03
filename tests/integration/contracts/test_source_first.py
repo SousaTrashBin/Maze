@@ -111,3 +111,53 @@ class SourceFirstTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(model.rest.endpoints), 1)
             self.assertFalse(model.ingestion_failures)
             self.assertTrue(any("deployment" in item.detail.lower() for item in model.coverage))
+            explicit = source / "invalid-context.json"
+            explicit.write_text("{invalid explicit context")
+            with self.assertRaises(ValueError):
+                await captured_model(source, deployment_context=explicit)
+
+    async def test_diagnostic_rewording_cannot_enable_or_disable_automatic_context(self):
+        from orchestrator.core.discovery.deployment_selection import deployment_selections
+
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
+            source = Path(temporary).resolve()
+            self.application(source)
+            resources = source / "src/main/resources"
+            resources.mkdir()
+            (resources / "application.properties").write_text("server.servlet.context-path=/api\n")
+            (source / "compose.yaml").write_text(
+                "services:\n  app:\n    build: .\n    environment: {SPRING_PROFILES_ACTIVE: fixture}\n"
+            )
+            original = await captured_model(source)
+            self.assertIsNotNone(original.deployment)
+
+            def reword(root):
+                return tuple(
+                    replace(s, limits=("Cosmetic diagnostic rewording.",))
+                    for s in deployment_selections(root)
+                )
+
+            with patch(
+                "orchestrator.core.discovery.deployment_selection.deployment_selections",
+                side_effect=reword,
+            ):
+                changed = await captured_model(source)
+            self.assertEqual(changed.deployment, original.deployment)
+            self.assertEqual(changed.generated_contracts, original.generated_contracts)
+            self.assertEqual(changed.deployment.services[0].profile, "fixture")
+
+            def unavailable(root):
+                return tuple(
+                    replace(s, automatic_context_eligible=False, limits=())
+                    for s in deployment_selections(root)
+                )
+
+            with patch(
+                "orchestrator.core.discovery.deployment_selection.deployment_selections",
+                side_effect=unavailable,
+            ):
+                blocked = await captured_model(source)
+            self.assertIsNone(blocked.deployment)
+            self.assertEqual(len(blocked.rest.endpoints), 1)
+            self.assertTrue(any("alternatives" in issue.detail for issue in blocked.coverage))
+            self.assertFalse(blocked.ingestion_failures)

@@ -498,3 +498,99 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(len({op.column for op in operations}), 3)
             self.assertFalse(any(g.file.endswith(path.name) for g in facts.coverage))
+
+    async def test_captured_java_cache_hits_reuse_identities_and_read_original_once(self):
+        from collections import Counter
+        from pathlib import Path
+
+        original_extract = extract_java
+        original_read = Path.read_bytes
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            reads, caches = [], []
+
+            def read(path):
+                if path.is_relative_to(target):
+                    reads.append(path)
+                return original_read(path)
+
+            async def cached_java(root, services, *, cache):
+                facts = await original_extract(root, services, cache=cache)
+                self.assertIsNotNone(cache.captured_hashes)
+                files = frozenset(s.path for i in cache.java_inputs for s in i.sources)
+                with (
+                    patch(
+                        "orchestrator.core.java.extraction.source_inputs",
+                        side_effect=AssertionError("No source inventory on a cache hit"),
+                    ),
+                    patch(
+                        "orchestrator.core.java.inputs.input_identity",
+                        side_effect=AssertionError("No repeated source hashing"),
+                    ),
+                ):
+                    self.assertIs(await original_extract(root, services, cache=cache), facts)
+                    cache.verify_java_context()
+                    self.assertIs(source_witness_facts(root, services, files, cache), facts)
+                (root / "analyzer.log").write_text("Ignored analysis log")
+                caches.append(cache)
+                return facts
+
+            with (
+                patch.object(Path, "read_bytes", read),
+                patch("orchestrator.pipeline.ingestion.extract_java", side_effect=cached_java),
+            ):
+                model = await captured_model(target)
+            self.assertEqual(len(caches), 1)
+            self.assertTrue(reads)
+            self.assertEqual(set(Counter(reads).values()), {1})
+            self.assertTrue(model.java_inputs)
+
+    async def test_final_capture_boundary_rejects_tool_mutation_in_candidate_and_baseline(self):
+        import tempfile
+        from pathlib import Path
+
+        from orchestrator.pipeline import ingestion
+
+        original_extract = ingestion._extract
+        for scope in ("candidate", "baseline"):
+            for operation in ("change_java", "change_config", "add_java", "delete_java"):
+                with (
+                    self.subTest(scope=scope, operation=operation),
+                    microservices() as target,
+                    tempfile.TemporaryDirectory() as directory,
+                    patch.dict(os.environ, tool_environment()),
+                ):
+                    baseline = Path(directory) / "old"
+                    if scope == "baseline":
+                        shutil.copytree(target, baseline)
+                    original_files = {
+                        p: p.read_bytes()
+                        for base in (target, baseline)
+                        if base.exists()
+                        for p in base.rglob("*")
+                        if p.is_file()
+                    }
+
+                    async def mutate(
+                        root, captured, deployment=None, *, scope=scope, operation=operation
+                    ):
+                        model = await original_extract(root, captured, deployment)
+                        if root.name == scope:
+                            if operation == "add_java":
+                                (root / "Injected.java").write_text("class Injected {}")
+                            elif operation == "change_config":
+                                source = next(root.rglob("application.properties"))
+                                source.write_text(source.read_text() + "\nchanged.setting=true\n")
+                            else:
+                                source = next(root.rglob("*.java"))
+                                if operation == "delete_java":
+                                    source.unlink()
+                                else:
+                                    source.write_text(source.read_text() + "\n// changed by tool\n")
+                        return model
+
+                    with patch("orchestrator.pipeline.ingestion._extract", side_effect=mutate):
+                        with self.assertRaisesRegex(ValueError, "Captured source changed"):
+                            await captured_model(target, baseline if scope == "baseline" else None)
+                    self.assertTrue(
+                        all(p.read_bytes() == content for p, content in original_files.items())
+                    )

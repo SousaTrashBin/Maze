@@ -1,6 +1,7 @@
 """Deployment inventory is deterministic and never merges independent inputs."""
 
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -56,3 +57,26 @@ class ScenarioDiscoveryTests(unittest.TestCase):
             (root / "compose.yaml").symlink_to(root / "real.yaml")
             with self.assertRaisesRegex(ValueError, "symbolic"):
                 deployment_selections(root)
+
+    def test_automatic_eligibility_is_independent_of_diagnostic_text(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            compose = root / "compose.yaml"
+            compose.write_text("services: {api: {image: example}}")
+            candidate = deployment_selections(root)[0]
+            self.assertTrue(candidate.automatic_context_eligible)
+            changed = replace(candidate, limits=("Reworded advisory with no policy prefix.",))
+            self.assertTrue(changed.automatic_context_eligible)
+            self.assertEqual(changed.fingerprint, candidate.fingerprint)
+            compose.unlink()
+            for name in ("first", "second"):
+                (root / f"{name}.yaml").write_text(
+                    "apiVersion: v1\nkind: Pod\nmetadata: {name: api}\n"
+                    "spec: {containers: [{name: api, image: example}]}\n"
+                )
+            alternatives = deployment_selections(root)
+            self.assertEqual(len(alternatives), 2)
+            for alternative in alternatives:
+                self.assertFalse(alternative.automatic_context_eligible)
+                self.assertFalse(replace(alternative, limits=()).automatic_context_eligible)
+                self.assertTrue(alternative.limits)
