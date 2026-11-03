@@ -210,18 +210,30 @@ class CaptureTests(unittest.TestCase):
             for failure in failures:
                 with (
                     self.subTest(failure=type(failure).__name__),
-                    patch("orchestrator.core.capture.subprocess.run", side_effect=failure),
+                    patch("orchestrator.core.capture.subprocess.run", side_effect=failure) as probe,
                 ):
                     captured = capture(root)
                     self.assertEqual(captured.revision, "unknown")
-                    self.assertIsNone(captured.repository_url)
                     self.assertEqual(captured.text["application.properties"], "setting=valid")
                     self.assertFalse(captured.coverage)
+                    probe.assert_called_once()
+                    self.assertEqual(
+                        probe.call_args.args[0], ["git", "-C", str(root), "rev-parse", "HEAD"]
+                    )
             with patch(
                 "orchestrator.core.capture.subprocess.run",
                 return_value=subprocess.CompletedProcess("git", 1, "", "secret"),
             ):
                 self.assertEqual(capture(root).revision, "unknown")
+            revision = "a" * 40
+            with patch(
+                "orchestrator.core.capture.subprocess.run",
+                return_value=subprocess.CompletedProcess("git", 0, revision + "\n", ""),
+            ) as probe:
+                captured = capture(root)
+            self.assertEqual(captured.revision, revision)
+            probe.assert_called_once()
+            self.assertEqual(probe.call_args.args[0], ["git", "-C", str(root), "rev-parse", "HEAD"])
 
     def test_unusable_text_keeps_bytes_hashes_and_safe_relative_coverage(self):
         with tempfile.TemporaryDirectory() as temporary:

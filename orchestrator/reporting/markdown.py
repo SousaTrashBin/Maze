@@ -1,11 +1,9 @@
-"""Native Markdown review reports with optional verified repository source links."""
+"""Native Markdown review reports using retained source locations and evidence."""
 
 import html
 import re
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote
 
 from orchestrator.core.results import AnalysisReport, Violation
 from orchestrator.core.rules import rule_definition
@@ -38,66 +36,8 @@ def fenced(text: str) -> str:
 
 
 @dataclass(frozen=True, slots=True)
-class SourceLinks:
-    repository: str
-    revision: str
-    prefix: str
-    files: frozenset[str]
-
-    @classmethod
-    def discover(cls, source_root: Path | None, revision: str) -> "SourceLinks | None":
-        """Link only a clean, tracked checkout at the report's immutable revision.
-
-        Baseline contracts have no retained baseline revision, so are never linked
-        to the current checkout. No CI environment variable supplies an assumed repo.
-        """
-        if source_root is None or not re.fullmatch(r"[a-fA-F0-9]{40,64}", revision):
-            return None
-
-        def git(*args: str) -> str:
-            return subprocess.run(
-                ["git", "-C", str(source_root), *args],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=3,
-            ).stdout.strip()
-
-        try:
-            root = Path(git("rev-parse", "--show-toplevel")).resolve()
-            if git("rev-parse", "HEAD") != revision or git("status", "--porcelain", "--", "."):
-                return None
-            remote = git("remote", "get-url", "origin")
-            match = re.fullmatch(
-                r"(?:https://github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?", remote
-            )
-            if match is None:
-                return None
-            prefix = source_root.resolve().relative_to(root).as_posix()
-            return cls(
-                "https://github.com/" + match[1],
-                revision,
-                "" if prefix == "." else prefix + "/",
-                frozenset(
-                    git("ls-tree", "-r", "--name-only", "--full-tree", revision).splitlines()
-                ),
-            )
-        except (OSError, ValueError, subprocess.SubprocessError):
-            return None
-
-    def location(self, file: str, line: int = 0) -> str:
-        path = self.prefix + file
-        label = file + (f":{line}" if line else "")
-        if path not in self.files or Path(file).is_absolute() or ".." in Path(file).parts:
-            return code(label)
-        url = f"{self.repository}/blob/{self.revision}/{quote(path, safe='/')}"
-        return f"[{prose(label)}]({url}{f'#L{line}' if line else ''})"
-
-
-@dataclass(frozen=True, slots=True)
 class MarkdownReporter:
     source_root: Path | None = None
-    links: SourceLinks | None = None
 
     def _location(self, file: str, line: int = 0) -> str:
         path = Path(file)
@@ -106,11 +46,7 @@ class MarkdownReporter:
                 file = path.relative_to(self.source_root).as_posix()
             except ValueError:
                 pass
-        return (
-            self.links.location(file, line)
-            if self.links
-            else code(file + (f":{line}" if line else ""))
-        )
+        return code(file + (f":{line}" if line else ""))
 
     def _finding(self, finding: Violation, check: str, *, debug: bool) -> str:
         result = f"- **{finding.severity.value}:** {prose(finding.issue)}\n"

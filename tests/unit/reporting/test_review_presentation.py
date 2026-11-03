@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import unittest
 from dataclasses import replace
 from io import StringIO
@@ -29,7 +28,7 @@ from orchestrator.pipeline.policy import DecisionPolicy
 from orchestrator.pipeline.reporting import write_report
 from orchestrator.reporting.explanations import explain
 from orchestrator.reporting.grouping import ReportView, issue_groups
-from orchestrator.reporting.markdown import MarkdownReporter, SourceLinks
+from orchestrator.reporting.markdown import MarkdownReporter
 from orchestrator.reporting.terminal import TextReporter
 
 
@@ -534,51 +533,58 @@ class ReviewPresentationTests(unittest.TestCase):
         self.assertIn("  ````text\n  ```\n  original\n  ````", debug)
         self.assertIn("### Check diagnostics", debug)
 
-    def test_source_links_require_matching_clean_repository_and_do_not_link_baselines(self) -> None:
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
+    def test_plain_source_locations_need_no_checkout_or_git(self):
+        from contextlib import ExitStack
 
-            def git(*args: str) -> str:
-                return subprocess.run(
-                    ["git", "-C", str(root), *args], check=True, capture_output=True, text=True
-                ).stdout.strip()
-
-            git("init")
-            (root / "api.yaml").write_text("paths: {}\n")
-            git("add", ".")
-            git(
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.test",
-                "commit",
-                "-m",
-                "fixture",
+        analysis = report(
+            "contract.openapi_diff",
+            "api-path-removed-without-deprecation",
+            ReportEntity("Service", "Orders"),
+            ReportEntity("Operation", "POST /orders"),
+            ReportEntity("Comparison", "baseline → current"),
+            ReportEntity("Baseline contracts", "api file.yaml"),
+            ReportEntity("Current contracts", "api file.yaml"),
+        )
+        original = analysis.results[0].to_dict()
+        reporter = MarkdownReporter(source_root=Path("/captured"))
+        with ExitStack() as stack:
+            git = stack.enter_context(
+                patch(
+                    "subprocess.run",
+                    side_effect=AssertionError("No Git discovery during reporting"),
+                )
             )
-            git("remote", "add", "origin", "git@github.com:example/services.git")
-            revision = git("rev-parse", "HEAD")
-            links = SourceLinks.discover(root, revision)
-            assert links is not None
-            self.assertIn(
-                f"https://github.com/example/services/blob/{revision}/api.yaml#L3",
-                links.location("api.yaml", 3),
-            )
-            self.assertNotIn("](", links.location("../outside.yaml"))
-            analysis = report(
-                "contract.openapi_diff",
-                "api-path-removed-without-deprecation",
-                ReportEntity("Service", "Orders"),
-                ReportEntity("Operation", "POST /orders"),
-                ReportEntity("Comparison", "baseline → current"),
-                ReportEntity("Baseline contracts", "api.yaml"),
-                ReportEntity("Current contracts", "api.yaml"),
-            )
-            markdown = MarkdownReporter(root, links).render(analysis)
-            baseline_line = next(line for line in markdown.splitlines() if "Before:" in line)
-            current_line = next(line for line in markdown.splitlines() if "After:" in line)
-            self.assertNotIn("](", baseline_line)
-            self.assertIn("](", current_line)
-            self.assertIsNone(SourceLinks.discover(root, "local"))
-            self.assertIsNone(SourceLinks.discover(root, "0" * 40))
-            (root / "api.yaml").write_text("changed\n")
-            self.assertIsNone(SourceLinks.discover(root, revision))
+            for operation in (
+                "open",
+                "read_bytes",
+                "read_text",
+                "resolve",
+                "exists",
+                "is_file",
+                "is_dir",
+                "rglob",
+            ):
+                stack.enter_context(
+                    patch.object(
+                        Path,
+                        operation,
+                        side_effect=AssertionError("No source access during reporting"),
+                    )
+                )
+            location = reporter._location("/captured/api file.yaml", 3)
+            self.assertIn("api file.yaml:3", location)
+            self.assertNotIn("/captured", location)
+            self.assertNotIn("](", location)
+            for view in ReportView:
+                markdown = reporter.render(analysis, view)
+                if view is ReportView.OVERVIEW:
+                    self.assertIn("Before:", markdown)
+                    self.assertIn("After:", markdown)
+                else:
+                    self.assertIn("Baseline contracts:", markdown)
+                    self.assertIn("Current contracts:", markdown)
+                self.assertIn("api file.yaml", markdown)
+                self.assertNotIn("github.com", markdown)
+                self.assertNotIn("/blob/", markdown)
+            git.assert_not_called()
+        self.assertEqual(analysis.results[0].to_dict(), original)
