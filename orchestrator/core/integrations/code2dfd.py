@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import shutil
 import tempfile
 from dataclasses import asdict, dataclass
 from enum import StrEnum
@@ -13,7 +12,7 @@ from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.deployment import DestinationKind
 from orchestrator.core.discovery.services import Service, owner
-from orchestrator.core.source import SNAPSHOT_IGNORED, source_identity
+from orchestrator.core.source import source_identity
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import run_tool, tool_versions
 
@@ -249,29 +248,13 @@ def _kind(labels: tuple[str, ...], file: str | None) -> FlowKind:
     return FlowKind.UNKNOWN
 
 
-def parse_engine_output(
-    data: Any,
-    target: Path,
-    services: tuple[Service, ...],
-    identity: str,
-    context_fingerprint: str | None = None,
-) -> ArchitectureExtraction:
-    """Normalize external JSON without inventing services, calls or security findings."""
-    if (
-        not isinstance(data, dict)
-        or type(data.get("schema_version")) is not int
-        or data["schema_version"] != 3
-        or data.get("engine") != "code2dfd"
-        or any(not isinstance(data.get(key), list) for key in ("nodes", "flows", "coverage"))
-        or not data["coverage"]
-    ):
-        raise ValueError("Invalid Code2DFD response schema")
-    if data.get("context_fingerprint") != context_fingerprint:
-        raise ValueError("Code2DFD deployment context fingerprint does not match")
+def _parse_nodes(
+    rows: list[Any], target: Path, services: tuple[Service, ...]
+) -> tuple[list[ArchitectureNode], list[CoverageIssue]]:
     nodes: list[ArchitectureNode] = []
     coverage: list[CoverageIssue] = []
     roots = {s.root: s.name for s in services}
-    for row in data["nodes"]:
+    for row in rows:
         name = _text(row["name"])
         labels = _labels(row["stereotypes"])
         file, line = _location(row["file"], row["line"], target)
@@ -293,6 +276,13 @@ def parse_engine_output(
                     "Code2DFD component has no unambiguous MAZE service owner.",
                 )
             )
+    return nodes, coverage
+
+
+def _parse_flows(
+    rows: list[Any], target: Path, services: tuple[Service, ...], nodes: list[ArchitectureNode]
+) -> tuple[list[ArchitectureFlow], list[CoverageIssue]]:
+    coverage: list[CoverageIssue] = []
     owners: dict[str, set[str | None]] = {}
     for node in nodes:
         owners.setdefault(node.name, set()).add(node.service)
@@ -303,7 +293,7 @@ def parse_engine_output(
 
     flows: list[ArchitectureFlow] = []
     relationship_ids: set[str] = set()
-    for row in data["flows"]:
+    for row in rows:
         sender = _text(row["sender"])
         receiver = _text(row["receiver"]) if row["receiver"] is not None else None
         file, line = _location(row["file"], row["line"], target)
@@ -387,6 +377,31 @@ def parse_engine_output(
                 detail,
             )
         )
+    return flows, coverage
+
+
+def parse_engine_output(
+    data: Any,
+    target: Path,
+    services: tuple[Service, ...],
+    identity: str,
+    context_fingerprint: str | None = None,
+) -> ArchitectureExtraction:
+    """Normalize external JSON without inventing services, calls or security findings."""
+    if (
+        not isinstance(data, dict)
+        or type(data.get("schema_version")) is not int
+        or data["schema_version"] != 3
+        or data.get("engine") != "code2dfd"
+        or any(not isinstance(data.get(key), list) for key in ("nodes", "flows", "coverage"))
+        or not data["coverage"]
+    ):
+        raise ValueError("Invalid Code2DFD response schema")
+    if data.get("context_fingerprint") != context_fingerprint:
+        raise ValueError("Code2DFD deployment context fingerprint does not match")
+    nodes, coverage = _parse_nodes(data["nodes"], target, services)
+    flows, flow_coverage = _parse_flows(data["flows"], target, services, nodes)
+    coverage.extend(flow_coverage)
     for row in data["coverage"]:
         file, line = row["file"], row["line"]
         if file != "." or type(line) is not int or line != 0:
@@ -424,15 +439,11 @@ async def extract_code2dfd(
     context = cache.deployment_context if cache is not None and cache.target == target else None
     identity = source_identity(target)
     with tempfile.TemporaryDirectory(prefix="maze-code2dfd-") as temporary:
-        snapshot = Path(temporary) / "source"
-        shutil.copytree(target, snapshot, ignore=shutil.ignore_patterns(*SNAPSHOT_IGNORED))
-        if source_identity(snapshot) != identity:
-            raise ScanError("Code2DFD snapshot differs from the selected source")
+        snapshot = target
         arguments = ["--target", str(snapshot)]
         if context is not None:
             if cache is None or cache.rest is None:
                 raise ValueError("Explicit Code2DFD bindings require shared REST extraction")
-            context.verify()
             roots = {s.name: s.root for s in services}
             selected = {s.root for s in context.services}
             evidence = {
@@ -456,8 +467,6 @@ async def extract_code2dfd(
             binding_path.write_text(json.dumps(evidence))
             arguments.extend(("--client-bindings", str(binding_path)))
         payload = await run_tool("code2dfd", *arguments, cwd=Path(temporary))
-        if source_identity(snapshot) != identity or source_identity(target) != identity:
-            raise ScanError("Source changed during Code2DFD extraction")
         try:
             facts = parse_engine_output(
                 json.loads(payload),
@@ -466,8 +475,6 @@ async def extract_code2dfd(
                 identity,
                 context.fingerprint if context else None,
             )
-            if context is not None:
-                context.verify()
             return facts
         except (ValueError, TypeError, KeyError, UnicodeError) as exc:
             raise ScanError(

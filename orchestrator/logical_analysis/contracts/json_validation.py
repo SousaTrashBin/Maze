@@ -1,8 +1,5 @@
-from pathlib import Path
-
-from orchestrator.core.analysis.base_validator import ValidationScope
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
@@ -16,8 +13,6 @@ class JsonSchemaValidator(ContractAnalysisValidator):
 
     """Checks payload parameters for cascaded Bean Validation annotations."""
 
-    scope = ValidationScope.SERVICE
-
     @property
     def specificity_name(self) -> str:
         return "JSON Body Validation Annotations"
@@ -26,9 +21,8 @@ class JsonSchemaValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Checks complex JSON body parameters for declared validation annotations."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        target_dir = context.target
-        facts = await context.rest()
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        facts = model.rest
         coverage = [
             c
             for c in facts.coverage
@@ -57,7 +51,7 @@ class JsonSchemaValidator(ContractAnalysisValidator):
                         line_content="",
                         presentation=FindingPresentation(
                             sources=source_excerpt(
-                                Path(target_dir).resolve(),
+                                model.source_files,
                                 payload.file,
                                 payload.line,
                                 payload.service,

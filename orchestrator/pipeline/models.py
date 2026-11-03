@@ -1,4 +1,4 @@
-"""Typed pillar reports and policy outcomes with versioned JSON boundaries."""
+"""Typed reports from one captured application and their CI decision."""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -6,8 +6,6 @@ from typing import Any
 
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.results import AnalysisReport
-
-PILLAR_REPORT_SCHEMA_VERSION = 4
 
 
 class Pillar(StrEnum):
@@ -31,29 +29,26 @@ class PillarReport:
     rule_fingerprint: str
     analysis: AnalysisReport | None = None
     reason: str | None = None
-    affected_services: tuple[str, ...] = ()
     baseline_fingerprint: str | None = None
-    sample: str = "local"
-    source_revision: str = "local"
+    source_revision: str = "unavailable"
     analysis_settings: LogicalAnalysisSettings | None = None
-    preparation_fingerprint: str | None = None
-    deployment_context_name: str | None = None
-    deployment_context_fingerprint: str | None = None
+    application_inventory: tuple[str, ...] = ()
+
+    @property
+    def coverage_complete(self) -> bool:
+        return self.analysis is not None and not any(
+            r.coverage or r.skipped_reason or r.failure_reason for r in self.analysis.results
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema_version": PILLAR_REPORT_SCHEMA_VERSION,
-            "sample": self.sample,
-            "source_revision": self.source_revision,
             "pillar": self.pillar.value,
             "status": self.status.value,
             "source_fingerprint": self.source_fingerprint,
             "rule_fingerprint": self.rule_fingerprint,
             "baseline_fingerprint": self.baseline_fingerprint,
-            "preparation_fingerprint": self.preparation_fingerprint,
-            "deployment_context_name": self.deployment_context_name,
-            "deployment_context_fingerprint": self.deployment_context_fingerprint,
-            "affected_services": list(self.affected_services),
+            "source_revision": self.source_revision,
+            "application_inventory": list(self.application_inventory),
             "reason": self.reason,
             "errors": self.analysis.error_count if self.analysis else None,
             "warnings": self.analysis.warning_count if self.analysis else None,
@@ -62,20 +57,10 @@ class PillarReport:
             "analysis_settings": self.analysis_settings.to_dict()
             if self.analysis_settings
             else None,
-            "settings_fingerprint": self.analysis_settings.fingerprint
-            if self.analysis_settings
-            else None,
             "logical_scope": self.analysis.scope.value
             if self.analysis and self.analysis.scope
             else None,
-            "coverage_complete": (
-                not any(
-                    r.coverage or r.skipped_reason is not None or r.failure_reason is not None
-                    for r in self.analysis.results
-                )
-            )
-            if self.analysis
-            else False,
+            "coverage_complete": self.coverage_complete,
         }
 
 
@@ -84,10 +69,12 @@ class GateDecision:
     allowed: bool
     coverage: tuple[Pillar, ...]
     reasons: tuple[str, ...]
+    operational_failure: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "allowed": self.allowed,
             "coverage": [p.value for p in self.coverage],
             "reasons": list(self.reasons),
+            "operational_failure": self.operational_failure,
         }

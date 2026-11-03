@@ -37,6 +37,7 @@ class GroupReview:
     title: tuple[ReportFragment, ...]
     rules: tuple[str, ...]
     entities: tuple[ReportEntity, ...]
+    group_id: str = ""
 
     @property
     def has_sources(self) -> bool:
@@ -56,7 +57,7 @@ def report_view(report: AnalysisReport, view: ReportView) -> ReportViewModel:
     detailed = view is not ReportView.OVERVIEW
     groups = issue_groups(report)
     reviews = []
-    for group in groups:
+    for index, group in enumerate(groups, 1):
         explanation = explain(group)
         title = (
             finding_message(group.findings[0], detailed=detailed)
@@ -71,6 +72,7 @@ def report_view(report: AnalysisReport, view: ReportView) -> ReportViewModel:
                 title,
                 tuple(dict.fromkeys(f.rule_id or group.check_id for f in group.findings)),
                 review_entities(group, detailed=detailed),
+                f"G{index:03d}",
             )
         )
     checks = tuple(

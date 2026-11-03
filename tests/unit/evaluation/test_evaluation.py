@@ -1,7 +1,6 @@
 """Labels and coverage must not turn missing evidence into clean results."""
 
 import json
-import shutil
 import tempfile
 import unittest
 from itertools import permutations
@@ -11,7 +10,6 @@ from unittest.mock import patch
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.tooling.errors import ScanError
-from orchestrator.evaluation.static.comparison import compare
 from orchestrator.evaluation.static.manifest import (
     Detector,
     ExpectedCoverage,
@@ -20,7 +18,6 @@ from orchestrator.evaluation.static.manifest import (
     load_manifest,
 )
 from orchestrator.evaluation.static.results import count_case
-from tests.support.paths import PROJECT_ROOT
 
 
 class EvaluationTests(unittest.TestCase):
@@ -172,7 +169,7 @@ class EvaluationTests(unittest.TestCase):
                 rationale="Known input",
                 expected_findings=[],
             )
-            for field in ("generation_manifest", "deployment_context"):
+            for field in ("deployment_context",):
                 for value in (
                     "../source/context.json",
                     str(source / "context.json"),
@@ -203,52 +200,42 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(load_manifest(manifest).cases[0].deployment_context, "context.json")
 
 
-class IntegrationComparisonFailureTests(unittest.IsolatedAsyncioTestCase):
-    async def test_source_changes_between_variants_abort_the_comparison(self):
-        fixture = PROJECT_ROOT / "tests/fixtures/labeled/integrations"
-        labels = json.loads((fixture / "manifest.json").read_text())
-        cases = labels["cases"][:2]
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            for case in cases:
-                shutil.copytree(fixture / case["target"], root / "corpus" / case["target"])
-            manifest = root / "corpus/manifest.json"
-            manifest.write_text(json.dumps(labels | {"cases": cases}))
-            calls = 0
+class EvaluationFailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ingestion_failure_is_incomplete_without_fabricated_false_negatives(self):
+        from orchestrator.evaluation.static.engine import evaluate
 
-            async def unavailable(*args, **kwargs):
-                nonlocal calls
-                calls += 1
-                if calls == 2:
-                    (root / "corpus" / cases[0]["target"] / "mutation.txt").write_text("changed")
-                raise ScanError("Engine unavailable")
-
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            manifest = root / "manifest.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 3,
+                        "label_provenance": "Independent failure control",
+                        "cases": [
+                            {
+                                "id": "case",
+                                "target": "source",
+                                "detector": "rest",
+                                "frameworks": ["spring"],
+                                "rationale": "An analyzer failure is not an observed defect",
+                                "expected_findings": [
+                                    {"issue": "missing", "severity": "ERROR", "file": "Client.java"}
+                                ],
+                            }
+                        ],
+                    }
+                )
+            )
             with patch(
-                "orchestrator.evaluation.static.comparison.prepare", side_effect=unavailable
+                "orchestrator.evaluation.static.engine.build_application_model",
+                side_effect=ScanError("Analyzer unavailable"),
             ):
-                with self.assertRaisesRegex(ValueError, "source changed"):
-                    await compare(manifest, root / "result.json")
-
-    async def test_preparation_failure_is_unevaluated_and_never_a_false_negative(self):
-        fixture = PROJECT_ROOT / "tests/fixtures/labeled/integrations"
-        labels = json.loads((fixture / "manifest.json").read_text())
-        case = next(c for c in labels["cases"] if c["id"] == "spring-stale-broken")
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            shutil.copytree(fixture / case["target"], root / "corpus" / case["target"])
-            manifest = root / "corpus/manifest.json"
-            manifest.write_text(json.dumps(labels | {"cases": [case]}))
-            with patch(
-                "orchestrator.evaluation.static.comparison.prepare",
-                side_effect=ScanError("Engine unavailable"),
-            ):
-                result = await compare(manifest, root / "result.json")
-            for variant in result["variants"]:
-                self.assertEqual(variant["counts"]["incomplete_cases"], 1)
-                self.assertEqual(variant["counts"]["false_negative"], 0)
-                self.assertEqual(variant["counts"]["true_negative_cases"], 0)
-                self.assertIsNone(variant["precision"])
-                self.assertIsNone(variant["analysis_seconds"])
-                row = variant["cases"][0]
-                self.assertIn("Engine unavailable", row["failure_reason"])
-                self.assertIsNone(row["preparation_fingerprint"])
+                report = await evaluate(manifest)
+        self.assertEqual(report["counts"]["incomplete_cases"], 1)
+        self.assertEqual(report["counts"]["false_negative"], 0)
+        self.assertEqual(report["counts"]["true_negative_cases"], 0)
+        self.assertIsNone(report["precision"])
+        self.assertIn("Analyzer unavailable", report["cases"][0]["failure_reason"])

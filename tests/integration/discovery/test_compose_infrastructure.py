@@ -17,9 +17,10 @@ from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
 from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
-from orchestrator.reporting.grouping import issue_groups
+from orchestrator.reporting.grouping import ReportView, issue_groups
 from orchestrator.reporting.terminal import TextReporter
 from tests.support.environment import require_semgrep, tool_environment
+from tests.support.ingestion import captured_model
 
 
 class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
@@ -29,7 +30,7 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             root = Path(directory).resolve()
             for name in ("development", "production"):
                 (root / f"{name}.properties").write_text("endpoint=http://10.1.2.3:9000\n")
-            result = await HardcodedEndpointsValidator().validate(root)
+            result = await HardcodedEndpointsValidator().validate(await captured_model(root))
             self.assertEqual(len(result.violations), 2)
             self.assertEqual(len(result.warnings), 2)
             groups = issue_groups(AnalysisReport((result,)))
@@ -40,7 +41,7 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
                 {"development.properties:1", "production.properties:1"},
             )
             (root / "other.properties").write_text("endpoint=http://10.1.2.4:9000\n")
-            distinct = await HardcodedEndpointsValidator().validate(root)
+            distinct = await HardcodedEndpointsValidator().validate(await captured_model(root))
             self.assertEqual(len(distinct.violations), 3)
             self.assertEqual(len(distinct.warnings), 3)
             self.assertEqual(
@@ -109,7 +110,7 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             (root / "logs.yaml").write_text(
                 "data: |\n  # Example: 10.244.1.3:40537\n  # GET 127.0.0.1:38266\n"
             )
-            result = await HardcodedEndpointsValidator().validate(root)
+            result = await HardcodedEndpointsValidator().validate(await captured_model(root))
             self.assertEqual(len(result.violations), 2)
             self.assertTrue(any("10.1.2.3" in v.line_content for v in result.violations))
             self.assertTrue(any("10.1.2.4" in v.line_content for v in result.violations))
@@ -141,10 +142,10 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
         source: ./shared
         target: /data
 """)
-            endpoints = await HardcodedEndpointsValidator().validate(root)
+            endpoints = await HardcodedEndpointsValidator().validate(await captured_model(root))
             self.assertEqual(len(endpoints.violations), 1)
             self.assertEqual(endpoints.violations[0].line_number, 2)
-            shared = await SharedPersistencyValidator().validate(root)
+            shared = await SharedPersistencyValidator().validate(await captured_model(root))
             self.assertEqual(len(shared.warnings), 1)
             self.assertIn("analysis, training", shared.warnings[0].line_content)
             self.assertNotIn(str(root), shared.warnings[0].issue)
@@ -154,20 +155,22 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual({s.label for s in presentation.sources}, {"analysis", "training"})
             self.assertIn("PLATFORM_DB: /data/platform.db", presentation.sources[0].content)
             output = StringIO()
-            TextReporter().render(AnalysisReport((shared,)), stream=output)
+            TextReporter(view=ReportView.DETAILED).render(AnalysisReport((shared,)), stream=output)
             self.assertIn("╭─ compose.yaml:6 · training", output.getvalue())
             self.assertIn("11 │", output.getvalue())
-            self.assertNotIn("G001", output.getvalue())
+            self.assertIn("G001", output.getvalue())
             self.assertNotIn("Captured context", output.getvalue())
             with tempfile.TemporaryDirectory() as elsewhere:
                 relocated = Path(elsewhere) / "copy"
                 shutil.copytree(root, relocated)
-                copied = await SharedPersistencyValidator().validate(relocated)
+                copied = await SharedPersistencyValidator().validate(
+                    await captured_model(relocated)
+                )
                 self.assertEqual(copied.warnings[0].issue, shared.warnings[0].issue)
             compose.write_text(
                 compose.read_text().replace("source: ./shared", "source: ./different")
             )
-            isolated = await SharedPersistencyValidator().validate(root)
+            isolated = await SharedPersistencyValidator().validate(await captured_model(root))
             self.assertEqual(isolated.violations, ())
 
     async def test_connection_excerpts_redact_credentials_without_changing_findings(self) -> None:
@@ -180,7 +183,7 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
                 (root / name / "application.properties").write_text(
                     "spring.datasource.url=jdbc:postgresql://alice:secret@data:5432/orders\n"
                 )
-            result = await SharedPersistencyValidator().validate(root)
+            result = await SharedPersistencyValidator().validate(await captured_model(root))
             self.assertEqual(len(result.warnings), 1)
             presentation = result.warnings[0].presentation
             assert presentation is not None
@@ -189,7 +192,7 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("secret", str(result.to_dict()))
             self.assertTrue(all("credentials redacted" in s.label for s in presentation.sources))
             output = StringIO()
-            TextReporter().render(AnalysisReport((result,)), stream=output)
+            TextReporter(view=ReportView.DETAILED).render(AnalysisReport((result,)), stream=output)
             self.assertIn("application.properties:1", output.getvalue())
             self.assertNotIn("secret", output.getvalue())
             bare = ValidationResult(

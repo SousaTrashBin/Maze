@@ -1,6 +1,7 @@
 """Grouping is evidence-based, lossless and independent of gate decisions."""
 
 import json
+import re
 import unittest
 from contextlib import redirect_stderr
 from dataclasses import replace
@@ -8,13 +9,12 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from orchestrator.cli.arguments import parse_options
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
 from orchestrator.pipeline.cli import parser
-from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
-from orchestrator.pipeline.reporting import write_pillar
+from orchestrator.pipeline.models import GateDecision, Pillar, PillarReport, PillarStatus
+from orchestrator.pipeline.reporting import write_report
 from orchestrator.reporting.grouping import ReportView, issue_groups
 from orchestrator.reporting.terminal import TextReporter
 
@@ -93,7 +93,9 @@ class ReportViewTests(unittest.TestCase):
         )
         report = AnalysisReport((ValidationResult(validator_name="Custom", violations=findings),))
         self.assertEqual(len(issue_groups(report)), 110)
-        self.assertEqual(rendered(report, ReportView.OVERVIEW).count("warning:"), 110)
+        self.assertEqual(
+            len(re.findall(r"\bG[0-9]{3}\b", rendered(report, ReportView.OVERVIEW))), 110
+        )
         # Sharing a file, rule and message alone never claims a shared issue.
         same = replace(
             report, results=(replace(report.results[0], violations=(findings[0], findings[0])),)
@@ -117,7 +119,7 @@ class ReportViewTests(unittest.TestCase):
             ),
         )
         self.assertEqual(len(issue_groups(explicit_singletons)), 2)
-        self.assertIn("Service: orders", rendered(explicit_singletons, ReportView.OVERVIEW))
+        self.assertIn("orders", rendered(explicit_singletons, ReportView.OVERVIEW))
 
     def test_all_views_preserve_json_policy_inputs_and_expose_incompleteness(self) -> None:
         analysis = AnalysisReport(
@@ -138,13 +140,21 @@ class ReportViewTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             for view in ReportView:
                 directory = Path(temporary) / view.value
-                write_pillar(pillar, directory, view=view)
-                self.assertEqual(json.loads((directory / "report.json").read_text()), original)
+                write_report(
+                    (pillar,),
+                    GateDecision(False, (), ()),
+                    directory,
+                    target_name="fixture",
+                    view=view,
+                )
+                self.assertEqual(
+                    json.loads((directory / "report.json").read_text())["reports"][0], original
+                )
                 self.assertEqual(pillar.to_dict(), original)
                 self.assertEqual(analysis.exit_code, 1)
                 output = (directory / "report.txt").read_text()
                 for notice in ("partial", "Unavailable"):
-                    self.assertIn(notice, output)
+                    self.assertIn(notice.lower(), output.lower())
                 if view is ReportView.OVERVIEW:
                     self.assertNotIn("No baseline", output)
                     self.assertNotIn("Skipped:", output)
@@ -155,8 +165,10 @@ class ReportViewTests(unittest.TestCase):
                     self.assertIn("No baseline", output)
                     self.assertIn("Coverage limit:", output)
                     self.assertIn("No client bindings", output)
-                self.assertIn("rule: maze:buf-example", (directory / "detailed.txt").read_text())
-                self.assertIn("original tool output", (directory / "debug.txt").read_text())
+                if view is not ReportView.OVERVIEW:
+                    self.assertIn("rule: maze:buf-example", output)
+                if view is ReportView.DEBUG:
+                    self.assertIn("original tool output", output)
             for unimplemented in (Pillar.SECURITY, Pillar.ENERGY):
                 report = PillarReport(
                     unimplemented,
@@ -165,7 +177,12 @@ class ReportViewTests(unittest.TestCase):
                     "rules",
                     reason="No analyzer",
                 )
-                write_pillar(report, Path(temporary) / unimplemented.value)
+                write_report(
+                    (report,),
+                    GateDecision(False, (), ()),
+                    Path(temporary) / unimplemented.value,
+                    target_name="fixture",
+                )
                 self.assertIsNone(report.to_dict()["metrics"])
                 self.assertIn(
                     "NOT_IMPLEMENTED",
@@ -190,8 +207,8 @@ class ReportViewTests(unittest.TestCase):
         )
         output = rendered(report, ReportView.OVERVIEW)
         self.assertIn("Services: 20 entries", output)
-        self.assertEqual(output.count("    - service-"), 4)
-        self.assertIn("16 more entries", output)
+        self.assertNotIn("    - service-", output)
+        self.assertIn("detailed view", output)
         self.assertEqual(rendered(report, ReportView.DETAILED).count("    - service-"), 20)
 
     def test_presentation_does_not_change_finding_equality_or_hash(self) -> None:
@@ -199,23 +216,15 @@ class ReportViewTests(unittest.TestCase):
         self.assertEqual(original, replace(original, presentation=None))
         self.assertEqual(hash(original), hash(replace(original, presentation=None)))
 
-    def test_both_clis_choose_views_and_reject_retired_debug_alias(self) -> None:
+    def test_scan_chooses_views_and_rejects_retired_debug_alias(self) -> None:
         with TemporaryDirectory() as directory:
             for view in ReportView:
-                options = parse_options(["--target", directory, "--all", "--view", view.value])
-                self.assertIs(options.view, view)
                 args = parser().parse_args(
                     ["run", "--target", directory, "--output", "/tmp/report", "--view", view.value]
                 )
                 self.assertIs(args.view, view)
-            for parse, arguments in (
-                (parse_options, ["--target", directory, "--all", "--debug"]),
-                (
-                    parser().parse_args,
-                    ["run", "--target", directory, "--output", "/tmp/report", "--debug"],
-                ),
-            ):
-                with self.subTest(arguments=arguments), redirect_stderr(StringIO()):
-                    with self.assertRaises(SystemExit) as error:
-                        parse(arguments)
-                    self.assertEqual(error.exception.code, 2)
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+                parser().parse_args(
+                    ["run", "--target", directory, "--output", "/tmp/report", "--debug"]
+                )
+            self.assertEqual(error.exception.code, 2)

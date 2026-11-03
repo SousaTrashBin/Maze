@@ -1,17 +1,14 @@
 """Benchmark regressions: MVC forms, binary JAX-RS bodies and media constants."""
 
-import json
 import os
 import unittest
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contracts.json_validation import JsonSchemaValidator
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.applications import microservices
 from tests.support.environment import tool_environment
+from tests.support.ingestion import captured_model
 
 
 class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
@@ -25,11 +22,11 @@ class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                     @PostMapping("/api/v1/items") @ResponseBody Item create(@RequestBody Item item, Errors errors) { return item; }
                 }
             """)
-            version = await ApiVersioningValidator().validate(target)
+            version = await ApiVersioningValidator().validate(await captured_model(target))
             findings = [v for v in version.warnings if v.file.endswith("Views.java")]
             self.assertEqual(len(findings), 1)
             self.assertIn("/resources", findings[0].issue)
-            validation = await JsonSchemaValidator().validate(target)
+            validation = await JsonSchemaValidator().validate(await captured_model(target))
             self.assertEqual(len(validation.warnings), 1)
             self.assertIn("'item'", validation.warnings[0].issue)
 
@@ -52,30 +49,23 @@ class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                     Item versioned() { return null; }
                 }
             """)
-            version = await ApiVersioningValidator().validate(target)
+            version = await ApiVersioningValidator().validate(await captured_model(target))
             findings = [v for v in version.warnings if v.file.endswith("Bodies.java")]
             self.assertEqual(len(findings), 2)
             self.assertTrue(any("/parse/text" in v.issue for v in findings))
             self.assertTrue(any("/parse/hello" in v.issue for v in findings))
-            validation = await JsonSchemaValidator().validate(target)
+            validation = await JsonSchemaValidator().validate(await captured_model(target))
             self.assertEqual(len(validation.warnings), 1)
             self.assertEqual(len(validation.coverage), 1)
             self.assertIn("media type", validation.coverage[0].detail)
 
-    async def test_payload_facts_survive_preparation_and_reject_invalid_ownership(self):
+    async def test_payload_facts_are_retained_after_ingestion(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
-            prepared = await prepare(target)
-            self.assertTrue(prepared.model.rest.payloads)
-            artifact = target.parent / "payloads.json"
-            prepared.save(artifact)
-            restored = PreparedAnalysis.load(artifact, target)
-            self.assertEqual(restored.model.rest.payloads, prepared.model.rest.payloads)
-            with extraction_scope(restored.validator_cache()):
-                report = await JsonSchemaValidator().validate(target)
+            model = await captured_model(target)
+            self.assertTrue(model.rest.payloads)
+            with patch(
+                "orchestrator.core.java.extraction.run_tool",
+                side_effect=AssertionError("Must reuse captured facts"),
+            ):
+                report = await JsonSchemaValidator().validate(model)
             self.assertFalse(report.errors)
-            for invalid in ({"service": "other"}, {"validated": 1}):
-                data = prepared.to_dict()
-                data["java_payloads"][0].update(invalid)
-                artifact.write_text(json.dumps(data))
-                with self.assertRaises(ValueError):
-                    PreparedAnalysis.load(artifact, target)

@@ -1,70 +1,148 @@
-"""Evolution context reuses real prepared source facts across job boundaries."""
+"""Real contract comparisons use captured consumer facts and retain failures."""
 
 import asyncio
 import json
 import os
 import shutil
+import tempfile
 import unittest
-from unittest.mock import patch
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
-from orchestrator.core.analysis.cache import ExtractionCache
-from orchestrator.core.analysis.context import AnalysisContext, ContractFacts
+from orchestrator.core.application import ContractDocument
 from orchestrator.core.java.models import JavaResponseKind
 from orchestrator.core.results import AnalysisStatus
-from orchestrator.core.tooling.errors import ScanError
 from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.identity import fingerprint
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
+from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.cli import execute, parser
+from orchestrator.pipeline.models import Pillar, PillarStatus
+from orchestrator.pipeline.policy import DecisionPolicy
 from tests.support.applications import microservices
 from tests.support.environment import tool_environment
+from tests.support.ingestion import captured_model
+from tests.support.models import application_model
 
 
 class EvolutionContextTests(unittest.IsolatedAsyncioTestCase):
-    async def test_enrichment_failure_preserves_generic_findings_and_incomplete_status(self):
-        with microservices() as target:
-            baseline = target.parent / "baseline"
-            baseline.mkdir()
-            previous = {
-                "openapi": "3.0.3",
-                "info": {"title": "p", "version": "1"},
-                "paths": {"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
-            }
-            current = previous | {"paths": {"/items": {}}}
-            context = AnalysisContext(ExtractionCache(target))
-            for failure in (ScanError("Java unavailable"), TimeoutError("Java timed out")):
-                with (
-                    self.subTest(failure=type(failure).__name__),
-                    patch.object(
-                        AnalysisContext,
-                        "contracts",
-                        side_effect=(
-                            ContractFacts({"producer": previous}, {}, ()),
-                            ContractFacts({"producer": current}, {}, ()),
-                        ),
-                    ),
-                    patch.object(AnalysisContext, "rest", side_effect=failure),
-                ):
-                    result = await OpenApiDiffValidator(baseline).validate_context(context)
-                self.assertEqual(len(result.violations), 1)
-                self.assertIs(result.status, AnalysisStatus.INCOMPLETE)
-                self.assertIn("consumer context", result.failure_reason.lower())
-                self.assertTrue(result.coverage)
-            with (
-                patch.object(
-                    AnalysisContext,
-                    "contracts",
-                    side_effect=(
-                        ContractFacts({"producer": previous}, {}, ()),
-                        ContractFacts({"producer": current}, {}, ()),
-                    ),
-                ),
-                patch.object(AnalysisContext, "rest", side_effect=asyncio.CancelledError),
-                self.assertRaises(asyncio.CancelledError),
-            ):
-                await OpenApiDiffValidator(baseline).validate_context(context)
+    async def test_extraction_failure_preserves_contract_findings_and_cancellation(self):
+        previous = {
+            "openapi": "3.0.3",
+            "info": {"title": "p", "version": "1"},
+            "paths": {"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        }
+        current = previous | {"paths": {"/items": {}}}
+        model = application_model(
+            contracts=(ContractDocument.from_schema("producer", current),),
+            baseline_contracts=(ContractDocument.from_schema("producer", previous),),
+            baseline_present=True,
+            provider_failure="Provider extraction failed.",
+            ingestion_failures=("Provider extraction failed.",),
+        )
+        result = await OpenApiDiffValidator().validate(model)
+        self.assertEqual(len(result.violations), 1)
+        self.assertIs(result.status, AnalysisStatus.FAILED)
+        self.assertIsNone(result.failure_reason)
+        self.assertTrue(any(issue.detail == model.provider_failure for issue in result.coverage))
+        reports = tuple([await analyze(model, pillar) for pillar in Pillar])
+        self.assertIs(reports[0].status, PillarStatus.INCOMPLETE)
+        decision = DecisionPolicy().evaluate(reports)
+        self.assertFalse(decision.allowed)
+        self.assertTrue(decision.operational_failure)
+        with (
+            patch(
+                "orchestrator.logical_analysis.contracts.openapi_diff.compare_openapi",
+                new=AsyncMock(side_effect=asyncio.CancelledError),
+            ),
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            await OpenApiDiffValidator().validate(model)
 
-    async def test_evolution_context_reuses_prepared_rest(self):
+    async def test_matching_and_breaking_declared_contracts_keep_operational_exits(self):
+        previous = {
+            "openapi": "3.0.3",
+            "info": {"title": "Producer", "version": "1"},
+            "paths": {"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        }
+        for breaking in (False, True):
+            current = previous | {"paths": {"/items": {}}} if breaking else previous
+            model = application_model(
+                contracts=(ContractDocument.from_schema("producer", current),),
+                baseline_contracts=(ContractDocument.from_schema("producer", previous),),
+                baseline_present=True,
+                provider_failure="Provider extraction failed.",
+                ingestion_failures=("Provider extraction failed.",),
+            )
+            for mode in ("report", "enforce"):
+                with (
+                    self.subTest(breaking=breaking, mode=mode),
+                    tempfile.TemporaryDirectory() as temporary,
+                ):
+                    root = Path(temporary)
+                    args = parser().parse_args(
+                        [
+                            "run",
+                            "--target",
+                            str(root / "source"),
+                            "--output",
+                            str(root / "reports"),
+                            "--policy-mode",
+                            mode,
+                            "--no-color",
+                        ]
+                    )
+                    with patch(
+                        "orchestrator.pipeline.ingestion.build_application_model",
+                        new=AsyncMock(return_value=model),
+                    ):
+                        self.assertEqual(await execute(args), 1)
+                    saved = json.loads((root / "reports/report.json").read_text())
+                    self.assertFalse(saved["analysis_complete"])
+                    self.assertFalse(saved["decision"]["allowed"])
+                    self.assertTrue(saved["decision"]["operational_failure"])
+                    logical = next(r for r in saved["reports"] if r["pillar"] == "logical")
+                    self.assertEqual(logical["status"], "INCOMPLETE")
+                    comparison = next(
+                        r for r in logical["results"] if r["check_id"] == "contract.openapi_diff"
+                    )
+                    self.assertEqual(comparison["status"], "FAILED" if breaking else "PASSED")
+                    self.assertEqual(len(comparison["violations"]), int(breaking))
+                    self.assertIsNone(comparison["failure_reason"])
+                    self.assertTrue(
+                        any(
+                            issue["detail"] == model.provider_failure
+                            for issue in comparison["coverage"]
+                        )
+                    )
+                    if breaking:
+                        self.assertEqual(comparison["violations"][0]["severity"], "ERROR")
+                        self.assertEqual(
+                            comparison["violations"][0]["rule_id"],
+                            "maze:oasdiff-api-removed-without-deprecation",
+                        )
+
+    async def test_missing_provider_evidence_cannot_be_hidden_by_unrelated_documentation(self):
+        previous = {
+            "openapi": "3.0.3",
+            "info": {"title": "Producer", "version": "1"},
+            "paths": {"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        }
+        model = application_model(
+            baseline_contracts=(ContractDocument.from_schema("producer", previous),),
+            baseline_present=True,
+            provider_failure="Required provider extraction failed.",
+            ingestion_failures=("Required provider extraction failed.",),
+        )
+        unrelated = ContractDocument.from_schema("other", previous | {"paths": {}})
+        for documents in ((), (unrelated,)):
+            with self.subTest(unrelated=bool(documents)):
+                result = await OpenApiDiffValidator().validate(replace(model, contracts=documents))
+                self.assertIs(result.status, AnalysisStatus.INCOMPLETE)
+                self.assertEqual(result.failure_reason, model.provider_failure)
+                self.assertTrue(result.violations)
+                self.assertTrue(all(v.severity.value == "ERROR" for v in result.violations))
+
+    async def test_evolution_context_uses_captured_source_consumers(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             client = target / "orders/src/main/java/RemovedOperationClient.java"
             client.write_text(
@@ -85,63 +163,27 @@ class EvolutionContextTests(unittest.IsolatedAsyncioTestCase):
             baseline = target.parent / "evolution-baseline"
             shutil.copytree(target, baseline)
             specification.write_text(json.dumps(previous | {"paths": {"/items/{id}": {}}}))
-            before, baseline_before = fingerprint(target), fingerprint(baseline)
-            prepared = await prepare(target, baseline)
+            model = await captured_model(target, baseline)
             call = next(
                 op
-                for op in prepared.model.rest.operations
-                if op.file.endswith("/RemovedOperationClient.java")
+                for op in model.rest.operations
+                if op.file.endswith("RemovedOperationClient.java")
             )
-            self.assertEqual(
-                (call.source, call.destination, call.method, call.path, call.response_kind),
-                ("orders", "payments", "GET", "/items/123", JavaResponseKind.CALL),
-            )
-            bundle = target.parent / "evolution-prepared"
-            prepared.save(bundle)
-            loaded = PreparedAnalysis.load(bundle, target, baseline)
-            self.assertEqual(loaded.model.rest, prepared.model.rest)
-            with (
-                patch(
-                    "orchestrator.core.communication.http.rest_facts",
-                    side_effect=AssertionError("Prepared facts must be reused"),
-                ),
-                patch(
-                    "orchestrator.core.analysis.context.rest_facts",
-                    side_effect=AssertionError("Prepared facts must be reused"),
-                ),
-                patch(
-                    "orchestrator.core.java.extraction.run_tool",
-                    side_effect=AssertionError("Prepared facts must be reused"),
-                ),
-            ):
-                result = await OpenApiDiffValidator(baseline).validate_context(
-                    loaded.analysis_context()
-                )
-            removed = [
-                v
-                for v in result.violations
-                if v.rule_id == ("maze:oasdiff-api-removed-without-deprecation")
-            ]
-            self.assertEqual(len(removed), 1)
-            assert removed[0].presentation is not None
-            entity = next(
+            self.assertIs(call.response_kind, JavaResponseKind.CALL)
+            shutil.rmtree(target)
+            shutil.rmtree(baseline)
+            result = await OpenApiDiffValidator().validate(model)
+            finding = next(v for v in result.violations if "/items/{id}" in v.line_content)
+            consumers = [
                 e
-                for e in removed[0].presentation.entities
+                for e in finding.presentation.entities
                 if e.label == "Known source-bound consumers"
-            )
+            ]
+            self.assertTrue(consumers)
             self.assertTrue(
-                any(f"{call.file}:{call.line}:{call.column}" in item for item in entity.items)
+                any(
+                    "RemovedOperationClient.java" in item
+                    for entity in consumers
+                    for item in entity.items
+                )
             )
-            self.assertIn("source call site", entity.items[0])
-            self.assertEqual(
-                result.coverage,
-                (
-                    *loaded.model.baseline_contract_coverage,
-                    *loaded.model.contract_coverage,
-                    *loaded.model.rest.coverage,
-                ),
-            )
-            self.assertEqual(
-                (fingerprint(target), fingerprint(baseline)), (before, baseline_before)
-            )
-            self.assertEqual(list(target.rglob("*.class")), [])

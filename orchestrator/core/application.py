@@ -4,8 +4,12 @@ Contracts are canonical JSON documents: consumers decode their own copy at the
 schema boundary, so one analyzer cannot mutate another analyzer's inputs.
 """
 
+from __future__ import annotations
+
 import json
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -21,6 +25,13 @@ from orchestrator.core.discovery.maven import MavenDependency, MavenPlugin
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.integrations.code2dfd import ArchitectureExtraction
 from orchestrator.core.java.inputs import JavaAnalysisInputs
+from orchestrator.core.java.models import JavaEndpoint, JavaFacts
+from orchestrator.core.persistence.databases import DatabaseExtraction
+from orchestrator.core.results import Violation
+
+if TYPE_CHECKING:
+    from orchestrator.core.discovery.deployment import DeploymentContext
+    from orchestrator.core.discovery.inventory import BuildModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +43,7 @@ class ContractDocument:
     @classmethod
     def from_schema(
         cls, service: str, schema: dict[str, Any], paths: tuple[str, ...] = ()
-    ) -> "ContractDocument":
+    ) -> ContractDocument:
         return cls(service, json.dumps(schema, sort_keys=True, separators=(",", ":")), paths)
 
     def decode(self) -> dict[str, Any]:
@@ -51,6 +62,15 @@ class MavenModule:
 
 
 @dataclass(frozen=True, slots=True)
+class ProtoDeclarationFact:
+    file: str
+    has_syntax: bool
+    has_package: bool
+    has_java_package: bool
+    java_service: bool
+
+
+@dataclass(frozen=True, slots=True)
 class ApplicationModel:
     services: tuple[Service, ...]
     calls: tuple[ServiceCall, ...]
@@ -63,11 +83,34 @@ class ApplicationModel:
     coverage: tuple[CoverageIssue, ...] = ()
     contract_coverage: tuple[CoverageIssue, ...] = ()
     baseline_contract_coverage: tuple[CoverageIssue, ...] = ()
-    generated_contracts: tuple["GeneratedContract", ...] = ()
-    baseline_generated_contracts: tuple["GeneratedContract", ...] = ()
+    generated_contracts: tuple[GeneratedContract, ...] = ()
+    baseline_generated_contracts: tuple[GeneratedContract, ...] = ()
     java_inputs: tuple[JavaAnalysisInputs, ...] = ()
     architecture: ArchitectureExtraction | None = None
     resilience: tuple[ClientResilience, ...] = ()
+    source_files: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    configuration: Mapping[str, Mapping[str, str]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    databases: DatabaseExtraction = DatabaseExtraction((), ())
+    hardcoded_endpoints: tuple[Violation, ...] = ()
+    provider_endpoints: tuple[JavaEndpoint, ...] = ()
+    java: JavaFacts = JavaFacts()
+    proto_declarations: tuple[ProtoDeclarationFact, ...] = ()
+    deployment: DeploymentContext | None = None
+    baseline_present: bool = False
+    provider_failure: str | None = None
+    buf_failure: str | None = None
+    topology_failure: str | None = None
+    ingestion_failures: tuple[str, ...] = ()
+    application_inventory: tuple[BuildModule, ...] = ()
+    source_fingerprint: str = ""
+    baseline_fingerprint: str | None = None
+    rule_fingerprint: str = ""
+    source_revision: str = "unknown"
+    target_name: str = "application"
+    repository_url: str | None = None
+    tool_versions: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
     @property
     def edges(self) -> tuple[tuple[str, str], ...]:

@@ -1,5 +1,5 @@
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
@@ -31,10 +31,10 @@ class MessageChainsValidator(GraphAnalysisValidator):
     def description(self) -> str:
         return "Detects dependency paths reaching a configurable service count."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
         violations = []
         coverage = []
-        graph = await self.context_graph(context)
+        graph = self.model_graph(model)
         unique_chains = set()
         expansions = 0
         truncated = False

@@ -1,0 +1,420 @@
+"""One captured source inventory supplies all independent analysis pillars."""
+
+import hashlib
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+from types import MappingProxyType
+
+from orchestrator.core.analysis.basis import AnalysisBasis, source_limitations
+from orchestrator.core.analysis.cache import ExtractionCache
+from orchestrator.core.analysis.probes import local_probe_lines
+from orchestrator.core.analysis.proto_declarations import ProtoDeclarations
+from orchestrator.core.application import (
+    ApplicationModel,
+    ContractDocument,
+    MavenModule,
+    ProtoDeclarationFact,
+)
+from orchestrator.core.capture import CapturedInputs, capture
+from orchestrator.core.communication.http import extract_rest, with_java_facts
+from orchestrator.core.communication.resilience import extract_resilience
+from orchestrator.core.communication.topology import extract_topology
+from orchestrator.core.contracts.buf import BufFacts, extract_buf
+from orchestrator.core.contracts.generation import (
+    generate_contracts,
+    generation_coverage,
+    generation_selection_coverage,
+)
+from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
+from orchestrator.core.contracts.openapi_schema import effective_operation_paths
+from orchestrator.core.contracts.protobuf import extract_protobuf
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.discovery.compose import read_compose
+from orchestrator.core.discovery.config import CONFIG_NAMES, read_config
+from orchestrator.core.discovery.deployment import (
+    DeploymentContext,
+    ServiceContext,
+    context_coverage,
+    load_context,
+)
+from orchestrator.core.discovery.inventory import BuildModule, project_inventory
+from orchestrator.core.discovery.maven import projects
+from orchestrator.core.discovery.services import discover_services, owner
+from orchestrator.core.java.extraction import extract_java
+from orchestrator.core.java.inputs import source_inputs
+from orchestrator.core.java.models import JavaEndpoint
+from orchestrator.core.persistence.databases import extract_databases
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
+from orchestrator.core.source import rule_path
+from orchestrator.core.tooling.execution import execution_scope, verify_timing_location
+from orchestrator.core.tooling.semgrep import run_semgrep_many
+from orchestrator.core.tooling.toolchain import tool_versions
+
+RULES = ("infra-rules.yml", "persistency-rules.yml", "graph-rules.yml")
+
+
+def rules_fingerprint() -> str:
+    root = Path(__file__).resolve().parents[2]
+    digest = hashlib.sha256()
+    files = sorted((root / "orchestrator").rglob("*.py"))
+    files.extend(sorted((root / "orchestrator/rules").glob("*.yml")))
+    files.extend(sorted((root / "tools/java").rglob("*.java")))
+    for path in files:
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _deployment(
+    root: Path, cache: ExtractionCache, modules: tuple[BuildModule, ...]
+) -> tuple[DeploymentContext | None, tuple[CoverageIssue, ...]]:
+    from orchestrator.core.discovery.deployment_selection import (
+        DeploymentKind,
+        deployment_selections,
+    )
+
+    candidates = deployment_selections(root)
+    if not candidates:
+        return None, ()
+    if len(candidates) != 1 or any(
+        not limit.startswith("Inventory candidate only;") for limit in candidates[0].limits
+    ):
+        return None, (
+            CoverageIssue(
+                CoverageReason.UNSUPPORTED,
+                ".",
+                1,
+                "Deployment alternatives or unresolved declarations require one explicit deployment context; source analysis continues.",
+            ),
+        )
+    selected = candidates[0]
+    scoped = DeploymentContext(
+        root,
+        "selected-deployment",
+        "",
+        selected.inputs,
+        (),
+        (),
+        selected.files if selected.kind is DeploymentKind.COMPOSE else (),
+        selected.profiles,
+    )
+    if selected.kind is DeploymentKind.KUBERNETES:
+        from orchestrator.core.discovery.kubernetes_application import application_inputs
+
+        inputs = application_inputs(root, selected, modules)
+        by_root = {item.root: item for item in modules}
+        kube_selections = tuple(
+            ServiceContext(
+                item.root,
+                by_root[item.root].framework or "unknown",
+                dict(item.environment).get("SPRING_PROFILES_ACTIVE")
+                or dict(item.environment).get("QUARKUS_PROFILE")
+                or "default",
+                tuple(
+                    path.relative_to(root).as_posix()
+                    for path in sorted((root / item.root).rglob("*"))
+                    if path.is_file()
+                    and (path.name in CONFIG_NAMES or path.name.startswith("application-"))
+                ),
+                item.environment,
+            )
+            for item in inputs.applications
+        )
+        return replace(
+            scoped, services=kube_selections, aliases=inputs.aliases, routes=inputs.routes
+        ), ()
+    cache.deployment_context = scoped
+    declarations = read_compose(root, cache=cache)
+    by_root = {item.root: item for item in modules}
+    selections: list[ServiceContext] = []
+    for binding in declarations.services:
+        module = by_root.get(binding.root or "")
+        if module is None or module.framework not in {"spring", "quarkus"}:
+            continue
+        environment = tuple(binding.environment)
+        values = dict(environment)
+        profile = values.get(
+            "SPRING_PROFILES_ACTIVE" if module.framework == "spring" else "QUARKUS_PROFILE"
+        )
+        profile = profile or ("default" if module.framework == "spring" else "prod")
+        if "," in profile or "$" in profile:
+            cache.deployment_context = None
+            return None, (
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    ".",
+                    1,
+                    "Selected deployment profile is unresolved; source analysis continues.",
+                ),
+            )
+        files = tuple(
+            path.relative_to(root).as_posix()
+            for path in sorted((root / module.root).rglob("*"))
+            if path.is_file()
+            and (path.name in CONFIG_NAMES or path.name.startswith("application-"))
+        )
+        selections.append(
+            ServiceContext(module.root, module.framework, profile, files, environment)
+        )
+    return replace(scoped, services=tuple(selections)), ()
+
+
+def _provider_endpoints(cache: ExtractionCache) -> tuple[JavaEndpoint, ...]:
+    assert cache.rest is not None
+    generated = {item.service: item for item in cache.generated_contracts}
+    endpoints = [item for item in cache.rest.endpoints if item.service not in generated]
+    for service, contract in generated.items():
+        document = contract.decode()
+        for operation in contract.operations:
+            item = document["paths"][operation.path]
+            paths, unknown = effective_operation_paths(
+                document, operation.path, item, item[operation.method.lower()]
+            )
+            witnesses = [
+                endpoint
+                for endpoint in cache.rest.endpoints
+                if (endpoint.service, endpoint.file, endpoint.line)
+                == (service, operation.file, operation.line)
+            ]
+            witness = witnesses[0] if len(witnesses) == 1 else None
+            endpoints.append(
+                replace(
+                    witness,
+                    paths=tuple(sorted(paths)),
+                    uncertain=unknown or witness.uncertain,
+                    methods=(operation.method,),
+                )
+                if witness
+                else JavaEndpoint(
+                    service,
+                    operation.file,
+                    operation.line,
+                    tuple(sorted(paths)),
+                    False,
+                    True,
+                    (operation.method,),
+                )
+            )
+    return tuple(dict.fromkeys(endpoints))
+
+
+async def _extract(
+    root: Path, captured: CapturedInputs, deployment: str | None = None
+) -> ApplicationModel:
+    cache = ExtractionCache(root, analysis_basis=AnalysisBasis.SOURCE)
+    inventory = project_inventory(root, cache=cache).modules
+    deployment_coverage: tuple[CoverageIssue, ...]
+    if deployment is not None:
+        cache.deployment_context = load_context(root, root / deployment)
+        deployment_coverage = ()
+    else:
+        try:
+            cache.deployment_context, deployment_coverage = _deployment(root, cache, inventory)
+        except ValueError:
+            cache.deployment_context = None
+            deployment_coverage = (
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    ".",
+                    1,
+                    "Optional deployment declarations are malformed or unresolved; source analysis continues.",
+                ),
+            )
+    services = discover_services(root, cache=cache)
+    if cache.deployment_context is not None:
+        from orchestrator.core.discovery.deployment_relationships import contextual_relationships
+        from orchestrator.core.discovery.gateway import gateway_inventory
+
+        routes = gateway_inventory(root, services, cache.deployment_context, cache=cache)
+        relationships = contextual_relationships(
+            root, services, cache.deployment_context, cache=cache
+        )
+        cache.deployment_context = replace(
+            cache.deployment_context,
+            routes=(*cache.deployment_context.routes, *routes.routes),
+            relationships=(*relationships, *routes.relationships),
+        )
+    cache.java_services = services
+    cache.java_inputs = source_inputs(root, services)
+    with execution_scope(cache.execution):
+        await run_semgrep_many(root, tuple(rule_path(rule) for rule in RULES), cache=cache)
+        java = await extract_java(root, services, cache=cache)
+        cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
+        cache.rest = replace(cache.rest, coverage=(*cache.rest.coverage, *source_limitations(root)))
+        repository = OpenApiSpecRepository(cache=cache)
+        specs = repository.load(root)
+        failures = []
+        provider_failure = None
+        try:
+            cache.generated_contracts = await generate_contracts(root, services, cache=cache)
+        except Exception as exc:
+            provider_failure = f"Provider extraction failed ({type(exc).__name__}): {exc}"
+            failures.append(provider_failure)
+        contract_coverage = (
+            *repository.coverage,
+            *(generation_coverage(item) for item in cache.generated_contracts),
+            *generation_selection_coverage(
+                services, frozenset(item.service for item in cache.generated_contracts), cache
+            ),
+        )
+        cache.resilience = extract_resilience(root, services, java, cache.rest, cache=cache)
+        graph = await extract_topology(root, services, cache.rest, java, cache=cache)
+        if cache.topology_failure:
+            failures.append(cache.topology_failure)
+        databases = await extract_databases(root, services, cache=cache)
+        protobuf = extract_protobuf(root, services)
+        buf_failure = None
+        try:
+            buf = await extract_buf(root, services)
+        except Exception as exc:
+            buf_failure = (
+                f"Protobuf extraction failed ({type(exc).__name__}); compatibility is unavailable."
+            )
+            failures.append(buf_failure)
+            buf = BufFacts(
+                coverage=(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, buf_failure),)
+            )
+    source_files = captured.text
+    declarations = []
+    for file, content in source_files.items():
+        if not file.endswith(".proto") or any(
+            part.startswith(".") or part in {"tests", "test"} for part in Path(file).parts
+        ):
+            continue
+        parsed = ProtoDeclarations.parse(content)
+        service = next((item for item in services if item.name == owner(file, services)), None)
+        prefix = service.root.rstrip("/") + "/" if service and service.root != "." else ""
+        java_service = prefix + "pom.xml" in source_files or any(
+            name.startswith(prefix + "src/main/java/") for name in source_files
+        )
+        declarations.append(
+            ProtoDeclarationFact(
+                file, parsed.has_syntax, parsed.has_package, parsed.has_java_package, java_service
+            )
+        )
+    hardcoded = []
+    for finding in cache.scans["infra-rules.yml"].findings:
+        relative = finding.path.relative_to(root).as_posix()
+        if finding.line in local_probe_lines(relative, source_files.get(relative, "")):
+            continue
+        violation = finding.to_violation(relative_to=root)
+        hardcoded.append(
+            replace(
+                violation,
+                presentation=FindingPresentation(
+                    identity=(
+                        str(violation.rule_id or "infra.hardcoded_endpoints"),
+                        hashlib.sha256(violation.line_content.strip().encode()).hexdigest(),
+                    ),
+                    sources=violation.presentation.sources if violation.presentation else (),
+                    title=violation.issue,
+                    category=violation.rule_id or "infra.hardcoded_endpoints",
+                    entities=(ReportEntity("Source", f"{relative}:{finding.line}"),),
+                ),
+            )
+        )
+    modules = tuple(
+        MavenModule(
+            path.relative_to(root).as_posix(),
+            project.group_id,
+            project.artifact_id,
+            project.packaging,
+            project.dependencies,
+            project.plugins,
+        )
+        for path, project in projects(root, cache=cache)
+    )
+    coverage = (
+        *graph.graph.get("coverage", ()),
+        *deployment_coverage,
+        *(context_coverage(cache.deployment_context) if cache.deployment_context else ()),
+    )
+    return ApplicationModel(
+        services,
+        tuple(graph.graph.get("calls", ())),
+        tuple(
+            ContractDocument.from_schema(name, document, repository.paths.get(name, ()))
+            for name, document in sorted(specs.items())
+        ),
+        modules,
+        cache.rest,
+        protobuf,
+        buf=buf,
+        coverage=tuple(coverage),
+        contract_coverage=tuple(contract_coverage),
+        generated_contracts=cache.generated_contracts,
+        java_inputs=cache.java_inputs,
+        architecture=cache.architecture,
+        resilience=cache.resilience,
+        source_files=source_files,
+        configuration=MappingProxyType(
+            {
+                item.root: MappingProxyType(read_config(root / item.root, cache=cache))
+                for item in services
+            }
+        ),
+        databases=databases,
+        hardcoded_endpoints=tuple(hardcoded),
+        provider_endpoints=_provider_endpoints(cache),
+        java=java,
+        proto_declarations=tuple(declarations),
+        deployment=replace(cache.deployment_context, target=Path("."))
+        if cache.deployment_context
+        else None,
+        provider_failure=provider_failure,
+        ingestion_failures=tuple(failures),
+        buf_failure=buf_failure,
+        topology_failure=cache.topology_failure,
+        application_inventory=inventory,
+        source_fingerprint=captured.fingerprint,
+        source_revision=captured.revision,
+        target_name=captured.name,
+        repository_url=captured.repository_url,
+        rule_fingerprint=rules_fingerprint(),
+        tool_versions=MappingProxyType(dict(tool_versions())),
+    )
+
+
+async def build_application_model(
+    target: Path, baseline: Path | None = None, *, deployment_context: Path | None = None
+) -> ApplicationModel:
+    target = target.resolve()
+    verify_timing_location(target)
+    selected = None
+    if deployment_context is not None:
+        path = (target / deployment_context).resolve()
+        if not path.is_relative_to(target):
+            raise ValueError("Deployment context must belong to the captured target")
+        selected = path.relative_to(target).as_posix()
+    current = capture(target)
+    previous = capture(baseline) if baseline is not None else None
+    with tempfile.TemporaryDirectory(prefix="maze-captured-") as temporary:
+        root = Path(temporary).resolve() / "candidate"
+        root.mkdir()
+        current.materialize(root)
+        model = await _extract(root, current, selected)
+        if previous is not None:
+            old_root = Path(temporary).resolve() / "baseline"
+            old_root.mkdir()
+            previous.materialize(old_root)
+            old = await _extract(old_root, previous)
+            model = replace(
+                model,
+                baseline_present=True,
+                baseline_fingerprint=previous.fingerprint,
+                baseline_contracts=old.contracts,
+                baseline_generated_contracts=old.generated_contracts,
+                baseline_contract_coverage=old.contract_coverage,
+                buf=replace(
+                    model.buf,
+                    baseline_images=old.buf.images,
+                    coverage=(*model.buf.coverage, *old.buf.coverage),
+                ),
+                buf_failure=model.buf_failure or old.buf_failure,
+                ingestion_failures=(
+                    *model.ingestion_failures,
+                    *("Baseline: " + error for error in old.ingestion_failures),
+                ),
+            )
+    return model

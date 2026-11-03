@@ -23,7 +23,10 @@ final class HttpDestination {
   private static String value(Expression expression, Map<String, String> bindings,
                               boolean helper, int depth) {
     if (depth > 16) return null;
-    if (expression.isStringLiteralExpr()) return expression.asStringLiteralExpr().asString();
+    if (expression.isStringLiteralExpr()) {
+      String literal = expression.asStringLiteralExpr().asString();
+      return literal.length() <= 1048576 ? literal : null;
+    }
     if (expression.isEnclosedExpr())
       return value(expression.asEnclosedExpr().getInner(), bindings, helper, depth + 1);
     if (expression.isBinaryExpr() && expression.asBinaryExpr().getOperator() == BinaryExpr.Operator.PLUS) {
@@ -31,7 +34,7 @@ final class HttpDestination {
       String left = value(binary.getLeft(), bindings, helper, depth + 1);
       String right = value(binary.getRight(), bindings, helper, depth + 1);
       if (left == null) return null;
-      if (right != null) return left + right;
+      if (right != null) return left.length() + (long) right.length() <= 1048576 ? left + right : null;
       // An unknown path suffix cannot change an already delimited authority.
       return left.matches("https?://[^/\\s?#]+/.*") ? left : null;
     }

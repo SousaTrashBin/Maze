@@ -1,12 +1,12 @@
 """Registered checks keep stable identities independently of wording and failures."""
 
 import unittest
-from pathlib import Path
 
 from orchestrator.core.analysis.checks import LogicalCheckId, required_check_ids
 from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.results import LogicalScope, ValidationResult
 from orchestrator.logical_analysis.registry import build_validators
+from tests.support.models import application_model
 from tests.support.validators import StubValidator
 
 
@@ -14,7 +14,7 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
     async def test_runner_preserves_identity_on_success_failure_and_wrong_identity(self):
         validator = StubValidator(ValidationResult(validator_name="Renamed label"))
         validator.check_id = LogicalCheckId.REST_COMPATIBILITY
-        result = (await run_validators((validator,), Path("."))).results[0]
+        result = (await run_validators((validator,), application_model())).results[0]
         self.assertEqual(result.check_id, LogicalCheckId.REST_COMPATIBILITY)
         self.assertEqual(result.validator_name, "Renamed label")
         for outcome in (
@@ -23,7 +23,7 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
         ):
             bad = StubValidator(outcome)
             bad.check_id = LogicalCheckId.REST_COMPATIBILITY
-            result = (await run_validators((bad,), Path("."))).results[0]
+            result = (await run_validators((bad,), application_model())).results[0]
             self.assertEqual(result.check_id, LogicalCheckId.REST_COMPATIBILITY)
             self.assertIsNotNone(result.failure_reason)
 

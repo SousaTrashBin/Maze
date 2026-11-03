@@ -33,6 +33,8 @@ final class FactDocument {
   }
 
   enum HttpReceiverKind {
+    @SerializedName("webclient")
+    WEBCLIENT,
     @SerializedName("supported")
     SUPPORTED,
     @SerializedName("other")
@@ -72,7 +74,17 @@ final class FactDocument {
       String file, int line, List<String> paths, boolean versioned, boolean uncertain,
       List<String> methods,
       @SerializedName("response_type") String responseType,
-      @SerializedName("response_media") List<String> responseMedia) {}
+      @SerializedName("response_media") List<String> responseMedia,
+      String origin, List<Witness> witnesses, List<Guard> conditions) {
+    Endpoint(String file, int line, List<String> paths, boolean versioned, boolean uncertain,
+        List<String> methods, String responseType, List<String> responseMedia) {
+      this(file, line, paths, versioned, uncertain, methods, responseType, responseMedia,
+          "direct_source", List.of(), List.of());
+    }
+  }
+
+  record Witness(String file, int line, String reason) {}
+  record Guard(String kind, String expression) {}
 
   record LoopCall(String file, int line, int column, String name) {}
 
@@ -118,6 +130,7 @@ final class FactDocument {
   record Annotation(String name, @SerializedName("qualified_name") String qualifiedName, int line, @SerializedName("end_line") int endLine, String arguments) {}
 
   record ClientMethod(
+      String file,
       int first,
       int last,
       int column,

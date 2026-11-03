@@ -1,22 +1,20 @@
 """Public interface for all validation implementations."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
-from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    from orchestrator.core.application import ApplicationModel
 from orchestrator.core.results import ValidationResult, Violation
 
 type TargetPath = str | Path
 
 
-class ValidationScope(StrEnum):
-    SERVICE = "service"
-    REPOSITORY = "repository"
-
-
 class BaseValidator(ABC):
-    scope = ValidationScope.REPOSITORY
     check_id: str | None = None
 
     @property
@@ -30,8 +28,8 @@ class BaseValidator(ABC):
         """What this validator checks."""
 
     @abstractmethod
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
-        """Analyze source files; raise on incomplete analysis."""
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        """Analyze captured application facts; raise on incomplete analysis."""
 
     def result(
         self, violations: Iterable[Violation] = (), *, notes: Iterable[str] = ()

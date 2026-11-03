@@ -2,13 +2,11 @@
 
 import json
 import re
-import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from orchestrator.core.source import SNAPSHOT_IGNORED, source_identity
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import run_tool
 
@@ -122,13 +120,9 @@ async def generate_autooas(
     root: Path, sources: tuple[str, ...], framework: str, context_path: str, profile: str
 ) -> AutoOasDocument:
     root = root.resolve()
-    identity = source_identity(root)
     files = source_files(root, sources)
     with tempfile.TemporaryDirectory(prefix="maze-autooas-") as temporary:
-        snapshot = Path(temporary) / "source"
-        shutil.copytree(root, snapshot, ignore=shutil.ignore_patterns(*SNAPSHOT_IGNORED))
-        if source_identity(snapshot) != identity:
-            raise ScanError("AutoOAS snapshot differs from the selected source")
+        snapshot = root
         output = await run_tool(
             "autooas",
             str(snapshot),
@@ -138,8 +132,6 @@ async def generate_autooas(
             *sources,
             cwd=Path(temporary),
         )
-        if source_identity(root) != identity or source_identity(snapshot) != identity:
-            raise ScanError("Source changed during AutoOAS extraction")
         try:
             result = parse_output(json.loads(output), files, framework, context_path, profile)
             for operation in result.operations:

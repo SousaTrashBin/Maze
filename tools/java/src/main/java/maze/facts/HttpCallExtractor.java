@@ -17,6 +17,7 @@ import com.github.javaparser.printer.configuration.DefaultConfigurationOption;
 import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration;
 import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration.ConfigOption;
 import java.util.Set;
+import java.util.List;
 
 /** Imperative-loop sites and bounded Spring HTTP calls. */
 final class HttpCallExtractor {
@@ -34,6 +35,8 @@ final class HttpCallExtractor {
           "execute",
           "patchForObject",
           "retrieve",
+          "exchangeToMono",
+          "exchangeToFlux",
           "bodyToMono",
           "bodyToFlux");
   private static final Set<String> BODY_METHODS = Set.of("postForObject", "postForEntity", "put");
@@ -49,9 +52,9 @@ final class HttpCallExtractor {
               .removeOption(new DefaultConfigurationOption(ConfigOption.PRINT_COMMENTS))
               .removeOption(new DefaultConfigurationOption(ConfigOption.PRINT_JAVADOC)));
 
-  static void extract(CompilationUnit unit, String file, FactDocument facts) {
+  static void extract(CompilationUnit unit, String file, FactDocument facts, List<CompilationUnit> units) {
     collectLoops(unit, file, facts);
-    collectCalls(unit, file, facts);
+    collectCalls(unit, file, facts, units);
   }
 
   private static void collectLoops(CompilationUnit unit, String file, FactDocument facts) {
@@ -75,9 +78,17 @@ final class HttpCallExtractor {
     }
   }
 
-  private static void collectCalls(CompilationUnit unit, String file, FactDocument facts) {
+  private static void collectCalls(CompilationUnit unit, String file, FactDocument facts, List<CompilationUnit> units) {
     for (MethodCallExpr call : unit.findAll(MethodCallExpr.class)) {
       String name = call.getNameAsString();
+      WebClientDestination.Destination reactive = WebClientDestination.request(call, units);
+      if (reactive != null) {
+        var position = call.getName().getBegin().orElseThrow();
+        facts.httpCalls.add(new FactDocument.HttpCall(file, position.line, position.column,
+            name, FactDocument.HttpReceiverKind.WEBCLIENT, call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList(), reactive.value(), null));
+        continue;
+      }
+      if (WebClientDestination.response(call, units)) continue;
       if (!HTTP_METHODS.contains(name)) continue;
       FactDocument.HttpReceiverKind receiver = HttpReceiverResolver.httpReceiver(call);
       String method = receiver == FactDocument.HttpReceiverKind.SUPPORTED

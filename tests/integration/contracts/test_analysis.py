@@ -4,14 +4,13 @@ import unittest
 
 import yaml
 
-from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
-from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.communication.http import rest_facts
 from orchestrator.core.contracts.protobuf import extract_protobuf
 from orchestrator.core.results import AnalysisStatus, Severity
 from orchestrator.evaluation.static.engine import evaluate
 from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
 from tests.support.applications import microservices
+from tests.support.ingestion import captured_model
 from tests.support.paths import BASELINE, PROJECT_ROOT
 
 
@@ -37,9 +36,8 @@ class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
             bundle = extract_protobuf(target)
             self.assertTrue(bundle.coverage)
             self.assertEqual(bundle.contracts, ())
-            validator = OpenApiDiffValidator(BASELINE)
-            with extraction_scope(ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)):
-                compatible = await validator.validate(target)
+            validator = OpenApiDiffValidator()
+            compatible = await validator.validate(await captured_model(target, BASELINE))
             self.assertIs(compatible.status, AnalysisStatus.PASSED)
             self.assertEqual(compatible.violations_count, 0)
             path = target / "orders/src/main/resources/openapi.yaml"
@@ -52,8 +50,7 @@ class ContractIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ]["schema"]
             response["properties"]["state"]["enum"] = ["pending", "paid"]
             path.write_text(yaml.safe_dump(spec))
-            with extraction_scope(ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)):
-                breaking = await validator.validate(target)
+            breaking = await validator.validate(await captured_model(target, BASELINE))
             self.assertIs(breaking.status, AnalysisStatus.FAILED)
             self.assertEqual(breaking.violations_count, 3)
             self.assertTrue(all(v.severity is Severity.ERROR for v in breaking.violations))

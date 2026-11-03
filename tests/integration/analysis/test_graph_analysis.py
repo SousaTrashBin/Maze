@@ -1,57 +1,44 @@
 """Exercise validators against real files and the actual Semgrep executable."""
 
-import asyncio
 import os
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import yaml
 
-from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
 from orchestrator.core.communication.http import rest_facts
 from orchestrator.core.coverage import CoverageReason
-from orchestrator.core.tooling.semgrep import run_semgrep
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
 from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
 from tests.support.applications import microservices
 from tests.support.environment import require_semgrep, tool_environment
+from tests.support.ingestion import captured_model
 
 
 class GraphIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_scan_extracts_calls_excludes_tests_and_reuses_graph(self) -> None:
         require_semgrep()
-        with (
-            microservices() as target,
-            extraction_scope(ExtractionCache(target)),
-            patch.dict(os.environ, tool_environment()),
-            patch(
-                "orchestrator.core.communication.topology.run_semgrep",
-                new=AsyncMock(wraps=run_semgrep),
-            ) as scan,
-        ):
-            graphs = await asyncio.gather(
-                *(GraphAnalysisValidator.get_graph(target) for _ in range(3)),
-                return_exceptions=True,
-            )
-            for graph in graphs:
-                if isinstance(graph, BaseException):
-                    raise graph
-            self.assertEqual(scan.await_count, 1)  # Spy only: the real scanner still executes.
-            self.assertTrue(all(graph is graphs[0] for graph in graphs))
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            model = await captured_model(target)
+            with patch(
+                "orchestrator.core.communication.topology.extract_topology",
+                side_effect=AssertionError("Extraction finished"),
+            ):
+                graphs = [GraphAnalysisValidator.model_graph(model) for _ in range(3)]
+            self.assertTrue(all(set(graph.edges) == set(graphs[0].edges) for graph in graphs))
             self.assertEqual(set(graphs[0].nodes), {"orders", "payments", "inventory"})
             self.assertEqual(
                 set(graphs[0].edges), {("orders", "payments"), ("payments", "inventory")}
             )
-            # External WebClient hosts do not become graph nodes.
+            # WebClient construction without a request does not become a call.
             unresolved = graphs[0].graph["unresolved_calls"]
-            self.assertEqual(len(unresolved), 1)
-            self.assertEqual(unresolved[0].file.name, "InventoryClient.java")
+            self.assertEqual(len(unresolved), 0)
             calls = graphs[0].graph["calls"]
             self.assertEqual(
                 {(call.source, call.destination) for call in calls},
-                {("orders", "payments"), ("payments", "inventory"), ("payments", None)},
+                {("orders", "payments"), ("payments", "inventory")},
             )
             self.assertTrue(
                 all(
@@ -69,7 +56,7 @@ class StructuralTopologyTests(unittest.IsolatedAsyncioTestCase):
             path.write_text(
                 'class Client { org.springframework.web.client.RestTemplate rest; void call() { Object x = rest.getForObject(\n"http://payments/items",\nInteger.class); } // rest.getForObject("http://inventory/items", Integer.class);\n}'
             )
-            graph = await GraphAnalysisValidator.get_graph(target)
+            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
             self.assertIn(("orders", "payments"), graph.edges)
             self.assertNotIn(("orders", "inventory"), graph.edges)
             extraction = await rest_facts(target)
@@ -78,7 +65,7 @@ class StructuralTopologyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 (calls[0].path, calls[0].response_type), ("/items", "java.lang.Integer")
             )
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
                 any(
                     issue.file == calls[0].file and issue.reason is CoverageReason.MISSING_CONTRACT
@@ -90,10 +77,10 @@ class StructuralTopologyTests(unittest.IsolatedAsyncioTestCase):
                     {"openapi": "3.0.3", "paths": {"/other": {"get": {"responses": {}}}}}
                 )
             )
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
                 any(
-                    violation.file == str(path)
+                    violation.file == path.relative_to(target).as_posix()
                     and "does not declare REST path /items" in violation.issue
                     for violation in result.violations
                 )

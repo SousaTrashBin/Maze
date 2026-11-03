@@ -2,21 +2,16 @@
 
 import json
 import os
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import ExtractionCache
-from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.environment import require_semgrep, tool_environment
+from tests.support.ingestion import captured_model
 
 
 def operation(*, request="integer", response="integer", alternatives=False):
@@ -70,12 +65,8 @@ class ProgrammaticContractTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def observe(self, root):
-        cache = ExtractionCache(root, extraction_mode=ExtractionMode.NATIVE)
-        cache.generate_providers = False
-        context = AnalysisContext(cache)
-        facts = await context.rest()
-        result = await RestCompatibilityValidator().validate_context(context)
-        return facts, result
+        model = await captured_model(root)
+        return model.rest, await RestCompatibilityValidator().validate(model)
 
     async def test_http_entity_unwraps_body_and_literal_json_media(self):
         require_semgrep()
@@ -148,20 +139,11 @@ class ProgrammaticContractTests(unittest.IsolatedAsyncioTestCase):
                     "maze:rest-request-compatible",
                 ],
             )
-            prepared = await prepare(
-                root, extraction_mode=ExtractionMode.NATIVE, generate_providers=False
-            )
-            bundle = base / "prepared"
-            prepared.save(bundle)
-            relocated = base / "relocated"
-            shutil.copytree(root, relocated)
-            loaded = PreparedAnalysis.load(bundle, relocated)
-            self.assertEqual(loaded.model.rest.operations, facts.operations)
-            self.assertEqual(loaded.model.edges, (("orders", "payments"),))
-            self.assertEqual(loaded.model.calls, prepared.model.calls)
-            restored = await RestCompatibilityValidator().validate_context(
-                loaded.analysis_context()
-            )
+            model = await captured_model(root)
+            root.rename(base / "relocated")
+            self.assertEqual(model.rest.operations, facts.operations)
+            self.assertEqual(model.edges, (("orders", "payments"),))
+            restored = await RestCompatibilityValidator().validate(model)
             self.assertCountEqual(
                 [(v.rule_id, v.issue) for v in restored.violations],
                 [(v.rule_id, v.issue) for v in result.violations],
@@ -186,20 +168,8 @@ class ProgrammaticContractTests(unittest.IsolatedAsyncioTestCase):
                 [v.rule_id for v in result.violations], ["maze:rest-response-compatible"]
             )
             self.assertIn("application/json", result.violations[0].issue)
-            prepared = await prepare(
-                root, extraction_mode=ExtractionMode.NATIVE, generate_providers=False
-            )
-            artifact = base / "prepared.json"
-            prepared.save(artifact)
-            self.assertEqual(
-                PreparedAnalysis.load(artifact, root).model.rest.operations[0].response_media,
-                ("application/json",),
-            )
-            document = json.loads(artifact.read_text())
-            document["rest_operations"][0]["response_media"] = "application/json"
-            artifact.write_text(json.dumps(document))
-            with self.assertRaisesRegex(ValueError, "response media"):
-                PreparedAnalysis.load(artifact, root)
+            model = await captured_model(root)
+            self.assertEqual(model.rest.operations[0].response_media, ("application/json",))
 
     async def test_dynamic_headers_methods_and_wildcards_abstain(self):
         require_semgrep()

@@ -1,4 +1,4 @@
-"""Exercise the installed research engine and portable preparation with real scanners."""
+"""Exercise the installed research engine and captured models with real scanners."""
 
 import asyncio
 import json
@@ -6,34 +6,43 @@ import os
 import shutil
 import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.discovery.services import Service, discover_services
-from orchestrator.core.integrations.code2dfd import extract_code2dfd
+from orchestrator.core.integrations.code2dfd import extract_code2dfd, parse_engine_output
+from orchestrator.core.source import source_identity as fingerprint
 from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.toolchain import run_tool
 from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.ingestion import build_application_model as prepare
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.identity import fingerprint
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.applications import code2dfd_subject as subject
 from tests.support.environment import require_semgrep, tool_environment
 
 
 class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_real_engine_enriches_graph_and_survives_relocation(self):
+    async def test_real_engine_enriches_graph_and_survives_source_removal(self):
         require_semgrep()
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
             base = Path(temporary).resolve()
             target = base / "source"
             subject(target)
             before = fingerprint(target)
-            prepared = await prepare(target, use_code2dfd=True)
-            facts = prepared.model.architecture
+            responses = []
+
+            async def record_engine(*args, **kwargs):
+                output = await run_tool(*args, **kwargs)
+                responses.append(output)
+                return output
+
+            with patch(
+                "orchestrator.core.integrations.code2dfd.run_tool", side_effect=record_engine
+            ):
+                prepared = await prepare(target)
+            facts = prepared.architecture
             assert facts is not None
-            imported = [c for c in prepared.model.calls if c.check_id == "code2dfd.http"]
+            imported = [c for c in prepared.calls if c.check_id == "code2dfd.http"]
             self.assertEqual(
                 {(c.source, c.destination) for c in imported},
                 {("consumer", "provider"), ("provider", "consumer")},
@@ -42,17 +51,40 @@ class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("http://", json.dumps(facts.to_dict()))
             self.assertEqual(fingerprint(target), before)
             self.assertTrue(facts.coverage)
-            prepared.save(base / "prepared")
-            self.assertTrue((base / "prepared/architecture.json").is_file())
-            shutil.copytree(target, base / "relocated")
-            loaded = PreparedAnalysis.load(base / "prepared", base / "relocated")
-            self.assertEqual(loaded.model.architecture, facts)
-            self.assertEqual(loaded.preparation_fingerprint, prepared.preparation_fingerprint)
+            self.assertEqual(len(responses), 1)
+            protocol = json.loads(responses[0])
+            self.assertEqual(
+                parse_engine_output(
+                    protocol,
+                    target,
+                    prepared.services,
+                    facts.source_fingerprint,
+                    facts.context_fingerprint,
+                ),
+                facts,
+            )
+            for key, value in (("evidence_id", "0" * 64), ("file", "../foreign.java")):
+                with self.subTest(forged=key):
+                    forged = json.loads(json.dumps(protocol))
+                    location = next(w for flow in forged["flows"] for w in flow["locations"])
+                    location[key] = value
+                    with self.assertRaises(ValueError):
+                        parse_engine_output(
+                            forged,
+                            target,
+                            prepared.services,
+                            facts.source_fingerprint,
+                            facts.context_fingerprint,
+                        )
+            expected = await analyze(prepared, Pillar.LOGICAL)
+            shutil.rmtree(target)
+            self.assertFalse(target.exists())
             with patch(
                 "orchestrator.core.communication.topology.extract_code2dfd",
                 side_effect=AssertionError("Saved facts must not rerun the engine"),
             ):
-                report = await analyze(loaded, Pillar.LOGICAL)
+                report = await analyze(prepared, Pillar.LOGICAL)
+            self.assertEqual(report.to_dict(), expected.to_dict())
             assert report.analysis is not None
             self.assertTrue(
                 any(
@@ -60,17 +92,6 @@ class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     for r in report.analysis.results
                 )
             )
-            for damaged in (replace(facts, revision="wrong"), replace(facts, coverage=())):
-                with self.subTest(damaged=damaged.revision), self.assertRaises(ValueError):
-                    replace(loaded, model=replace(loaded.model, architecture=damaged)).verify()
-            with self.assertRaises(ValueError):
-                replace(
-                    loaded,
-                    model=replace(
-                        loaded.model,
-                        calls=tuple(c for c in loaded.model.calls if c.check_id != "code2dfd.http"),
-                    ),
-                ).verify()
 
     async def test_engine_failure_and_timeout_are_not_clean_scans(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -90,25 +111,27 @@ class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
 
-    async def test_parallel_witnesses_survive_save_reload_with_and_without_context(self):
+    async def test_parallel_witnesses_survive_source_removal_with_and_without_context(self):
         require_semgrep()
         from tests.support.paths import PROJECT_ROOT
 
         corpus = PROJECT_ROOT / "tests/fixtures/labeled/topology"
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
             base = Path(temporary).resolve()
-            root = base / "source"
-            shutil.copytree(corpus / "spring-parallel", root)
-            before = fingerprint(root)
             for selected in (False, True):
                 with self.subTest(selected=selected):
-                    prepared = await prepare(
-                        root,
-                        use_code2dfd=True,
-                        deployment_manifest=root / "context.json" if selected else None,
+                    root = base / ("selected" if selected else "source-only")
+                    shutil.copytree(corpus / "spring-parallel", root)
+                    before = fingerprint(root)
+                    model = await prepare(
+                        root, deployment_context=Path("context.json") if selected else None
                     )
-                    facts = prepared.model.architecture
+                    facts = model.architecture
                     assert facts is not None
+                    self.assertEqual(
+                        facts.context_fingerprint,
+                        model.deployment.fingerprint if selected else None,
+                    )
                     witnesses = {
                         w.file
                         for f in facts.flows
@@ -124,19 +147,17 @@ class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     )
                     imported = {
                         c.file.as_posix()
-                        for c in prepared.model.calls
+                        for c in model.calls
                         if c.check_id == "code2dfd.http" and c.source == "a"
                     }
                     self.assertEqual(imported, witnesses)
-                    bundle = base / str(selected)
-                    prepared.save(bundle)
-                    loaded = PreparedAnalysis.load(bundle, root)
-                    self.assertEqual(loaded.model.architecture, facts)
                     self.assertEqual(fingerprint(root), before)
-                    forged = replace(facts.flows[0].locations[0], evidence_id="0" * 64)
-                    damaged = replace(
-                        facts,
-                        flows=(replace(facts.flows[0], locations=(forged,)), *facts.flows[1:]),
-                    )
-                    with self.assertRaises(ValueError):
-                        replace(loaded, model=replace(loaded.model, architecture=damaged)).verify()
+                    expected = await analyze(model, Pillar.LOGICAL)
+                    shutil.rmtree(root)
+                    self.assertFalse(root.exists())
+                    with patch(
+                        "orchestrator.core.communication.topology.extract_code2dfd",
+                        side_effect=AssertionError("Source extraction ended"),
+                    ):
+                        report = await analyze(model, Pillar.LOGICAL)
+                    self.assertEqual(report.to_dict(), expected.to_dict())

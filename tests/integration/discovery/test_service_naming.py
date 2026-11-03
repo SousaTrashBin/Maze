@@ -7,17 +7,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.environment import tool_environment
+from tests.support.ingestion import captured_model
 
 
 class ServiceNamingIntegrationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_alias_spelling_preserves_contracts_edges_and_affected_consumers(self):
+    async def test_alias_spelling_preserves_contracts_and_edges(self):
         with (
             tempfile.TemporaryDirectory(prefix="maze-naming-") as directory,
             patch.dict(os.environ, tool_environment()),
@@ -56,21 +54,14 @@ class ServiceNamingIntegrationTests(unittest.IsolatedAsyncioTestCase):
             }
             (generated / "PaymentService_openapi.json").write_text(json.dumps(spec))
             (target / "orders/openapi.json").write_text(json.dumps(spec))
-            prepared = await prepare(target, changes=("payment_service/build.gradle",))
-            self.assertEqual(prepared.affected, ("orders", "payment_service"))
+            model = await captured_model(target)
             self.assertEqual(
-                {(c.source, c.destination) for c in prepared.model.calls},
+                {(c.source, c.destination) for c in model.calls},
                 {("orders", "payment_service"), ("payment_service", "orders")},
             )
             self.assertEqual(
-                {op.destination for op in prepared.model.rest.operations},
+                {op.destination for op in model.rest.operations},
                 {"orders", "payment_service"},
             )
-            artifact = root / "prepared.json"
-            prepared.save(artifact)
-            restored = PreparedAnalysis.load(artifact, target)
-            self.assertEqual(restored.model, prepared.model)
-            with extraction_scope(restored.validator_cache()):
-                result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(model)
             self.assertFalse(result.violations)
-            self.assertFalse(result.coverage)

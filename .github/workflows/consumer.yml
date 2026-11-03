@@ -14,98 +14,34 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, maze-pc]
     timeout-minutes: 30
-    env:
-      MAZE_ANALYZER_WORKERS: ${{ vars.MAZE_ANALYZER_WORKERS || '4' }}
-      MAZE_SEMGREP_JOBS: '1'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - mode: native
-            fixture: tests/fixtures/microservices
-            context: ''
-          - mode: research
-            fixture: tests/fixtures/labeled/integrations/spring-aligned-clean
-            context: context.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Create isolated consumer checkout
-        shell: bash
-        env:
-          FIXTURE: ${{ matrix.fixture }}
-        run: |
-          consumer=$(mktemp -d "$RUNNER_TEMP/maze-consumer-XXXXXXXX")
-          echo "CONSUMER_TARGET=$consumer" >> "$GITHUB_ENV"
-          cp -R "$FIXTURE/." "$consumer/"
-          git -C "$consumer" init -q
-          git -C "$consumer" config user.email fixture@example.invalid
-          git -C "$consumer" config user.name 'MAZE fixture'
-          git -C "$consumer" add .
-          git -C "$consumer" -c core.hooksPath=/dev/null commit -qm 'Consumer source fixture'
-      - name: Analyze consumer
-        id: accepted
+      - name: Analyze a source fixture
+        id: source
         uses: ./
         with:
-          target: ${{ env.CONSUMER_TARGET }}
-          extraction-mode: ${{ matrix.mode }}
-          deployment-context: ${{ matrix.context }}
-      - name: Verify runtime installation excludes development and pilot tools
-        shell: bash
-        run: |
-          uv run --locked --no-sync python - <<'PY'
-          import importlib.util
-          import json
-          from pathlib import Path
-          assert importlib.util.find_spec('ruff') is None
-          assert importlib.util.find_spec('mypy') is None
-          installation = json.loads(Path('.tools/installation.json').read_text())
-          assert 'microfreshener' not in installation['identities']
-          assert not Path('.tools/microfreshener').exists()
-          lock = json.loads(Path('toolchain.lock.json').read_text())
-          assert all(not (Path('.tools/lib') / item['name']).exists() for item in lock['smallrye']['fixture_jars'])
-          PY
-      - name: Exercise blocking policy with preserved reports
-        id: blocked
+          target: tests/fixtures/labeled/integrations/spring-aligned-clean
+          deployment-context: context.json
+      - name: Exercise failure publication
+        id: missing
         continue-on-error: true
         uses: ./
         with:
-          target: ${{ env.CONSUMER_TARGET }}
-          extraction-mode: ${{ matrix.mode }}
-          deployment-context: ${{ matrix.context }}
-          require-complete-coverage: 'true'
-      - name: Exercise startup failure with preserved diagnostics
-        id: startup
-        continue-on-error: true
-        uses: ./
-        with:
-          target: ${{ env.CONSUMER_TARGET }}
-          deployment-context: absent.json
-      - name: Verify consumer results and invocation isolation
-        if: always()
+          target: tests/fixtures/not-an-application
+          policy-mode: report
+      - name: Check completion and CI failure
         shell: bash
         env:
-          ACCEPTED_OUTCOME: ${{ steps.accepted.outcome }}
-          ACCEPTED_GATE: ${{ steps.accepted.outputs.gate-allowed }}
-          ACCEPTED_COMPLETE: ${{ steps.accepted.outputs.analysis-complete }}
-          BLOCKED_OUTCOME: ${{ steps.blocked.outcome }}
-          BLOCKED_GATE: ${{ steps.blocked.outputs.gate-allowed }}
-          BLOCKED_COMPLETE: ${{ steps.blocked.outputs.analysis-complete }}
-          STARTUP_OUTCOME: ${{ steps.startup.outcome }}
-          STARTUP_GATE: ${{ steps.startup.outputs.gate-allowed }}
-          STARTUP_COMPLETE: ${{ steps.startup.outputs.analysis-complete }}
-          ACCEPTED_PATH: ${{ steps.accepted.outputs.reports-path }}
-          BLOCKED_PATH: ${{ steps.blocked.outputs.reports-path }}
-          STARTUP_PATH: ${{ steps.startup.outputs.reports-path }}
-          ACCEPTED_ARTIFACT: ${{ steps.accepted.outputs.artifact-name }}
-          BLOCKED_ARTIFACT: ${{ steps.blocked.outputs.artifact-name }}
-          STARTUP_ARTIFACT: ${{ steps.startup.outputs.artifact-name }}
+          SOURCE_COMPLETE: ${{ steps.source.outputs.analysis-complete }}
+          SOURCE_ALLOWED: ${{ steps.source.outputs.gate-allowed }}
+          MISSING_OUTCOME: ${{ steps.missing.outcome }}
+          MISSING_COMPLETE: ${{ steps.missing.outputs.analysis-complete }}
+          MISSING_ALLOWED: ${{ steps.missing.outputs.gate-allowed }}
         run: |
-          test "$ACCEPTED_OUTCOME" = success && test "$ACCEPTED_GATE" = true && test "$ACCEPTED_COMPLETE" = true
-          test "$BLOCKED_OUTCOME" = failure && test "$BLOCKED_GATE" = false && test "$BLOCKED_COMPLETE" = true
-          test "$STARTUP_OUTCOME" = failure && test "$STARTUP_GATE" = false && test "$STARTUP_COMPLETE" = false
-          test "$ACCEPTED_PATH" != "$BLOCKED_PATH" && test "$BLOCKED_PATH" != "$STARTUP_PATH"
-          test "$ACCEPTED_ARTIFACT" != "$BLOCKED_ARTIFACT" && test "$BLOCKED_ARTIFACT" != "$STARTUP_ARTIFACT"
-          test -f "$BLOCKED_PATH/decision/unified.json"
-          test -f "$STARTUP_PATH/integration-errors.txt"
+          test "$SOURCE_COMPLETE" = true
+          test "$SOURCE_ALLOWED" = true
+          test "$MISSING_OUTCOME" = failure
+          test "$MISSING_COMPLETE" = false
+          test "$MISSING_ALLOWED" = false

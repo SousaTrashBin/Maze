@@ -1,7 +1,7 @@
 from collections import defaultdict
 
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.persistence.databases import DatabaseExtraction, normalize_database
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
 from orchestrator.core.results import Severity, ValidationResult, Violation
@@ -24,8 +24,8 @@ class SharedPersistencyValidator(InfraAnalysisValidator):
     def description(self) -> str:
         return "Finds distinct service directories connected to the same database."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        extraction = await context.databases()
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        extraction = model.databases
         return self.validate_facts(extraction)
 
     def validate_facts(self, extraction: DatabaseExtraction) -> ValidationResult:

@@ -35,10 +35,7 @@ class JavaHelper:
         )
 
 
-JAVA_HELPERS = (
-    JavaHelper("javaparser", "MazeJavaFacts", "facts", "helper_source", "java_helper"),
-    JavaHelper("smallrye", "MazeOpenApi", "openapi", "openapi_source", "openapi_helper"),
-)
+JAVA_HELPERS = (JavaHelper("javaparser", "MazeJavaFacts", "facts", "helper_source", "java_helper"),)
 
 
 def java_helper(name: str) -> JavaHelper:

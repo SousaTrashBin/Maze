@@ -1,4 +1,4 @@
-"""Keep feature ownership, entrypoints and runtime evaluation separate."""
+"""Keep model, analysis, presentation and orchestration ownership separate."""
 
 import ast
 import importlib.util
@@ -40,7 +40,7 @@ def eager_tree(tree: ast.AST) -> ast.AST:
 
 
 class ArchitectureBoundaryTests(unittest.TestCase):
-    def test_core_codecs_comparators_and_evaluation_keep_their_boundaries(self):
+    def test_model_analysis_comparators_and_evaluation_keep_their_boundaries(self):
         root = PROJECT_ROOT / "orchestrator"
         paths = {
             ".".join(p.relative_to(PROJECT_ROOT).with_suffix("").parts).removesuffix(".__init__"): p
@@ -81,10 +81,6 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                         )
                     if path.name != "__main__.py":
                         self.assertNotIn("__main__", imported.split("."))
-                    if relative.as_posix() == "pipeline/artifacts/codecs.py":
-                        self.assertNotEqual(
-                            imported, "orchestrator.pipeline.preparation.coordinator"
-                        )
                     if path.stem in {
                         "dto_compatibility",
                         "wire_compatibility",
@@ -97,10 +93,31 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                         self.assertNotIn(
                             imported,
                             {
-                                "orchestrator.core.analysis.context",
                                 "orchestrator.core.analysis.runner",
-                                "orchestrator.core.analysis.context_validator",
                             },
+                        )
+
+    def test_validators_do_not_read_sources_or_import_ingestion_state(self):
+        forbidden_calls = {
+            "open",
+            "read_text",
+            "read_bytes",
+            "glob",
+            "rglob",
+            "is_file",
+            "is_dir",
+            "exists",
+        }
+        for path in (PROJECT_ROOT / "orchestrator/logical_analysis").rglob("*.py"):
+            tree = ast.parse(path.read_text())
+            for node in ast.walk(tree):
+                with self.subTest(path=path, line=getattr(node, "lineno", 0)):
+                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                        self.assertNotIn(node.func.attr, forbidden_calls)
+                    if isinstance(node, ast.ImportFrom):
+                        self.assertNotIn(
+                            node.module,
+                            {"orchestrator.core.analysis.cache", "orchestrator.pipeline.ingestion"},
                         )
 
     def test_relative_and_lazy_imports_are_resolved(self):

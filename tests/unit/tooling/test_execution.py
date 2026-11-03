@@ -9,12 +9,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
-from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.application import ApplicationModel
-from orchestrator.core.communication.http import RestExtraction
-from orchestrator.core.contracts.protobuf import ProtoBundle
-from orchestrator.core.tooling.execution import Execution, execution_scope, ordered_map
+from orchestrator.core.tooling.execution import (
+    Execution,
+    execution_scope,
+    ordered_map,
+    verify_timing_location,
+)
 from orchestrator.core.tooling.toolchain import run_tool
 
 
@@ -69,7 +69,6 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         active = peak = 0
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
             with (
                 patch.dict(os.environ, {"MAZE_ANALYZER_WORKERS": "2"}),
                 patch(
@@ -85,17 +84,8 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
                     side_effect=spawn,
                 ),
             ):
-                cache = ExtractionCache(root)
-                model = ApplicationModel(
-                    (), (), (), (), RestExtraction(()), ProtoBundle((), (), False)
-                )
-                context = AnalysisContext(cache, model=model)
-
-                async def detached(value):
-                    with extraction_scope(context.legacy_cache()):
-                        return await run(value)
-
-                await asyncio.gather(*(detached(i) for i in range(5)))
+                with execution_scope(Execution(workers=2)):
+                    await asyncio.gather(*(run(i) for i in range(5)))
             self.assertEqual(peak, 2)
 
     async def test_failure_cancels_siblings_before_returning(self):
@@ -124,6 +114,5 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
             root = Path(directory).resolve()
             with patch.dict(os.environ, {"MAZE_TIMINGS_DIR": str(root / "unsafe")}):
                 with self.assertRaisesRegex(ValueError, "outside"):
-                    with extraction_scope(ExtractionCache(root)):
-                        self.fail("Unsafe diagnostics were accepted")
+                    verify_timing_location(root)
             self.assertFalse((root / "unsafe").exists())

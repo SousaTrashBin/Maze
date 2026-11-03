@@ -1,12 +1,11 @@
-"""Coordinate static spec loading and baseline compatibility checks."""
+"""Compare captured provider contracts with an independent baseline."""
 
 from dataclasses import replace
-from pathlib import Path
 
-from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.communication.http import RestOperation
+from orchestrator.core.analysis.contracts import contract_facts
+from orchestrator.core.application import ApplicationModel
+from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.contracts.oasdiff import compare_openapi
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.results import ValidationResult
@@ -16,9 +15,6 @@ from orchestrator.logical_analysis.contracts.base import ContractAnalysisValidat
 class OpenApiDiffValidator(ContractAnalysisValidator):
     check_id = LogicalCheckId.OPENAPI_DIFF
 
-    def __init__(self, baseline_dir: TargetPath | None = None) -> None:
-        self.baseline_dir = Path(baseline_dir) if baseline_dir is not None else None
-
     @property
     def specificity_name(self) -> str:
         return "OpenAPI Contract Diff"
@@ -27,69 +23,58 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Compare existing OpenAPI specifications without executing application builds."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        target_dir = context.target
-        if self.baseline_dir is None:
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        if not model.baseline_present:
             return ValidationResult(
                 validator_name=self.name,
                 check_id=self.check_id,
                 skipped_reason="No baseline provided; compatibility was not checked.",
             )
-        if not self.baseline_dir.is_dir():
-            raise ValueError("OpenAPI baseline must be an existing directory.")
-        baseline_facts = context.contracts(self.baseline_dir)
-        baseline = baseline_facts.specs
-        baseline_paths = baseline_facts.paths
+        baseline_facts = contract_facts(model, baseline=True, prefer_declared=True)
+        current_facts = contract_facts(model, prefer_declared=True)
         baseline_coverage = tuple(
             replace(issue, detail="Baseline contract: " + issue.detail)
             for issue in baseline_facts.coverage
         )
-        provider_failure = None
-        try:
-            await context.ensure_providers()
-        except Exception as exc:
-            provider_failure = f"Provider source extraction incomplete ({type(exc).__name__}: {exc}); retained declared-contract comparison."
-        current_facts = context.contracts(target_dir)
-        current = current_facts.specs
-        if not baseline and baseline_coverage:
+        if not baseline_facts.specs:
             return ValidationResult(
                 validator_name=self.name,
                 check_id=self.check_id,
-                failure_reason="No owned baseline OpenAPI specifications could be compared.",
+                failure_reason="No owned baseline OpenAPI specifications could be compared."
+                if baseline_coverage
+                else None,
+                skipped_reason="Baseline checkout has no existing OpenAPI specs; compatibility was not checked."
+                if not baseline_coverage
+                else None,
                 coverage=(*baseline_coverage, *current_facts.coverage),
             )
-        if not baseline:
-            raise ValueError("No OpenAPI specifications found in baseline.")
-        operations: tuple[RestOperation, ...] = ()
-        rest_coverage: tuple[CoverageIssue, ...] = ()
-        failure_reason = provider_failure or context.provider_selection_failure
-        if provider_failure:
-            rest_coverage = (CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, provider_failure),)
-        try:
-            rest = await context.rest()
-            operations = rest.operations
-            rest_coverage = (*rest_coverage, *rest.coverage)
-        except Exception as exc:
-            # Supplemental extraction must not hide independent contract
-            # diagnostics. Cancellation/interrupts are BaseException and propagate.
-            consumer_failure = f"Source consumer context incomplete ({type(exc).__name__}: {exc})"
-            failure_reason = "; ".join(filter(None, (failure_reason, consumer_failure)))
-            rest_coverage = (
-                *rest_coverage,
-                CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, consumer_failure),
-            )
+        declared_services = {document.service for document in model.contracts}
+        independent = baseline_facts.specs.keys() <= declared_services and all(
+            selection.source is ContractSource.DECLARED
+            for selection in (*baseline_facts.selections, *current_facts.selections)
+        )
+        supplemental = (
+            (CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, model.provider_failure),)
+            if model.provider_failure and independent
+            else ()
+        )
         return ValidationResult(
             validator_name=self.name,
             check_id=self.check_id,
             violations=await compare_openapi(
-                baseline,
-                current,
-                baseline_paths=baseline_paths,
+                baseline_facts.specs,
+                current_facts.specs,
+                baseline_paths=baseline_facts.paths,
                 current_paths=current_facts.paths,
-                consumer_operations=operations,
+                consumer_operations=model.rest.operations,
             ),
-            coverage=(*baseline_coverage, *current_facts.coverage, *rest_coverage),
-            failure_reason=failure_reason,
+            coverage=(
+                *baseline_coverage,
+                *current_facts.coverage,
+                *model.rest.coverage,
+                *supplemental,
+            ),
+            failure_reason=model.provider_failure if not independent else None,
             notes=(
                 "Compared local contracts with pinned oasdiff and added supported source-operation consumer context. Actual invocation, field use and external/unsupported consumers remain unknown.",
                 "Current contract evidence: "
@@ -97,6 +82,10 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
                     f"{s.service}={s.engine.value if s.engine else s.source.value}"
                     for s in current_facts.selections
                 )
-                + "; baseline evidence: declared.",
+                + "; baseline evidence: "
+                + ", ".join(
+                    f"{s.service}={s.engine.value if s.engine else s.source.value}"
+                    for s in baseline_facts.selections
+                ),
             ),
         )

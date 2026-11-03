@@ -144,6 +144,10 @@ class SourcePresentationTests(unittest.TestCase):
                     stream=output,
                 )
                 plain = Text.from_ansi(output.getvalue()).plain
+                if view is ReportView.OVERVIEW:
+                    self.assertIn("Client.java:2", plain)
+                    self.assertNotIn("retained-end", plain)
+                    continue
                 self.assertIn("╭─ Client.java:2", plain)
                 self.assertIn("retained-end", plain)
                 self.assertNotIn("changed", plain)

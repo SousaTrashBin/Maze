@@ -11,8 +11,8 @@ from unittest.mock import patch
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.diagnostics import buf_message
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
-from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
-from orchestrator.pipeline.reporting import write_pillar
+from orchestrator.pipeline.models import GateDecision, Pillar, PillarReport, PillarStatus
+from orchestrator.pipeline.reporting import write_report
 from orchestrator.reporting.grouping import ReportView
 from orchestrator.reporting.markdown import MarkdownReporter
 from orchestrator.reporting.terminal import TextReporter
@@ -43,7 +43,7 @@ class ReportingTests(unittest.TestCase):
                 markdown = MarkdownReporter().render(report, view)
                 self.assertIn("Provider generation selections are missing", output.getvalue())
                 self.assertIn("Provider generation selections are missing", markdown)
-                self.assertIn("partial", output.getvalue())
+                self.assertIn("partial", output.getvalue().lower())
                 if view is not ReportView.OVERVIEW:
                     self.assertIn(
                         "Reviewed provider generation inputs unavailable", output.getvalue()
@@ -58,7 +58,7 @@ class ReportingTests(unittest.TestCase):
                     violations=(
                         Violation(
                             severity=Severity.ERROR,
-                            file="/source/orders/Client.java",
+                            file="orders/Client.java",
                             line_number=8,
                             line_content='String evidence = "```";',
                             issue="Producer does not declare this route.",
@@ -78,23 +78,30 @@ class ReportingTests(unittest.TestCase):
         )
         report = PillarReport(Pillar.LOGICAL, PillarStatus.FAILED, "source", "rules", analysis)
         with TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            write_pillar(report, directory, source_root=Path("/source"))
-            text = (directory / "report.txt").read_text()
-            markdown = (directory / "summary.md").read_text()
-            self.assertIn("Rule: maze:rest-route-declared", text)
-            self.assertIn("╭─ orders/Client.java:8", text)
-            self.assertIn("#### ERROR: Producer does not declare this route.", markdown)
-            self.assertIn("8 |", markdown.split("<details>")[0])
-            self.assertIn("````text\n", markdown)
-            self.assertIn(
-                "<summary>Debug — check statuses, coverage and tool messages</summary>", markdown
-            )
-            self.assertIn("Unknown response shape", markdown)
-            self.assertNotIn("Unknown response shape", text)
-            self.assertNotIn("Unknown response shape", markdown.split("<details>")[0])
-            self.assertIn("Unknown response shape", (directory / "detailed.txt").read_text())
-            self.assertEqual(json.loads((directory / "report.json").read_text()), report.to_dict())
+            for view in ReportView:
+                directory = Path(temporary) / view.value
+                write_report(
+                    (report,),
+                    GateDecision(False, (), ()),
+                    directory,
+                    target_name="fixture",
+                    view=view,
+                )
+                text = (directory / "report.txt").read_text()
+                markdown = (directory / "summary.md").read_text()
+                self.assertIn("maze:rest-route-declared", text)
+                self.assertIn("orders/Client.java:8", text)
+                self.assertIn("Producer does not declare this route.", markdown)
+                self.assertIn("````text\n", markdown)
+                if view is ReportView.OVERVIEW:
+                    self.assertNotIn("Unknown response shape", text)
+                else:
+                    self.assertIn("Unknown response shape", text)
+                    self.assertIn("Unknown response shape", markdown)
+                self.assertEqual(
+                    json.loads((directory / "report.json").read_text())["reports"][0],
+                    report.to_dict(),
+                )
 
     def test_normal_and_debug_output_preserve_errors_and_evidence(self) -> None:
         result = ValidationResult(
@@ -160,7 +167,8 @@ class ReportingTests(unittest.TestCase):
         with patch.dict("os.environ"):
             os.environ.pop("NO_COLOR", None)
             TextReporter(use_color=True).render(report, stream=output)
-        self.assertIn("\033[1;91mAnalysis failed\033[0m", output.getvalue())
+        self.assertIn("\033[", output.getvalue())
+        self.assertIn("Incomplete", output.getvalue())
 
     def test_buf_diagnostics_explain_replica_differences_without_fake_locations(self) -> None:
         messages = (
@@ -204,7 +212,7 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("names field #1 'matchId'", output)
         self.assertIn("Schema comparison: history against reference analysis", output)
         self.assertIn("RPC service: app.TrainingService", output)
-        finding_lines = [line for line in output.splitlines() if line.startswith("error:")]
+        finding_lines = [line for line in output.splitlines() if " error: [" in line]
         self.assertEqual(len(finding_lines), 2)
         self.assertIn("missing field 'source' (#2)", finding_lines[0])
         self.assertIn("names field #1 'matchId'", finding_lines[1])
@@ -286,4 +294,4 @@ class ReportingTests(unittest.TestCase):
             TextReporter(use_color=True).render(report, stream=output)
         self.assertNotIn("\033[", output.getvalue())
         self.assertIn("0 findings (0 errors, 0 warnings, 0 informational)", output.getvalue())
-        self.assertIn("Analyzer failure: Check", output.getvalue())
+        self.assertIn("Affected checks: Check", output.getvalue())

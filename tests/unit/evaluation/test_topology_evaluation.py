@@ -13,10 +13,7 @@ from orchestrator.evaluation.static.manifest import (
     load_manifest,
 )
 from orchestrator.evaluation.static.topology import (
-    CycleEvidence,
     RecoveryCounts,
-    TopologyEvaluation,
-    changes_from_native,
     recovery_counts,
 )
 
@@ -46,21 +43,6 @@ class TopologyEvaluationTests(unittest.TestCase):
         )
         self.assertEqual(recovery_counts(None, (), ()), RecoveryCounts(unlabeled_cases=1))
         self.assertEqual((counts + counts).missed_edges, 2)
-
-    def test_finding_changes_identify_added_witness_edges_and_abstain_on_failures(self):
-        ab, ba = ExpectedDependency("a", "b"), ExpectedDependency("b", "a")
-        native = TopologyEvaluation((ab,), (), (), (), (), RecoveryCounts(), True)
-        current = TopologyEvaluation(
-            (ab, ba), (), (), (), (CycleEvidence(("a", "b"), (ab, ba)),), RecoveryCounts(), True
-        )
-        delta = changes_from_native(current, native)
-        self.assertEqual(delta["added_edges"], [{"source": "b", "destination": "a"}])
-        self.assertEqual(
-            [e["present_in_native"] for e in delta["added_cycles"][0]["witness"]], [True, False]
-        )
-        self.assertIsNone(changes_from_native(current, None))
-        failed = TopologyEvaluation((), (), (), (), (), RecoveryCounts(incomplete_cases=1), True)
-        self.assertIsNone(changes_from_native(current, failed))
 
     def test_schema_four_requires_owned_unique_labels_and_schema_three_remains_supported(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -6,7 +6,6 @@ import json
 import subprocess
 import tempfile
 from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,9 +14,7 @@ from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.java.inputs import (
     JavaAnalysisInputs,
-    dependency_coverage,
     source_inputs,
-    validate_dependencies,
     verify_inputs,
 )
 from orchestrator.core.java.models import (
@@ -130,8 +127,6 @@ async def _extract_java(
         service, analysis_inputs = item
         directory = (target / service.root).resolve()
         serializer, serializer_evidence = serializer_context(target, service, services, cache=cache)
-        validate_dependencies(target, analysis_inputs)
-        # Target JARs are solver inputs, never entries on the analyzer's runtime classpath.
         with tempfile.TemporaryDirectory(prefix="maze-java-inputs-") as temporary:
             boundary = Path(temporary) / "inputs.json"
             boundary.write_text(
@@ -139,8 +134,9 @@ async def _extract_java(
                     {
                         "source_roots": [str(target / p) for p in analysis_inputs.source_roots],
                         "sources": [str(target / p.path) for p in analysis_inputs.sources],
-                        "dependencies": [
-                            str(target / p.path) for p in analysis_inputs.dependencies
+                        "resolution_root": str(target),
+                        "resolution_sources": [
+                            str(target / p.path) for p in analysis_inputs.resolution_sources
                         ],
                     }
                 )
@@ -149,7 +145,7 @@ async def _extract_java(
         facts = decode_java(
             data, target, directory, service, services, serializer, serializer_evidence
         )
-        return replace(facts, coverage=(*dependency_coverage(analysis_inputs), *facts.coverage))
+        return facts
 
     with execution_scope(cache.execution if cache is not None else None):
         extracted = await ordered_map(extract, tuple(zip(services, inputs, strict=True)))
@@ -201,6 +197,7 @@ def source_witness_facts(
     verify_inputs(root, inputs, services)
     methods: list[JavaSourceMethod] = []
     calls: list[JavaHttpCall] = []
+    endpoints: list[JavaEndpoint] = []
     parsed_files: set[str] = set()
     for service, selected in zip(services, inputs, strict=True):
         if not any(i.path in files for i in selected.sources):
@@ -214,7 +211,10 @@ def source_witness_facts(
                     {
                         "source_roots": [str(root / p) for p in selected.source_roots],
                         "sources": [str(p) for p in source_files],
-                        "dependencies": [str(root / p.path) for p in selected.dependencies],
+                        "resolution_root": str(root),
+                        "resolution_sources": [
+                            str(root / p.path) for p in selected.resolution_sources
+                        ],
                     }
                 )
             )
@@ -240,8 +240,11 @@ def source_witness_facts(
             )
         methods.extend(facts.source_methods)
         calls.extend(facts.http_calls)
+        endpoints.extend(facts.endpoints)
     verify_inputs(root, inputs, services)
-    cache.witness_java = JavaFacts(http_calls=tuple(calls), source_methods=tuple(methods))
+    cache.witness_java = JavaFacts(
+        http_calls=tuple(calls), source_methods=tuple(methods), endpoints=tuple(endpoints)
+    )
     cache.witness_java_files = frozenset(parsed_files)
     return cache.witness_java
 
@@ -257,7 +260,8 @@ def verify_http_receivers(
     supported = {
         (c.file, c.line, c.column, c.name)
         for c in facts.http_calls
-        if c.receiver is HttpReceiverKind.SUPPORTED and counts[c.file, c.line] == 1
+        if c.receiver in {HttpReceiverKind.SUPPORTED, HttpReceiverKind.WEBCLIENT}
+        and counts[c.file, c.line] == 1
     }
     if any((w.file, w.line, w.column, w.name) not in supported for w in rest.destination_witnesses):
         raise ValueError(

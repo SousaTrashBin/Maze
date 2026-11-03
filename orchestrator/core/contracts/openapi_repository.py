@@ -107,9 +107,9 @@ class OpenApiSpecRepository:
                 service.name: read_config(directory / service.root, cache=cache)
                 for service in services
             },
-            aliases=service_aliases(directory, services),
+            aliases=service_aliases(directory, services, cache=cache),
             blocked_aliases=frozenset(
-                s.name for s in read_compose(directory).services if s.root is None
+                s.name for s in read_compose(directory, cache=cache).services if s.root is None
             ),
         )
         specs: dict[str, dict[str, Any]] = {}

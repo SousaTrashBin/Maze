@@ -8,6 +8,7 @@ from enum import StrEnum
 from typing import Any
 
 from orchestrator.core.coverage import CoverageIssue
+from orchestrator.core.evidence import ActivationCondition, EvidenceOrigin, EvidenceWitness
 from orchestrator.core.java.serialization import SerializerKind
 
 
@@ -240,8 +241,25 @@ class JavaEndpoint:
     methods: tuple[str, ...] | None = None
     response_type: str | None = None
     response_media: tuple[str, ...] | None = None
+    origin: EvidenceOrigin = EvidenceOrigin.DIRECT_SOURCE
+    witnesses: tuple[EvidenceWitness, ...] = ()
+    conditions: tuple[ActivationCondition, ...] = ()
 
     def __post_init__(self) -> None:
+        if (
+            not isinstance(self.origin, EvidenceOrigin)
+            or not isinstance(self.witnesses, tuple)
+            or not all(isinstance(witness, EvidenceWitness) for witness in self.witnesses)
+            or not isinstance(self.conditions, tuple)
+            or any(
+                not isinstance(condition, ActivationCondition)
+                or condition.application != self.service
+                for condition in self.conditions
+            )
+        ):
+            raise ValueError("Invalid provider derivation provenance")
+        if self.origin is not EvidenceOrigin.DIRECT_SOURCE and not self.witnesses:
+            raise ValueError("Derived provider requires source witnesses")
         allowed = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
         if (
             not isinstance(self.service, str)
@@ -287,11 +305,14 @@ class JavaEndpoint:
             "methods",
             "response_type",
             "response_media",
+            "origin",
+            "witnesses",
+            "conditions",
         }
         if not isinstance(value, dict) or set(value) != keys:
             raise ValueError("Malformed provider endpoint")
-        for key in ("paths", "methods", "response_media"):
-            if value[key] is None and key != "paths":
+        for key in ("paths", "methods", "response_media", "witnesses", "conditions"):
+            if value[key] is None and key in {"methods", "response_media"}:
                 continue
             if not isinstance(value[key], list):
                 raise ValueError("Malformed provider endpoint lists")
@@ -299,6 +320,11 @@ class JavaEndpoint:
             **{
                 **value,
                 "paths": tuple(value["paths"]),
+                "origin": EvidenceOrigin(value["origin"]),
+                "witnesses": tuple(EvidenceWitness.parse(item) for item in value["witnesses"]),
+                "conditions": tuple(
+                    ActivationCondition.parse(item) for item in value["conditions"]
+                ),
                 "methods": tuple(value["methods"]) if value["methods"] is not None else None,
                 "response_media": tuple(value["response_media"])
                 if value["response_media"] is not None
@@ -339,6 +365,7 @@ class JavaPayload:
 
 
 class HttpReceiverKind(StrEnum):
+    WEBCLIENT = "webclient"
     SUPPORTED = "supported"
     OTHER = "other"
     UNKNOWN = "unknown"

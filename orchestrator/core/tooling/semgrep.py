@@ -19,9 +19,11 @@ from orchestrator.core.rules import RuleId, external_rule_id
 from orchestrator.core.source import read_source_line, source_excerpt
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.execution import analyzer_slot, positive_environment
+from orchestrator.core.tooling.process import capture
 
 SCAN_TIMEOUT_SECONDS = 180
 SCAN_EXCLUSIONS = (
+    "**/.maze-preparation/**",
     "**/.github/**",
     "**/.git/**",
     "**/src/test/**",
@@ -169,30 +171,11 @@ async def _scan_process(target_dir: TargetPath, rules: tuple[Path, ...]) -> Semg
     for pattern in SCAN_EXCLUSIONS:
         cmd.extend(["--exclude", pattern])
     cmd.append(str(target))
-    creation = asyncio.create_task(
-        asyncio.create_subprocess_exec(
-            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-    )
-    try:
-        process = await asyncio.shield(creation)
-    except asyncio.CancelledError:
-        process = await creation
-        if process.returncode is None:
-            process.kill()
-        await process.communicate()
-        raise
-    try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=SCAN_TIMEOUT_SECONDS)
-    except (TimeoutError, asyncio.CancelledError):
-        if process.returncode is None:
-            process.kill()
-        await process.communicate()
-        raise
-    if process.returncode != 0:
+    returncode, stdout = await capture(*cmd, timeout=SCAN_TIMEOUT_SECONDS)
+    if returncode != 0:
         # Tool diagnostics may include source containing database credentials.
         raise ScanError(
-            f"Semgrep failed with exit code {process.returncode}; check rules and target parsing."
+            f"Semgrep failed with exit code {returncode}; check rules and target parsing."
         )
     try:
         result = json.loads(stdout)

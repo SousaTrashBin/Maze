@@ -55,6 +55,22 @@ final class AstValues {
     }
   }
 
+  static String contractType(com.github.javaparser.ast.type.Type type) {
+    try {
+      var resolved = type.resolve();
+      return (unboundType(resolved) ? "?" : "") + resolved.describe();
+    } catch (RuntimeException unresolved) {
+      return "?" + type.asString();
+    }
+  }
+
+  private static boolean unboundType(com.github.javaparser.resolution.types.ResolvedType type) {
+    if (type.isTypeVariable() || type.isWildcard()) return true;
+    if (type.isArray()) return unboundType(type.asArrayType().getComponentType());
+    return type.isReferenceType()
+        && type.asReferenceType().typeParametersValues().stream().anyMatch(AstValues::unboundType);
+  }
+
   static List<FactDocument.Annotation> annotationFacts(List<AnnotationExpr> annotations) {
     return annotations.stream()
         .map(

@@ -1,6 +1,7 @@
 """Small shared helpers for source locations and bundled rules."""
 
 import hashlib
+from collections.abc import Mapping
 from pathlib import Path
 
 from orchestrator.core.analysis.base_validator import TargetPath
@@ -38,9 +39,34 @@ def read_source_line(path: TargetPath, line_number: int) -> str:
 
 
 def source_excerpt(
-    target: Path, file: str, line: int, label: str = "", *, end_line: int | None = None
+    target: Path | Mapping[str, str],
+    file: str,
+    line: int,
+    label: str = "",
+    *,
+    end_line: int | None = None,
 ) -> tuple[SourceExcerpt, ...]:
     """Retain an exact known span, or a source line with bounded neighboring context."""
+    if isinstance(target, Mapping):
+        if line < 1 or (end_line is not None and end_line < line):
+            return ()
+        content = target.get(file)
+        if content is None:
+            return ()
+        context = (
+            2
+            if end_line is None
+            and Path(file).suffix in {".java", ".py", ".proto", ".kt", ".js", ".ts"}
+            else 0
+        )
+        start = max(1, line - context)
+        stop = end_line if end_line is not None else line + context
+        lines = content.splitlines()[start - 1 : stop]
+        if end_line is not None and len(lines) != end_line - start + 1:
+            return ()
+        if len(lines) > line - start and lines[line - start].strip():
+            return (SourceExcerpt(file, start, "\n".join(lines), label, line),)
+        return ()
     root = target.resolve()
     path = (root / file).resolve()
     if line < 1 or not path.is_relative_to(root):

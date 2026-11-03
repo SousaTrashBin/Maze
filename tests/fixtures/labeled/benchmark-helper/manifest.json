@@ -18,8 +18,7 @@
           "destination": "b"
         }
       ],
-      "expected_unresolved": [],
-      "generation_manifest": "generation.json"
+      "expected_unresolved": []
     }
   ]
 }

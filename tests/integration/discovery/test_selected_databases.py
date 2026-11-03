@@ -2,24 +2,20 @@
 
 import json
 import os
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.analysis.cache import ExtractionCache
-from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.discovery.deployment import load_context
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.persistence.databases import extract_databases
 from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
 )
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.environment import require_semgrep, tool_environment
+from tests.support.ingestion import captured_model
 
 
 class SelectedDatabaseTests(unittest.IsolatedAsyncioTestCase):
@@ -122,26 +118,13 @@ class SelectedDatabaseTests(unittest.IsolatedAsyncioTestCase):
                     for name in ("orders", "payments")
                 },
             )
-            cache = ExtractionCache(root, deployment_context=load_context(root, manifest))
-            native = await SharedPersistencyValidator().validate_context(AnalysisContext(cache))
+            model = await captured_model(root, deployment_context=manifest)
+            native = await SharedPersistencyValidator().validate(model)
             self.assertEqual(len(native.warnings), 1)
             self.assertIn("postgres://data:5432/shared", native.warnings[0].issue)
             self.assertNotIn("secret", json.dumps(native.to_dict()))
-            prepared = await prepare(
-                root,
-                deployment_manifest=manifest,
-                extraction_mode=ExtractionMode.NATIVE,
-                generate_providers=False,
-            )
-            bundle = base / "prepared"
-            prepared.save(bundle)
-            self.assertNotIn("secret", json.dumps(prepared.to_dict()))
-            relocated = base / "relocated"
-            shutil.copytree(root, relocated)
-            loaded = PreparedAnalysis.load(bundle, relocated)
-            restored = await SharedPersistencyValidator().validate_context(
-                loaded.analysis_context()
-            )
+            root.rename(base / "relocated")
+            restored = await SharedPersistencyValidator().validate(model)
             self.assertEqual(restored, native)
 
     async def test_conflicting_values_and_omitted_environment_remain_unknown(self):

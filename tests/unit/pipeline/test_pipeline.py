@@ -1,399 +1,130 @@
-"""Policy tests cover real report identity, partial coverage, and fail-closed behavior."""
+"""Typed CI policy and unified reports retain all findings in every view."""
 
+import json
+import tempfile
 import unittest
-from copy import deepcopy
+from dataclasses import replace
+from pathlib import Path
 
-from orchestrator.core.analysis.checks import LogicalCheckId, required_check_ids
+from orchestrator.core.analysis.checks import required_check_ids
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
-from orchestrator.core.results import (
-    AnalysisReport,
-    LogicalScope,
-    Severity,
-    ValidationResult,
-    Violation,
-)
-from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
+from orchestrator.core.results import Severity, Violation
+from orchestrator.pipeline.cli import failed_reports, parser
+from orchestrator.pipeline.models import Pillar, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
+from orchestrator.pipeline.reporting import write_report
+from orchestrator.reporting.grouping import ReportView
+from tests.support.reports import reports
 
 
-class PipelinePolicyTests(unittest.TestCase):
-    def test_imported_findings_and_summaries_must_agree(self):
-        analysis = AnalysisReport(
-            tuple(
-                ValidationResult(validator_name="Check", check_id=c.value)
-                for c in sorted(required_check_ids(LogicalScope.MICROSERVICE_CORE))
-            ),
-            LogicalScope.MICROSERVICE_CORE,
-        )
-        clean = [
-            PillarReport(
-                pillar=p,
-                status=PillarStatus.PASSED if p is Pillar.LOGICAL else PillarStatus.NOT_IMPLEMENTED,
-                source_fingerprint="source",
-                rule_fingerprint="rules",
-                analysis=analysis if p is Pillar.LOGICAL else None,
-                analysis_settings=LogicalAnalysisSettings() if p is Pillar.LOGICAL else None,
-            ).to_dict()
-            for p in Pillar
-        ]
-        finding = Violation(
-            severity=Severity.ERROR,
+class DecisionTests(unittest.TestCase):
+    def test_findings_and_incomplete_analysis_have_distinct_outcomes(self):
+        warning = Violation(
+            severity=Severity.WARNING,
             file="Client.java",
             line_number=1,
-            line_content="",
-            issue="Removed route",
-            rule_id="maze:rest-route-declared",
-        ).to_dict()
+            line_content="call()",
+            issue="Review this dependency",
+        )
         policy = DecisionPolicy()
-        expected = {"local": "local"}
-        self.assertTrue(policy.evaluate(clean, expected).allowed)
-        for mutation in (
-            "hidden error",
-            "hidden warning",
-            "count",
-            "bool count",
-            "severity",
-            "skip with finding",
-            "failed clean",
-            "negative count",
-        ):
-            bad = deepcopy(clean)
-            report, row = bad[0], bad[0]["results"][0]
-            if mutation in {"hidden error", "hidden warning", "severity", "skip with finding"}:
-                row["violations"] = [deepcopy(finding)]
-                row["violations_count"] = 1
-                if mutation == "hidden warning":
-                    row["violations"][0]["severity"] = "WARNING"
-                elif mutation == "severity":
-                    row["violations"][0]["severity"] = "unknown"
-                elif mutation == "skip with finding":
-                    row.update(status="SKIPPED", skipped_reason="No baseline")
-                    report["coverage_complete"] = False
-            elif mutation == "count":
-                row["violations_count"] = 1
-            elif mutation == "bool count":
-                report["errors"] = False
-            elif mutation == "negative count":
-                report["warnings"] = -1
-            else:
-                report["status"] = "FAILED"
-            with self.subTest(mutation=mutation):
-                decision = policy.evaluate(bad, expected)
+        self.assertTrue(policy.evaluate(reports(finding=warning)).allowed)
+        failed = policy.evaluate(reports(finding=replace(warning, severity=Severity.ERROR)))
+        self.assertFalse(failed.allowed)
+        self.assertFalse(failed.operational_failure)
+        incomplete = policy.evaluate(reports(failure="Scanner failed"))
+        self.assertFalse(incomplete.allowed)
+        self.assertTrue(incomplete.operational_failure)
+        self.assertNotIn(Pillar.LOGICAL, incomplete.coverage)
+
+    def test_missing_duplicate_mixed_and_inconsistent_reports_fail_closed(self):
+        original = reports()
+        cases = (
+            original[:-1],
+            (original[0], original[0], original[2]),
+            (replace(original[0], source_fingerprint="other"), *original[1:]),
+            (replace(original[0], status=PillarStatus.FAILED), *original[1:]),
+            (original[0], replace(original[1], status=PillarStatus.PASSED), original[2]),
+        )
+        for case in cases:
+            with self.subTest(case=case):
+                decision = DecisionPolicy().evaluate(case)
                 self.assertFalse(decision.allowed)
-                self.assertNotIn(Pillar.LOGICAL, decision.coverage)
-                self.assertTrue(any("Invalid report" in r for r in decision.reasons))
-        warning = deepcopy(clean)
-        row = warning[0]["results"][0]
-        row.update(
-            status="WARNINGS", violations_count=1, violations=[finding | {"severity": "WARNING"}]
-        )
-        warning[0]["warnings"] = 1
-        self.assertTrue(policy.evaluate(warning, expected).allowed)
-        for legacy in (None, "rest.missing_route", "maze:Invalid_Key"):
-            bad = deepcopy(warning)
-            bad[0]["results"][0]["violations"][0]["rule_id"] = legacy
-            self.assertFalse(policy.evaluate(bad, expected).allowed)
-        old_schema = deepcopy(clean)
-        old_schema[0]["schema_version"] = 3
-        self.assertFalse(policy.evaluate(old_schema, expected).allowed)
-        error = deepcopy(warning)
-        error[0].update(status="FAILED", errors=1, warnings=0)
-        error[0]["results"][0].update(status="FAILED", violations=[finding])
-        decision = policy.evaluate(error, expected)
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reasons, ("local/logical: FAILED",))
-        incomplete = deepcopy(clean)
-        incomplete[0].update(status="INCOMPLETE", errors=1, coverage_complete=False)
-        incomplete[0]["results"][0].update(status="INCOMPLETE", failure_reason="Scanner failed")
-        self.assertEqual(
-            policy.evaluate(incomplete, expected).reasons, ("local/logical: INCOMPLETE",)
-        )
-        for value in (False, 0, -1, "0"):
-            unavailable = deepcopy(clean)
-            unavailable[1]["warnings"] = value
-            self.assertFalse(policy.evaluate(unavailable, expected).allowed)
+                self.assertTrue(decision.operational_failure)
 
-    def test_incomplete_analysis_never_reports_complete_coverage(self) -> None:
-        report = PillarReport(
-            pillar=Pillar.LOGICAL,
-            status=PillarStatus.INCOMPLETE,
-            source_fingerprint="source",
-            rule_fingerprint="rules",
-            analysis=AnalysisReport(
-                (
-                    ValidationResult(
-                        validator_name="Scanner",
-                        failure_reason="Scanner unavailable",
-                    ),
-                )
-            ),
-        )
-        serialized = report.to_dict()
-        self.assertEqual(serialized["errors"], 1)
-        self.assertFalse(serialized["coverage_complete"])
-
-    def test_policy_rejects_missing_duplicate_stale_and_incomplete_reports(self) -> None:
-        reports = [
-            PillarReport(
-                pillar=pillar,
-                status=PillarStatus.PASSED
-                if pillar is Pillar.LOGICAL
-                else PillarStatus.NOT_IMPLEMENTED,
-                source_fingerprint="source",
-                rule_fingerprint="rules",
-                sample="orders",
-                source_revision="abc",
-                analysis_settings=LogicalAnalysisSettings() if pillar is Pillar.LOGICAL else None,
-                analysis=AnalysisReport(
-                    tuple(
-                        ValidationResult(validator_name="Display label", check_id=check.value)
-                        for check in sorted(required_check_ids(LogicalScope.MICROSERVICE_CORE))
-                    ),
-                    LogicalScope.MICROSERVICE_CORE,
-                )
-                if pillar is Pillar.LOGICAL
-                else None,
-            ).to_dict()
-            for pillar in Pillar
-        ]
-        expected = {"orders": "abc"}
-        for scope in (None, "microservice_smells", "smells_and_supporting_checks", "unknown"):
-            changed = [reports[0] | {"logical_scope": scope}, *reports[1:]]
-            with self.subTest(scope=scope):
-                self.assertFalse(DecisionPolicy().evaluate(changed, expected).allowed)
-        policy = DecisionPolicy()
-        decision = policy.evaluate(reports, expected)
-        self.assertTrue(decision.allowed)
-        self.assertEqual(decision.coverage, (Pillar.LOGICAL,))
-        for name, changed in (
-            ("missing", reports[:-1]),
-            ("duplicate", [*reports, reports[0]]),
-            ("wrong source", [reports[0] | {"source_revision": "old"}, *reports[1:]]),
-            ("wrong preparation", [reports[0] | {"source_fingerprint": "other"}, *reports[1:]]),
-            (
-                "different contract selection",
-                [reports[0] | {"preparation_fingerprint": "other"}, *reports[1:]],
-            ),
-            (
-                "malformed preparation identity",
-                [reports[0] | {"preparation_fingerprint": 42}, *reports[1:]],
-            ),
-            ("incomplete", [reports[0] | {"status": "INCOMPLETE"}, *reports[1:]]),
-            ("malformed context", [reports[0] | {"deployment_context_name": "prod"}, *reports[1:]]),
-            (
-                "different context",
-                [
-                    reports[0]
-                    | {
-                        "deployment_context_name": "prod",
-                        "deployment_context_fingerprint": "a" * 64,
-                        "preparation_fingerprint": "context",
-                    },
-                    *reports[1:],
-                ],
-            ),
-            ("failed", [reports[0] | {"errors": 1}, *reports[1:]]),
-        ):
-            with self.subTest(name=name):
-                self.assertFalse(policy.evaluate(changed, expected).allowed)
-        self.assertFalse(policy.evaluate(reports, expected, {"prepare": "failure"}).allowed)
-        strict = DecisionPolicy(frozenset(Pillar))
-        self.assertFalse(strict.evaluate(reports, expected).allowed)
-        full = DecisionPolicy(require_complete_coverage=True)
-        self.assertTrue(full.evaluate(reports, expected).allowed)
-        partial = deepcopy(reports)
-        partial[0]["coverage_complete"] = False
-        self.assertFalse(full.evaluate(partial, expected).allowed)
-        forged = deepcopy(reports)
-        forged[0]["results"][0]["coverage"] = [{"reason": "UNSUPPORTED"}]
-        self.assertFalse(full.evaluate(forged, expected).allowed)
-        malformed = deepcopy(reports)
-        malformed[0]["results"][0]["status"] = "INCOMPLETE"
-        self.assertFalse(policy.evaluate(malformed, expected).allowed)
-
-        hidden_failure = deepcopy(reports)
-        hidden_failure[0]["results"][0]["failure_reason"] = "Scanner unavailable"
-        self.assertFalse(policy.evaluate(hidden_failure, expected).allowed)
-
-    def test_inventory_requires_every_check_once_and_preserves_skip_policy(self):
-        def reports(scope):
-            analysis = AnalysisReport(
-                tuple(
-                    ValidationResult(validator_name="Check", check_id=check.value)
-                    for check in sorted(required_check_ids(scope))
-                ),
-                scope,
-            )
-            return [
-                PillarReport(
-                    pillar=p,
-                    status=PillarStatus.PASSED
-                    if p is Pillar.LOGICAL
-                    else PillarStatus.NOT_IMPLEMENTED,
-                    source_fingerprint="source",
-                    rule_fingerprint="rules",
-                    analysis=analysis if p is Pillar.LOGICAL else None,
-                    analysis_settings=LogicalAnalysisSettings(scope=scope)
-                    if p is Pillar.LOGICAL
-                    else None,
-                ).to_dict()
-                for p in Pillar
-            ]
-
-        policy = DecisionPolicy()
-        expected = {"local": "local"}
-        for scope in LogicalScope:
-            settings = LogicalAnalysisSettings(scope=scope)
-            policy = DecisionPolicy(expected_settings=settings)
-            clean = reports(scope)
-            self.assertTrue(policy.evaluate(clean, expected).allowed)
-            for kind in (
-                "missing",
-                "missing drift",
-                "duplicate",
-                "unknown",
-                "no id",
-                "legacy schema",
-                "invalid skip",
-            ):
-                bad = deepcopy(clean)
-                rows = bad[0]["results"]
-                if kind == "missing":
-                    rows.pop()
-                elif kind == "missing drift":
-                    rows[:] = [
-                        r for r in rows if r["check_id"] != LogicalCheckId.PROVIDER_SPEC_DRIFT
-                    ]
-                elif kind == "duplicate":
-                    rows[-1] = deepcopy(rows[0])
-                elif kind == "unknown":
-                    rows[0]["check_id"] = "contract.unknown"
-                elif kind == "no id":
-                    rows[0].pop("check_id")
-                elif kind == "legacy schema":
-                    bad[0]["schema_version"] = 1
-                else:
-                    rows[0]["status"] = "SKIPPED"
-                with self.subTest(scope=scope, kind=kind):
-                    rejected = policy.evaluate(bad, expected)
-                    self.assertFalse(rejected.allowed)
-                    self.assertNotIn(Pillar.LOGICAL, rejected.coverage)
-            renamed = deepcopy(clean)
-            renamed[0]["results"].reverse()
-            for result in renamed[0]["results"]:
-                result["validator_name"] = "Renamed human label"
-            self.assertTrue(policy.evaluate(renamed, expected).allowed)
-            skipped = deepcopy(clean)
-            row = next(
-                r for r in skipped[0]["results"] if r["check_id"] == LogicalCheckId.OPENAPI_DIFF
-            )
-            row.update(status="SKIPPED", skipped_reason="No baseline supplied.")
-            skipped[0]["coverage_complete"] = False
-            self.assertTrue(policy.evaluate(skipped, expected).allowed)
-            self.assertFalse(
-                DecisionPolicy(require_complete_coverage=True, expected_settings=settings)
-                .evaluate(skipped, expected)
-                .allowed
-            )
-        core = reports(LogicalScope.MICROSERVICE_CORE)
-        extended = reports(LogicalScope.CORE_AND_SUPPORTING_CHECKS)
-        self.assertFalse(
-            policy.evaluate(
-                [
-                    core[0] | {"logical_scope": LogicalScope.CORE_AND_SUPPORTING_CHECKS.value},
-                    *core[1:],
-                ],
-                expected,
-            ).allowed
-        )
-        self.assertFalse(
-            policy.evaluate(
-                [
-                    extended[0] | {"logical_scope": LogicalScope.MICROSERVICE_CORE.value},
-                    *extended[1:],
-                ],
-                expected,
-            ).allowed
-        )
-
-    def test_settings_must_match_independent_plan_and_recorded_scope(self):
+    def test_exact_check_inventory_and_settings_are_required(self):
+        original = reports()
+        logical = original[0]
+        for results in (logical.analysis.results[:-1], logical.analysis.results * 2):
+            altered = replace(logical, analysis=replace(logical.analysis, results=results))
+            self.assertTrue(DecisionPolicy().evaluate((altered, *original[1:])).operational_failure)
         settings = LogicalAnalysisSettings(chain_length=7, hub_degree=9)
-        reports = [
-            PillarReport(
-                pillar=pillar,
-                status=PillarStatus.PASSED
-                if pillar is Pillar.LOGICAL
-                else PillarStatus.NOT_IMPLEMENTED,
-                source_fingerprint="source",
-                rule_fingerprint="rules",
-                analysis=AnalysisReport(
-                    tuple(
-                        ValidationResult(validator_name="Check", check_id=check.value)
-                        for check in sorted(required_check_ids(settings.scope))
-                    ),
-                    settings.scope,
-                )
-                if pillar is Pillar.LOGICAL
-                else None,
-                analysis_settings=settings if pillar is Pillar.LOGICAL else None,
-            ).to_dict()
-            for pillar in Pillar
-        ]
-        expected = {"local": "local"}
-        policy = DecisionPolicy(expected_settings=settings)
-        self.assertTrue(policy.evaluate(reports, expected).allowed)
-        self.assertFalse(DecisionPolicy().evaluate(reports, expected).allowed)
-        for mutation in (
-            "missing",
-            "fingerprint",
-            "changed threshold",
-            "scope",
-            "bool",
-            "version",
-            "extra",
-        ):
-            bad = deepcopy(reports)
-            config = bad[0]["analysis_settings"]
-            if mutation == "missing":
-                bad[0].pop("analysis_settings")
-            elif mutation == "fingerprint":
-                bad[0]["settings_fingerprint"] = "other"
-            elif mutation == "changed threshold":
-                config["hub_degree"] = 10
-                bad[0]["settings_fingerprint"] = LogicalAnalysisSettings.from_dict(
-                    config
-                ).fingerprint
-            elif mutation == "scope":
-                bad[0]["logical_scope"] = LogicalScope.CORE_AND_SUPPORTING_CHECKS.value
-            elif mutation == "bool":
-                config["chain_length"] = True
-            elif mutation == "version":
-                config["schema_version"] = True
-            else:
-                config["unknown"] = 1
-            with self.subTest(mutation=mutation):
-                decision = policy.evaluate(bad, expected)
-                self.assertFalse(decision.allowed)
-                self.assertNotIn(Pillar.LOGICAL, decision.coverage)
-        bad = deepcopy(reports)
-        bad[1]["analysis_settings"] = settings.to_dict()
-        self.assertFalse(policy.evaluate(bad, expected).allowed)
+        self.assertFalse(DecisionPolicy().evaluate(reports(settings=settings)).allowed)
+        self.assertTrue(
+            DecisionPolicy(expected_settings=settings).evaluate(reports(settings=settings)).allowed
+        )
 
-    def test_settings_reject_invalid_thresholds_and_have_stable_identity(self):
-        for field, values in (
-            ("chain_length", (True, 1, 4.0, "4")),
-            ("hub_degree", (False, 0, 5.0, "5")),
-        ):
-            for value in values:
-                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
-                    LogicalAnalysisSettings.from_dict(
-                        LogicalAnalysisSettings().to_dict() | {field: value}
-                    )
+    def test_skips_remain_visible_and_strict_coverage_blocks_them(self):
+        partial = reports(skip="No baseline was supplied.")
+        self.assertTrue(DecisionPolicy().evaluate(partial).allowed)
+        self.assertFalse(DecisionPolicy(require_complete_coverage=True).evaluate(partial).allowed)
+        for pillar in partial[1:]:
+            self.assertEqual(pillar.status, PillarStatus.NOT_IMPLEMENTED)
+            self.assertIsNone(pillar.to_dict()["metrics"])
+
+    def test_ingestion_failure_produces_exact_inventory_and_three_honest_reports(self):
         settings = LogicalAnalysisSettings()
-        reordered = dict(reversed(list(settings.to_dict().items())))
+        result = failed_reports("Capture failed.", settings)
+        decision = DecisionPolicy().evaluate(result)
+        self.assertEqual(len(result), 3)
+        self.assertTrue(decision.operational_failure)
         self.assertEqual(
-            LogicalAnalysisSettings.from_dict(reordered).fingerprint, settings.fingerprint
+            {row.check_id for row in result[0].analysis.results},
+            required_check_ids(settings.scope),
         )
-        self.assertNotEqual(
-            LogicalAnalysisSettings(chain_length=5).fingerprint, settings.fingerprint
+        self.assertTrue(all(row.failure_reason for row in result[0].analysis.results))
+
+
+class UnifiedReportTests(unittest.TestCase):
+    def test_views_change_only_presentation_and_write_exactly_three_artifacts(self):
+        finding = Violation(
+            severity=Severity.ERROR,
+            file="orders/Client.java",
+            line_number=3,
+            line_content="call()",
+            issue="Contract mismatch",
+            rule_id="maze:example",
+            tool_message="Original analyzer detail",
         )
+        original = reports(finding=finding)
+        decision = DecisionPolicy().evaluate(original)
+        saved = []
+        with tempfile.TemporaryDirectory() as temporary:
+            for view in ReportView:
+                directory = Path(temporary) / view.value
+                write_report(
+                    original,
+                    decision,
+                    directory,
+                    target_name="<application>",
+                    view=view,
+                    tool_versions={"semgrep": "locked"},
+                )
+                self.assertEqual(
+                    {path.name for path in directory.iterdir()},
+                    {"report.json", "report.txt", "summary.md"},
+                )
+                payload = json.loads((directory / "report.json").read_text())
+                saved.append(payload)
+                self.assertEqual(len(payload["reports"]), 3)
+                self.assertTrue(payload["analysis_complete"])
+                self.assertFalse(payload["decision"]["allowed"])
+                self.assertIn("NOT_IMPLEMENTED", (directory / "summary.md").read_text())
+                self.assertIn("Contract mismatch", (directory / "report.txt").read_text())
+        self.assertEqual(saved[0], saved[1])
+        self.assertEqual(saved[1], saved[2])
+
+    def test_public_command_has_one_flow_with_enforcement_by_default(self):
+        args = parser().parse_args(["run", "--target", "/source", "--output", "/reports"])
+        self.assertEqual(args.policy_mode, "enforce")
+        self.assertEqual(args.view, ReportView.OVERVIEW)
+        self.assertFalse(args.include_supporting_checks)

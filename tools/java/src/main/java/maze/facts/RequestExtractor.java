@@ -183,6 +183,12 @@ final class RequestExtractor {
       MethodDeclaration method, String file, List<FactDocument.Request> facts) {
     var parent = method.getParentNode().orElse(null);
     if (!(parent instanceof ClassOrInterfaceDeclaration cls) || !cls.isInterface()) return;
+    clientRequest(cls, method, file, facts);
+  }
+
+  static void clientRequest(
+      ClassOrInterfaceDeclaration cls, MethodDeclaration method, String file,
+      List<FactDocument.Request> facts) {
     boolean spring = cls.getAnnotations().stream().anyMatch(a -> simple(a).equals("FeignClient"));
     boolean jax =
         cls.getAnnotations().stream().anyMatch(a -> simple(a).equals("RegisterRestClient"));
@@ -224,7 +230,9 @@ final class RequestExtractor {
         file,
         method,
         FactDocument.ResponseKind.DECLARATION,
-        bodies.size() == 1 ? type(bodies.get(0).getType()) : null,
+        bodies.size() == 1
+            ? AstValues.contractType(bodies.get(0).getType()) + (bodies.get(0).isVarArgs() ? "[]" : "")
+            : null,
         uncertain || bodies.size() > 1 ? null : !bodies.isEmpty(),
         media == null || dynamicMedia ? null : mediaStrings(media));
   }

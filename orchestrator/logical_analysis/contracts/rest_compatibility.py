@@ -4,9 +4,10 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any
 
+from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.analysis.contracts import ContractFacts, contract_facts
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.contracts.openapi_schema import effective_operation_paths
@@ -73,15 +74,104 @@ def _routes(spec: dict[str, Any], call: RestOperation) -> tuple[tuple[_Route, ..
     return tuple(exact or matches), unresolved
 
 
-class RestCompatibilityValidator(ContextValidator):
+def _finding(
+    model: ApplicationModel,
+    repository: ContractFacts,
+    selected_sources: dict[str, str],
+    detail: str,
+    call: RestOperation,
+    public_request: RestOperation,
+    rule_id: str | None,
+    category: str,
+    message: tuple[ReportFragment, ...],
+    sources: tuple[SourceExcerpt, ...],
+    response: ResponseComparison | None,
+    severity: Severity,
+) -> Violation:
+    return Violation(
+        severity=severity,
+        file=call.file,
+        line_number=call.line,
+        line_content="",
+        issue=detail,
+        details=(
+            f"Consumer: {call.source}",
+            f"Producer: {call.destination}",
+            f"Request: {call.method} {call.path}",
+            f"Provider evidence: {selected_sources.get(call.destination or '', 'unavailable')}",
+        ),
+        rule_id=rule_id
+        or {
+            "missing route": RuleId.REST_ROUTE,
+            "missing operation": RuleId.REST_METHOD,
+            "response shape": RuleId.REST_RESPONSE,
+            "required query parameter": RuleId.REST_QUERY,
+            "required header parameter": RuleId.REST_HEADER,
+        }[category],
+        presentation=FindingPresentation(
+            identity=(
+                call.source,
+                call.destination or "",
+                call.method,
+                call.path or "",
+                "consumer → producer",
+                category,
+            ),
+            title="REST consumer/producer disagreement",
+            category=category,
+            sources=(
+                *(
+                    call.routing_sources
+                    if category in {"missing route", "missing operation"} and call.routing_sources
+                    else source_excerpt(model.source_files, call.file, call.line, call.source)
+                ),
+                *sources,
+            ),
+            message=message,
+            response=response,
+            entities=(
+                ReportEntity("Consumer", call.source),
+                ReportEntity("Producer", call.destination or "unresolved"),
+                ReportEntity("Request", f"{call.method} {call.path}"),
+                ReportEntity(
+                    "Producer contracts",
+                    ", ".join(repository.paths.get(call.destination or "", ()))
+                    or "path unavailable",
+                ),
+                ReportEntity(
+                    "Comparison",
+                    "consumer → producer"
+                    if category != "response shape"
+                    else "producer → consumer response",
+                ),
+                *(
+                    (
+                        ReportEntity(
+                            "Public request",
+                            f"{public_request.method} {public_request.path}",
+                        ),
+                        ReportEntity("Contract binding", public_request.contract_detail or ""),
+                        ReportEntity(
+                            "Deployed destination",
+                            public_request.destination or "no local service binding",
+                        ),
+                    )
+                    if public_request.contract_detail is not None
+                    else ()
+                ),
+            ),
+        ),
+    )
+
+
+class RestCompatibilityValidator(BaseValidator):
     check_id = LogicalCheckId.REST_COMPATIBILITY
 
     name = "REST consumer compatibility"
     description = "Compare bounded static consumer REST operations to producer OpenAPI contracts."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        target = context.target
-        repository = await context.provider_contracts()
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        repository = contract_facts(model)
         specs = repository.specs
         selected_sources = {
             s.service: s.engine.value if s.engine else s.source.value for s in repository.selections
@@ -90,7 +180,7 @@ class RestCompatibilityValidator(ContextValidator):
             s.service: s.source is ContractSource.DECLARED for s in repository.selections
         }
         findings: list[Violation] = []
-        extracted = await context.rest()
+        extracted = model.rest
         coverage: list[CoverageIssue] = [*extracted.coverage, *repository.coverage]
         for call in extracted.operations:
             public_request = call
@@ -112,83 +202,19 @@ class RestCompatibilityValidator(ContextValidator):
                 severity: Severity = Severity.ERROR,
             ) -> None:
                 findings.append(
-                    Violation(
-                        severity=severity,
-                        file=str(target / call.file),
-                        line_number=call.line,
-                        line_content="",
-                        issue=detail,
-                        details=(
-                            f"Consumer: {call.source}",
-                            f"Producer: {call.destination}",
-                            f"Request: {call.method} {call.path}",
-                            f"Provider evidence: {selected_sources.get(call.destination or '', 'unavailable')}",
-                        ),
-                        rule_id=rule_id
-                        or {
-                            "missing route": RuleId.REST_ROUTE,
-                            "missing operation": RuleId.REST_METHOD,
-                            "response shape": RuleId.REST_RESPONSE,
-                            "required query parameter": RuleId.REST_QUERY,
-                            "required header parameter": RuleId.REST_HEADER,
-                        }[category],
-                        presentation=FindingPresentation(
-                            identity=(
-                                call.source,
-                                call.destination or "",
-                                call.method,
-                                call.path or "",
-                                "consumer → producer",
-                                category,
-                            ),
-                            title="REST consumer/producer disagreement",
-                            category=category,
-                            sources=(
-                                *(
-                                    call.routing_sources
-                                    if category in {"missing route", "missing operation"}
-                                    and call.routing_sources
-                                    else source_excerpt(target, call.file, call.line, call.source)
-                                ),
-                                *sources,
-                            ),
-                            message=message,
-                            response=response,
-                            entities=(
-                                ReportEntity("Consumer", call.source),
-                                ReportEntity("Producer", call.destination or "unresolved"),
-                                ReportEntity("Request", f"{call.method} {call.path}"),
-                                ReportEntity(
-                                    "Producer contracts",
-                                    ", ".join(repository.paths.get(call.destination or "", ()))
-                                    or "path unavailable",
-                                ),
-                                ReportEntity(
-                                    "Comparison",
-                                    "consumer → producer"
-                                    if category != "response shape"
-                                    else "producer → consumer response",
-                                ),
-                                *(
-                                    (
-                                        ReportEntity(
-                                            "Public request",
-                                            f"{public_request.method} {public_request.path}",
-                                        ),
-                                        ReportEntity(
-                                            "Contract binding", public_request.contract_detail or ""
-                                        ),
-                                        ReportEntity(
-                                            "Deployed destination",
-                                            public_request.destination
-                                            or "no local service binding",
-                                        ),
-                                    )
-                                    if public_request.contract_detail is not None
-                                    else ()
-                                ),
-                            ),
-                        ),
+                    _finding(
+                        model,
+                        repository,
+                        selected_sources,
+                        detail,
+                        call,
+                        public_request,
+                        rule_id,
+                        category,
+                        message,
+                        sources,
+                        response,
+                        severity,
                     )
                 )
 
@@ -281,7 +307,7 @@ class RestCompatibilityValidator(ContextValidator):
                     message=request_issue.fragments,
                     severity=request_issue.severity,
                     sources=source_excerpt(
-                        target, request_issue.file, request_issue.line, call.source
+                        model.source_files, request_issue.file, request_issue.line, call.source
                     )
                     if request_issue.file and request_issue.line > 0
                     else (),
@@ -412,7 +438,7 @@ class RestCompatibilityValidator(ContextValidator):
             check_id=self.check_id,
             violations=tuple(findings),
             coverage=tuple(coverage),
-            failure_reason=context.provider_selection_failure,
+            failure_reason=model.provider_failure,
             capabilities=tuple(c for c in extracted.capabilities if c.check_id == self.check_id),
             notes=(
                 "Provider evidence: "

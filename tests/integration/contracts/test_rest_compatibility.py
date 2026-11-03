@@ -1,13 +1,11 @@
 """REST regressions through real source extraction and producer contract files."""
 
 import unittest
-from dataclasses import replace
 from io import StringIO
 from typing import Any
 
 import yaml
 
-from orchestrator.core.analysis.cache import extraction_scope
 from orchestrator.core.communication.http import rest_facts
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java
@@ -16,12 +14,11 @@ from orchestrator.core.results import AnalysisReport
 from orchestrator.logical_analysis.contracts.rest_compatibility import (
     RestCompatibilityValidator,
 )
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from orchestrator.reporting.grouping import ReportView
 from orchestrator.reporting.markdown import MarkdownReporter
 from orchestrator.reporting.terminal import TextReporter
 from tests.support.applications import microservices
+from tests.support.ingestion import captured_model
 from tests.support.paths import FIXTURES
 
 
@@ -49,7 +46,9 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                         "    @org.eclipse.microprofile.faulttolerance.Retry(maxRetries = 4)\n"
                         "    String player(String server);\n}\n"
                     )
-                    result = await RestCompatibilityValidator().validate(target)
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
                     finding = next(v for v in result.violations if "playe/{server}" in v.issue)
                     self.assertEqual(finding.line_number, 32)
                     self.assertIsNotNone(finding.presentation)
@@ -62,48 +61,6 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("@Retry", str(sources))
                     self.assertNotIn("maxRetries", str(sources))
                     self.assertNotIn("String player", str(sources))
-                    prepared = await prepare(target)
-                    bundle = (
-                        target.parent / f"routing-prepared-{len(sources[1].content.splitlines())}"
-                    )
-                    prepared.save(bundle)
-                    restored = PreparedAnalysis.load(bundle, target)
-                    operation = next(
-                        op
-                        for op in restored.model.rest.operations
-                        if op.path.endswith("playe/{server}")
-                    )
-                    for altered in (
-                        replace(
-                            operation.routing_sources[0], line=1_000_000, highlight_line=1_000_000
-                        ),
-                        replace(operation.routing_sources[0], content="    @POST"),
-                        replace(operation.routing_sources[0], label="wrong-service"),
-                    ):
-                        forged_operation = replace(operation, routing_sources=(altered,))
-                        forged = replace(
-                            restored,
-                            model=replace(
-                                restored.model,
-                                rest=replace(
-                                    restored.model.rest,
-                                    operations=tuple(
-                                        forged_operation if op == operation else op
-                                        for op in restored.model.rest.operations
-                                    ),
-                                ),
-                            ),
-                        )
-                        with self.assertRaises(ValueError):
-                            forged.verify()
-                        changed_bundle = target.parent / "forged-routing.json"
-                        forged.save(changed_bundle)
-                        with self.assertRaises(ValueError):
-                            PreparedAnalysis.load(changed_bundle, target)
-                    with extraction_scope(restored.cache):
-                        replay = await RestCompatibilityValidator().validate(target)
-                    replayed = next(v for v in replay.violations if "playe/{server}" in v.issue)
-                    self.assertEqual(replayed.presentation.sources, sources)
                     for view in ReportView:
                         output = StringIO()
                         TextReporter(view=view).render(AnalysisReport((result,)), stream=output)
@@ -142,10 +99,12 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     ]
                     self.assertEqual(len(calls), 1)
                     self.assertEqual(calls[0].path, "/api/removed")
-                    result = await RestCompatibilityValidator().validate(target)
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
                     self.assertTrue(
                         any(
-                            v.file == str(client)
+                            v.file == client.relative_to(target).as_posix()
                             and "does not declare REST path /api/removed" in v.issue
                             for v in result.violations
                         )
@@ -163,8 +122,10 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             (target / "payments/openapi.yaml").write_text(yaml.safe_dump(contract()))
             call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertEqual((call.destination, call.path), ("inventory", "/api/items"))
-            result = await RestCompatibilityValidator().validate(target)
-            self.assertFalse(any(v.file == str(client) for v in result.violations))
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
+            self.assertFalse(
+                any(v.file == client.relative_to(target).as_posix() for v in result.violations)
+            )
             self.assertFalse(any(g.file == call.file for g in result.coverage))
             client.write_text(
                 '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(configKey="payments", baseUri=ENDPOINT) interface Client { String ENDPOINT="http://inventory/api"; @GET @Path("/items") Integer fetch(); }'
@@ -172,8 +133,10 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertIsNone(call.destination)
             self.assertIsNone(call.path)
-            result = await RestCompatibilityValidator().validate(target)
-            self.assertFalse(any(v.file == str(client) for v in result.violations))
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
+            self.assertFalse(
+                any(v.file == client.relative_to(target).as_posix() for v in result.violations)
+            )
             self.assertTrue(any(g.file == call.file for g in result.coverage))
             for property_name in ("url", "uri"):
                 with self.subTest(property_name=property_name):
@@ -184,8 +147,15 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                         op for op in (await rest_facts(target)).operations if op.source == "orders"
                     )
                     self.assertEqual((call.destination, call.path), ("payments", "/api/items"))
-                    result = await RestCompatibilityValidator().validate(target)
-                    self.assertFalse(any(v.file == str(client) for v in result.violations))
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
+                    self.assertFalse(
+                        any(
+                            v.file == client.relative_to(target).as_posix()
+                            for v in result.violations
+                        )
+                    )
                     self.assertFalse(any(g.file == call.file for g in result.coverage))
 
     async def test_mapping_uri_queries_supply_names_and_templates_retain_gaps(self):
@@ -220,8 +190,15 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("page", call.query_parameters)
                     self.assertIn("sort", call.query_parameters)
                     self.assertEqual("filter" in call.query_parameters, known)
-                    result = await RestCompatibilityValidator().validate(target)
-                    self.assertFalse(any(v.file == str(client) for v in result.violations))
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
+                    self.assertFalse(
+                        any(
+                            v.file == client.relative_to(target).as_posix()
+                            for v in result.violations
+                        )
+                    )
                     self.assertEqual(any(g.file == call.file for g in result.coverage), not known)
 
     async def test_dynamic_class_argument_does_not_use_enclosing_return_type(self):
@@ -254,17 +231,19 @@ class Client implements Fetcher {
             call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertIs(call.response_kind, JavaResponseKind.CALL)
             self.assertIsNone(call.response_type)
-            result = await RestCompatibilityValidator().validate(target)
-            self.assertFalse(any(v.file == str(client) for v in result.violations))
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
+            self.assertFalse(
+                any(v.file == client.relative_to(target).as_posix() for v in result.violations)
+            )
             self.assertTrue(
                 any(g.file == call.file and "Class argument" in g.detail for g in result.coverage)
             )
             # A literal ClassExpr still receives its call type, independent of fetch().
             client.write_text(client.read_text().replace("itemClass);", "Integer.class);"))
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
                 any(
-                    v.file == str(client)
+                    v.file == client.relative_to(target).as_posix()
                     and "incompatible with consumer java.lang.Integer" in v.issue
                     for v in result.violations
                 )
@@ -306,10 +285,12 @@ class Client implements Fetcher {
                             ),
                             "extends Parent" in header,
                         )
-                        result = await RestCompatibilityValidator().validate(target)
+                        result = await RestCompatibilityValidator().validate(
+                            await captured_model(target)
+                        )
                         self.assertTrue(
                             any(
-                                v.file == str(client)
+                                v.file == client.relative_to(target).as_posix()
                                 and "does not declare REST path /api/removed" in v.issue
                                 for v in result.violations
                             )
@@ -340,8 +321,15 @@ class Client implements Fetcher {
                             for g in extraction.coverage
                         )
                     )
-                    result = await RestCompatibilityValidator().validate(target)
-                    self.assertFalse(any(v.file == str(client) for v in result.violations))
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
+                    self.assertFalse(
+                        any(
+                            v.file == client.relative_to(target).as_posix()
+                            for v in result.violations
+                        )
+                    )
                     self.assertTrue(
                         any(
                             g.file == call.file and "could not be resolved statically" in g.detail
@@ -355,8 +343,10 @@ class Client implements Fetcher {
             )
             call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertEqual((call.destination, call.path), ("payments", "/api/items"))
-            result = await RestCompatibilityValidator().validate(target)
-            self.assertFalse(any(v.file == str(client) for v in result.violations))
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
+            self.assertFalse(
+                any(v.file == client.relative_to(target).as_posix() for v in result.violations)
+            )
             self.assertFalse(any(g.file == call.file for g in result.coverage))
 
     async def test_checked_exceptions_preserve_feign_and_quarkus_route_checks(self):
@@ -387,10 +377,12 @@ class Client implements Fetcher {
                         self.assertEqual(len(calls), 1)
                         self.assertEqual(calls[0].path, "/api/removed")
                         self.assertFalse(any(g.file == calls[0].file for g in extraction.coverage))
-                        result = await RestCompatibilityValidator().validate(target)
+                        result = await RestCompatibilityValidator().validate(
+                            await captured_model(target)
+                        )
                         self.assertTrue(
                             any(
-                                v.file == str(client)
+                                v.file == client.relative_to(target).as_posix()
                                 and "does not declare REST path /api/removed" in v.issue
                                 for v in result.violations
                             )
@@ -416,8 +408,15 @@ class Client implements Fetcher {
                             for g in extraction.coverage
                         )
                     )
-                    result = await RestCompatibilityValidator().validate(target)
-                    self.assertFalse(any(v.file == str(client) for v in result.violations))
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
+                    self.assertFalse(
+                        any(
+                            v.file == client.relative_to(target).as_posix()
+                            for v in result.violations
+                        )
+                    )
                     self.assertTrue(
                         any(
                             g.file == call.file and "path could not be resolved" in g.detail
@@ -466,8 +465,15 @@ class Client implements Fetcher {
                     call = next(op for op in extraction.operations if op.source == "orders")
                     self.assertEqual(call.path, expected)
                     self.assertFalse(any(g.file == call.file for g in extraction.coverage))
-                    result = await RestCompatibilityValidator().validate(target)
-                    self.assertFalse(any(v.file == str(client) for v in result.violations))
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
+                    self.assertFalse(
+                        any(
+                            v.file == client.relative_to(target).as_posix()
+                            for v in result.violations
+                        )
+                    )
                     self.assertFalse(any(g.file == call.file for g in result.coverage))
 
     async def test_nonliteral_client_prefixes_remain_unresolved(self):
@@ -521,8 +527,15 @@ class Client implements Fetcher {
                                 for g in extraction.coverage
                             )
                         )
-                        result = await RestCompatibilityValidator().validate(target)
-                        self.assertFalse(any(v.file == str(client) for v in result.violations))
+                        result = await RestCompatibilityValidator().validate(
+                            await captured_model(target)
+                        )
+                        self.assertFalse(
+                            any(
+                                v.file == client.relative_to(target).as_posix()
+                                for v in result.violations
+                            )
+                        )
                         self.assertTrue(
                             any(
                                 g.file == call.file and "path could not be resolved" in g.detail
@@ -552,8 +565,15 @@ class Client implements Fetcher {
                     )
                     self.assertIn("filter", call.query_parameters)
                     self.assertTrue(call.query_known)
-                    result = await RestCompatibilityValidator().validate(target)
-                    self.assertFalse(any(v.file == str(client) for v in result.violations))
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
+                    self.assertFalse(
+                        any(
+                            v.file == client.relative_to(target).as_posix()
+                            for v in result.violations
+                        )
+                    )
                     self.assertFalse(any(g.file == call.file for g in result.coverage))
 
     async def test_unmodeled_query_maps_and_beans_retain_coverage(self):
@@ -577,8 +597,15 @@ class Client implements Fetcher {
                     )
                     self.assertEqual(call.query_parameters, ())
                     self.assertFalse(call.query_known)
-                    result = await RestCompatibilityValidator().validate(target)
-                    self.assertFalse(any(v.file == str(client) for v in result.violations))
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
+                    self.assertFalse(
+                        any(
+                            v.file == client.relative_to(target).as_posix()
+                            for v in result.violations
+                        )
+                    )
                     self.assertTrue(
                         any(
                             g.file == call.file
@@ -589,7 +616,7 @@ class Client implements Fetcher {
             # Unknown query sources remain partial even without required parameters.
             del spec["paths"]["/items"]["get"]["parameters"]
             path.write_text(yaml.safe_dump(spec))
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
                 any(
                     g.file == call.file and "query sources are not fully modeled" in g.detail
@@ -618,11 +645,13 @@ class Client implements Fetcher {
             call = next(op for op in (await rest_facts(target)).operations if op.source == "orders")
             self.assertEqual(call.query_parameters, ("filter",))
             self.assertTrue(call.query_known)
-            result = await RestCompatibilityValidator().validate(target)
-            self.assertFalse(any(v.file == str(client) for v in result.violations))
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
+            self.assertFalse(
+                any(v.file == client.relative_to(target).as_posix() for v in result.violations)
+            )
             self.assertFalse(any(g.file == call.file for g in result.coverage))
             client.write_text(client.read_text().replace("?filter=", ""))
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
                 any("requires query parameter filter" in v.issue for v in result.violations)
             )
@@ -651,8 +680,15 @@ class Client implements Fetcher {
                         f'class Client {{ org.springframework.web.client.RestTemplate rest; void call() {{ rest.getForObject("http://payments{consumer}", Integer.class); }} }}'
                     )
                     path.write_text(yaml.safe_dump(spec))
-                    result = await RestCompatibilityValidator().validate(target)
-                    self.assertFalse(any(v.file == str(client) for v in result.violations))
+                    result = await RestCompatibilityValidator().validate(
+                        await captured_model(target)
+                    )
+                    self.assertFalse(
+                        any(
+                            v.file == client.relative_to(target).as_posix()
+                            for v in result.violations
+                        )
+                    )
                     self.assertFalse(
                         any(g.file.endswith("PaymentsClient.java") for g in result.coverage)
                     )
@@ -663,7 +699,7 @@ class Client implements Fetcher {
                 'class Client { org.springframework.web.client.RestTemplate rest; void call() { rest.getForObject("http://payments/api/items", Integer.class); } }'
             )
             path.write_text(yaml.safe_dump(spec))
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
                 any("does not declare GET /api/items" in v.issue for v in result.violations)
             )
@@ -679,8 +715,10 @@ class Client implements Fetcher {
                 {"url": "http://payments/{base}", "variables": {"base": {"default": "api"}}}
             )
             (target / "payments/openapi.yaml").write_text(yaml.safe_dump(spec))
-            result = await RestCompatibilityValidator().validate(target)
-            self.assertFalse(any(v.file == str(client) for v in result.violations))
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
+            self.assertFalse(
+                any(v.file == client.relative_to(target).as_posix() for v in result.violations)
+            )
             self.assertTrue(
                 any(
                     g.file.endswith("PaymentsClient.java") and "server base URL" in g.detail
@@ -703,8 +741,10 @@ class Client implements Fetcher {
             responses["206"] = {"$ref": "#/components/responses/Missing"}
             path = target / "payments/openapi.yaml"
             path.write_text(yaml.safe_dump(spec))
-            result = await RestCompatibilityValidator().validate(target)
-            findings = [v for v in result.violations if v.file == str(client)]
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
+            findings = [
+                v for v in result.violations if v.file == client.relative_to(target).as_posix()
+            ]
             self.assertEqual(len(findings), 1)
             self.assertIn("success response 202", findings[0].issue)
             comparison = findings[0].presentation.response
@@ -718,8 +758,10 @@ class Client implements Fetcher {
             # A compatible representation cannot prove selection of JSON over XML.
             responses["202"]["content"]["application/xml"] = {"schema": {"type": "integer"}}
             path.write_text(yaml.safe_dump(spec))
-            result = await RestCompatibilityValidator().validate(target)
-            self.assertFalse(any(v.file == str(client) for v in result.violations))
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
+            self.assertFalse(
+                any(v.file == client.relative_to(target).as_posix() for v in result.violations)
+            )
             self.assertTrue(
                 any("202 media selection is unknown" in g.detail for g in result.coverage)
             )
@@ -727,7 +769,7 @@ class Client implements Fetcher {
                 "$ref": "#/components/schemas/Missing"
             }
             path.write_text(yaml.safe_dump(spec))
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
                 any(
                     "200 (application/json) schema is unresolved" in g.detail

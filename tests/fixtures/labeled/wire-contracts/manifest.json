@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "label_provenance": "Independently hand-authored source/type/direction labels before detector execution. Ten source-fragment regressions; no service runtime ground truth. Existing corpus inputs are unchanged. Finding labels remain unchanged. Coverage cardinalities were corrected after reviewing separate request/response uncertainty obligations; each coverage occurrence is counted by the evaluator.",
+  "label_provenance": "Independently hand-authored source/type/direction labels before detector execution. Ten source-fragment regressions; no service runtime ground truth. Existing corpus inputs are unchanged. Finding labels remain unchanged. Coverage cardinalities were corrected after reviewing separate request/response uncertainty obligations; each coverage occurrence is counted by the evaluator. Source-selection migration: bounded AutoOAS coverage is attributed to the inferred root selection (.), not the unused generation.json; finding predicates are unchanged. Quarkus wire subjects now explicitly declare their source framework dependency.",
   "cases": [
     {
       "id": "spring-compatible",
@@ -10,12 +10,11 @@
         "spring"
       ],
       "rationale": "Matching nested List<Item> and explicit Jackson wire rename; runtime presence/nulls remain unknown.",
-      "generation_manifest": "generation.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -47,7 +46,6 @@
         "spring"
       ],
       "rationale": "Consumer nested double cannot establish an integer request shape; producer integer response fits consumer double.",
-      "generation_manifest": "generation.json",
       "expected_findings": [
         {
           "severity": "ERROR",
@@ -58,7 +56,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -86,7 +84,6 @@
         "spring"
       ],
       "rationale": "Consumer nested int fits a number request; producer number does not fit consumer int response.",
-      "generation_manifest": "generation.json",
       "expected_findings": [
         {
           "severity": "ERROR",
@@ -97,7 +94,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -125,12 +122,11 @@
         "spring"
       ],
       "rationale": "No selected Jackson dependency: nested and annotation projections must abstain.",
-      "generation_manifest": "generation.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -158,12 +154,11 @@
         "spring"
       ],
       "rationale": "A wildcard collection element remains unresolved in both directions.",
-      "generation_manifest": "generation.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -191,12 +186,11 @@
         "quarkus"
       ],
       "rationale": "Matching nested List<Item> and explicit Jackson wire rename; runtime presence/nulls remain unknown.",
-      "generation_manifest": "generation.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -228,7 +222,6 @@
         "quarkus"
       ],
       "rationale": "Consumer nested double cannot establish an integer request shape; producer integer response fits consumer double.",
-      "generation_manifest": "generation.json",
       "expected_findings": [
         {
           "severity": "ERROR",
@@ -239,7 +232,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -267,7 +260,6 @@
         "quarkus"
       ],
       "rationale": "Consumer nested int fits a number request; producer number does not fit consumer int response.",
-      "generation_manifest": "generation.json",
       "expected_findings": [
         {
           "severity": "ERROR",
@@ -278,7 +270,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -306,12 +298,11 @@
         "quarkus"
       ],
       "rationale": "No selected Jackson dependency: nested and annotation projections must abstain.",
-      "generation_manifest": "generation.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -339,12 +330,11 @@
         "quarkus"
       ],
       "rationale": "A wildcard collection element remains unresolved in both directions.",
-      "generation_manifest": "generation.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",

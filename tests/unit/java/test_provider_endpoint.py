@@ -27,6 +27,9 @@ class ProviderEndpointTests(unittest.TestCase):
                 "methods": ["GET"],
                 "response_type": "java.lang.String",
                 "response_media": ["application/json"],
+                "origin": "direct_source",
+                "witnesses": [],
+                "conditions": [],
             }
             data = {
                 key: []
@@ -43,6 +46,7 @@ class ProviderEndpointTests(unittest.TestCase):
                     "payloads",
                     "requests",
                     "messages",
+                    "source_methods",
                 )
             }
             for key in ("methods", "response_type", "response_media"):
@@ -85,6 +89,9 @@ class ProviderEndpointTests(unittest.TestCase):
             "methods": ["GET"],
             "response_type": "java.lang.String",
             "response_media": ["application/json"],
+            "origin": "direct_source",
+            "witnesses": [],
+            "conditions": [],
         }
         self.assertEqual(JavaEndpoint.parse(row).methods, ("GET",))
         for key in row:

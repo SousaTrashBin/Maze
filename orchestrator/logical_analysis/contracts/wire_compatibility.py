@@ -142,6 +142,186 @@ def compare_wire(
     def gap(path: str, detail: str) -> None:
         gaps.append(f"{label.capitalize()} field {path}: {detail}" if path else detail)
 
+    def applicable_fields(
+        current: JavaDto, properties: dict[str, Any], path: str
+    ) -> tuple[dict[str, JavaField], bool]:
+        applicable = {}
+        response_owners: dict[str, list[JavaField]] = {}
+        if not request:
+            for member_field in current.fields:
+                if member_field.deserialize is not False:
+                    for name in {member_field.property_name, *member_field.aliases}:
+                        response_owners.setdefault(name, []).append(member_field)
+        uncertain = False
+        for member_field in current.fields:
+            name = member_field.property_name
+            member_path = f"{path}.{name}" if path else name
+            eligibility = member_field.serialize if request else member_field.deserialize
+            if member_field.jackson and current.serializer is not SerializerKind.JACKSON:
+                gap(
+                    member_path,
+                    "Jackson annotation applicability is unresolved. "
+                    + " ".join(current.serializer_evidence),
+                )
+                uncertain = True
+                continue
+            if member_field.limits or eligibility is None:
+                gap(member_path, " ".join(member_field.limits) or "Wire eligibility is unresolved.")
+                uncertain = True
+                continue
+            if not eligibility:
+                continue
+            if not request:
+                names = {name, *member_field.aliases}.intersection(properties)
+                if len(names) > 1 or any(len(response_owners[n]) > 1 for n in names):
+                    gap(member_path, "Response property/alias binding is ambiguous.")
+                    uncertain = True
+                    continue
+                if names:
+                    name = next(iter(names))
+            applicable[name] = member_field
+        return applicable, uncertain
+
+    def visit_object(
+        current: JavaDto,
+        value: dict[str, Any],
+        nullable: bool | None,
+        path: str,
+        seen: frozenset[tuple[str, int]],
+        depth: int,
+        certain: bool,
+    ) -> None:
+        properties, required = value.get("properties", {}), value.get("required", [])
+        if (
+            not isinstance(properties, dict)
+            or not isinstance(required, list)
+            or not all(isinstance(n, str) for n in required)
+        ):
+            gap(path, "Object properties or required fields are malformed.")
+            return
+        applicable, uncertain = applicable_fields(current, properties, path)
+        if not request and (
+            current.ignores_unknown is not True or current.serializer is not SerializerKind.JACKSON
+        ):
+            if set(properties) - set(applicable):
+                gap(path, "Consumer handling of extra response properties is unresolved.")
+        if request:
+            for name in required:
+                item = _resolve(properties.get(name), spec)
+                member_path = f"{path}.{name}" if path else name
+                if item is not None and item.get("readOnly") is True:
+                    continue
+                if item is None or COMPOSITION.intersection(item) or uncertain:
+                    gap(
+                        member_path,
+                        "Required request field schema or serialization direction is unresolved.",
+                    )
+                elif name not in applicable:
+                    issues.append(
+                        WireIssue(
+                            f"{call.destination} requires request field {member_path}, absent from consumer DTO {current.name}.",
+                            file=current.file,
+                            line=current.line,
+                        )
+                    )
+        for name, member_field in applicable.items():
+            member_path = f"{path}.{name}" if path else name
+            item = _resolve(properties.get(name), spec)
+            primitive = member_field.type in PRIMITIVES
+            policy_known = (
+                schema_policy_known
+                and current.serializer is SerializerKind.JACKSON
+                and nullable is not None
+            )
+            if item is None:
+                if policy_known and value.get("additionalProperties") is False:
+                    if request and member_field.omit_null is not None:
+                        issues.append(
+                            WireIssue(
+                                f"{call.destination} excludes extra request property {member_path} emitted by consumer DTO {current.name}.",
+                                file=current.file,
+                                line=member_field.line,
+                                severity=Severity.ERROR
+                                if certain and (primitive or member_field.omit_null is False)
+                                else Severity.WARNING,
+                            )
+                        )
+                        continue
+                    if not request and member_field.required_on_input is True:
+                        issues.append(
+                            WireIssue(
+                                f"{call.destination} response omits required consumer field {member_path}.",
+                                file=current.file,
+                                line=member_field.line,
+                                severity=Severity.ERROR if certain else Severity.WARNING,
+                            )
+                        )
+                        continue
+                    if not request and member_field.required_on_input is False:
+                        continue
+                if not request or value.get("additionalProperties") is False:
+                    gap(
+                        member_path,
+                        "Producer presence or whether an undeclared field is emitted cannot be established.",
+                    )
+                continue
+            if item.get("readOnly" if request else "writeOnly") is True:
+                gap(member_path, "Property is outside the producer's applicable schema direction.")
+                continue
+            if policy_known:
+                if (
+                    request
+                    and not primitive
+                    and member_field.omit_null is True
+                    and name in required
+                ):
+                    issues.append(
+                        WireIssue(
+                            f"Potential request mismatch: required field {member_path} may be omitted for null.",
+                            file=current.file,
+                            line=member_field.line,
+                            severity=Severity.WARNING,
+                        )
+                    )
+                if not request and member_field.required_on_input is True and name not in required:
+                    issues.append(
+                        WireIssue(
+                            f"Potential response mismatch: required consumer field {member_path} may be absent.",
+                            file=current.file,
+                            line=member_field.line,
+                            severity=Severity.WARNING,
+                        )
+                    )
+            member_shape = member_field.shape or body_type(member_field.type)
+            member_schema, member_nullable = _wire_schema(properties[name], spec)
+            member_certain = (
+                certain
+                and name in required
+                and (
+                    member_schema is not None
+                    and member_schema.get("type") not in ("object", "array")
+                    or member_nullable is False
+                )
+            )
+            visit(
+                member_shape,
+                properties[name],
+                member_path,
+                seen,
+                current,
+                member_field,
+                depth + 1,
+                member_certain,
+            )
+            if (
+                not request
+                and member_field.type
+                in {"boolean", "byte", "short", "int", "long", "float", "double"}
+                and name not in required
+                and current.serializer is not SerializerKind.JACKSON
+            ):
+                gap(member_path, "Producer does not guarantee primitive DTO field presence.")
+
     def visit(
         shape: JavaType,
         raw: Any,
@@ -294,170 +474,7 @@ def compare_wire(
         if kind != "object":
             return
         assert current is not None
-        properties, required = value.get("properties", {}), value.get("required", [])
-        if (
-            not isinstance(properties, dict)
-            or not isinstance(required, list)
-            or not all(isinstance(n, str) for n in required)
-        ):
-            gap(path, "Object properties or required fields are malformed.")
-            return
-        applicable = {}
-        response_owners: dict[str, list[JavaField]] = {}
-        if not request:
-            for member_field in current.fields:
-                if member_field.deserialize is not False:
-                    for name in {member_field.property_name, *member_field.aliases}:
-                        response_owners.setdefault(name, []).append(member_field)
-        uncertain = False
-        for member_field in current.fields:
-            name = member_field.property_name
-            member_path = f"{path}.{name}" if path else name
-            eligibility = member_field.serialize if request else member_field.deserialize
-            if member_field.jackson and current.serializer is not SerializerKind.JACKSON:
-                gap(
-                    member_path,
-                    "Jackson annotation applicability is unresolved. "
-                    + " ".join(current.serializer_evidence),
-                )
-                uncertain = True
-                continue
-            if member_field.limits or eligibility is None:
-                gap(member_path, " ".join(member_field.limits) or "Wire eligibility is unresolved.")
-                uncertain = True
-                continue
-            if not eligibility:
-                continue
-            if not request:
-                names = {name, *member_field.aliases}.intersection(properties)
-                if len(names) > 1 or any(len(response_owners[n]) > 1 for n in names):
-                    gap(member_path, "Response property/alias binding is ambiguous.")
-                    uncertain = True
-                    continue
-                if names:
-                    name = next(iter(names))
-            applicable[name] = member_field
-        if not request and (
-            current.ignores_unknown is not True or current.serializer is not SerializerKind.JACKSON
-        ):
-            if set(properties) - set(applicable):
-                gap(path, "Consumer handling of extra response properties is unresolved.")
-        if request:
-            for name in required:
-                item = _resolve(properties.get(name), spec)
-                member_path = f"{path}.{name}" if path else name
-                if item is not None and item.get("readOnly") is True:
-                    continue
-                if item is None or COMPOSITION.intersection(item) or uncertain:
-                    gap(
-                        member_path,
-                        "Required request field schema or serialization direction is unresolved.",
-                    )
-                elif name not in applicable:
-                    issues.append(
-                        WireIssue(
-                            f"{call.destination} requires request field {member_path}, absent from consumer DTO {current.name}.",
-                            file=current.file,
-                            line=current.line,
-                        )
-                    )
-        for name, member_field in applicable.items():
-            member_path = f"{path}.{name}" if path else name
-            item = _resolve(properties.get(name), spec)
-            primitive = member_field.type in PRIMITIVES
-            policy_known = (
-                schema_policy_known
-                and current.serializer is SerializerKind.JACKSON
-                and nullable is not None
-            )
-            if item is None:
-                if policy_known and value.get("additionalProperties") is False:
-                    if request and member_field.omit_null is not None:
-                        issues.append(
-                            WireIssue(
-                                f"{call.destination} excludes extra request property {member_path} emitted by consumer DTO {current.name}.",
-                                file=current.file,
-                                line=member_field.line,
-                                severity=Severity.ERROR
-                                if certain and (primitive or member_field.omit_null is False)
-                                else Severity.WARNING,
-                            )
-                        )
-                        continue
-                    if not request and member_field.required_on_input is True:
-                        issues.append(
-                            WireIssue(
-                                f"{call.destination} response omits required consumer field {member_path}.",
-                                file=current.file,
-                                line=member_field.line,
-                                severity=Severity.ERROR if certain else Severity.WARNING,
-                            )
-                        )
-                        continue
-                    if not request and member_field.required_on_input is False:
-                        continue
-                if not request or value.get("additionalProperties") is False:
-                    gap(
-                        member_path,
-                        "Producer presence or whether an undeclared field is emitted cannot be established.",
-                    )
-                continue
-            if item.get("readOnly" if request else "writeOnly") is True:
-                gap(member_path, "Property is outside the producer's applicable schema direction.")
-                continue
-            if policy_known:
-                if (
-                    request
-                    and not primitive
-                    and member_field.omit_null is True
-                    and name in required
-                ):
-                    issues.append(
-                        WireIssue(
-                            f"Potential request mismatch: required field {member_path} may be omitted for null.",
-                            file=current.file,
-                            line=member_field.line,
-                            severity=Severity.WARNING,
-                        )
-                    )
-                if not request and member_field.required_on_input is True and name not in required:
-                    issues.append(
-                        WireIssue(
-                            f"Potential response mismatch: required consumer field {member_path} may be absent.",
-                            file=current.file,
-                            line=member_field.line,
-                            severity=Severity.WARNING,
-                        )
-                    )
-            member_shape = member_field.shape or body_type(member_field.type)
-            member_schema, member_nullable = _wire_schema(properties[name], spec)
-            member_certain = (
-                certain
-                and name in required
-                and (
-                    member_schema is not None
-                    and member_schema.get("type") not in ("object", "array")
-                    or member_nullable is False
-                )
-            )
-            visit(
-                member_shape,
-                properties[name],
-                member_path,
-                seen,
-                current,
-                member_field,
-                depth + 1,
-                member_certain,
-            )
-            if (
-                not request
-                and member_field.type
-                in {"boolean", "byte", "short", "int", "long", "float", "double"}
-                and name not in required
-                and current.serializer is not SerializerKind.JACKSON
-            ):
-                gap(member_path, "Producer does not guarantee primitive DTO field presence.")
+        visit_object(current, value, nullable, path, seen, depth, certain)
 
     visit(root_type, schema, "", frozenset())
     gaps.append(

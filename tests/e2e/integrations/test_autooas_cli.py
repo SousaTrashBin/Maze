@@ -1,75 +1,54 @@
-"""Source-only provider generation feeds analysis in separate CLI processes."""
+"""The single CLI reuses source provider facts from both frameworks."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from tests.support.applications import autooas_subject as subject
+from tests.support.applications import autooas_subject
 from tests.support.environment import tool_environment
 from tests.support.paths import PROJECT_ROOT
 
 
 class AutoOasCliTests(unittest.TestCase):
-    def test_prepare_and_analysis_use_both_frameworks(self):
+    def test_run_reports_both_frameworks_without_target_builds(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = Path(temporary).resolve()
             target = root / "source"
-            manifest = subject(target)
-            bundle, report = root / "prepared", root / "logical"
-            commands = (
-                (
-                    [
-                        "-m",
-                        "orchestrator.pipeline",
-                        "prepare",
-                        "--target",
-                        str(target),
-                        "--generate-openapi",
-                        str(manifest),
-                        "--contract-source",
-                        "generated",
-                        "--code2dfd",
-                        "--output",
-                        str(bundle),
-                    ],
-                    0,
-                ),
-                (
-                    [
-                        "-m",
-                        "orchestrator.pipeline",
-                        "analyze",
-                        "--target",
-                        str(target),
-                        "--prepared",
-                        str(bundle),
-                        "--pillar",
-                        "logical",
-                        "--output",
-                        str(report),
-                    ],
-                    1,
-                ),
+            autooas_subject(target)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "orchestrator.pipeline",
+                    "run",
+                    "--target",
+                    str(target),
+                    "--output",
+                    str(root / "reports"),
+                    "--no-color",
+                ],
+                cwd=PROJECT_ROOT,
+                env=os.environ | tool_environment(),
+                capture_output=True,
+                text=True,
+                timeout=180,
             )
-            for arguments, expected in commands:
-                result = subprocess.run(
-                    [sys.executable, *arguments],
-                    cwd=PROJECT_ROOT,
-                    env=tool_environment(),
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                )
-                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
-            contracts = json.loads((bundle / "contracts.json").read_text())["generated_contracts"]
-            self.assertEqual({c["framework"] for c in contracts}, {"spring", "quarkus"})
-            self.assertEqual({c["engine"] for c in contracts}, {"autooas"})
-            data = json.loads((report / "report.json").read_text())
+            report = json.loads((root / "reports/report.json").read_text())
+            logical = next(p for p in report["reports"] if p["pillar"] == "logical")
+            self.assertEqual(logical["status"], "FAILED", result.stdout + result.stderr)
             rest = next(
-                r for r in data["results"] if r["check_id"] == "contract.rest_compatibility"
+                r for r in logical["results"] if r["check_id"] == "contract.rest_compatibility"
             )
-            self.assertTrue(any("/missing" in v["issue"] for v in rest["violations"]))
-            self.assertFalse(data["coverage_complete"])
+            issues = " ".join(v["issue"] for v in rest["violations"])
+            self.assertIn("spring", issues)
+            self.assertIn("quarkus", issues)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(list(target.rglob("*.class")))
+            self.assertEqual(
+                {p.name for p in (root / "reports").iterdir()},
+                {"report.json", "report.txt", "summary.md"},
+            )

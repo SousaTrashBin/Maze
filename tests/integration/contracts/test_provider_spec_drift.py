@@ -1,4 +1,4 @@
-"""Real generation, portable preparation and independent operation inventory labels."""
+"""Real source contracts, cancellation and independent operation inventory labels."""
 
 import asyncio
 import os
@@ -8,16 +8,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import extraction_scope
-from orchestrator.core.contracts.generation import ContractSource
+from orchestrator.core.source import source_identity as fingerprint
 from orchestrator.evaluation.static.engine import evaluate
 from orchestrator.logical_analysis.contracts.provider_spec_drift import (
     ProviderSpecDriftValidator,
 )
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.identity import fingerprint
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.environment import tool_environment
+from tests.support.ingestion import captured_model
 from tests.support.paths import PROJECT_ROOT
 
 CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/provider-drift"
@@ -38,9 +35,9 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data["counts"][key], 0, data["cases"])
         self.assertIsNone(data["precision"])
         self.assertIsNone(data["recall"])
-        self.assertTrue(all(c["preparation_seconds"] is not None for c in data["cases"]))
+        self.assertTrue(all(c["elapsed_seconds"] >= 0 for c in data["cases"]))
 
-    async def test_selection_roundtrip_tampering_and_cancellation(self):
+    async def test_source_selection_and_cancellation(self):
         for framework in ("spring", "quarkus"):
             with (
                 tempfile.TemporaryDirectory() as directory,
@@ -63,34 +60,14 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
                 before = fingerprint(target)
-                prepared = await prepare(
-                    target,
-                    generation_manifest=target / "generation.json",
-                    deployment_manifest=target / "context.json",
-                    contract_source=ContractSource.GENERATED,
-                )
-                prepared.save(root / "prepared")
-                loaded = PreparedAnalysis.load(root / "prepared", target)
-                self.assertEqual(loaded.model.contracts, prepared.model.contracts)
-                self.assertEqual(
-                    loaded.model.generated_contracts, prepared.model.generated_contracts
-                )
-                with extraction_scope(loaded.validator_cache()):
-                    result = await ProviderSpecDriftValidator().validate(target)
+                model = await captured_model(target, deployment_context=target / "context.json")
+                result = await ProviderSpecDriftValidator().validate(model)
                 self.assertEqual(len(result.violations), 1)
                 self.assertEqual(fingerprint(target), before)
-                module = root / "prepared/contracts.json"
-                module.write_text(module.read_text() + " ")
-                with self.assertRaises(ValueError):
-                    PreparedAnalysis.load(root / "prepared", target)
                 with patch(
                     "orchestrator.core.integrations.autooas.run_tool",
                     side_effect=asyncio.CancelledError,
                 ):
                     with self.assertRaises(asyncio.CancelledError):
-                        await prepare(
-                            target,
-                            generation_manifest=target / "generation.json",
-                            deployment_manifest=target / "context.json",
-                        )
+                        await captured_model(target, deployment_context=target / "context.json")
                 self.assertEqual(fingerprint(target), before)

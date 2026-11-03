@@ -18,6 +18,7 @@ class LogicalAnalysisSettings:
     chain_length: int = 4
     hub_degree: int = 5
     scope: LogicalScope = LogicalScope.MICROSERVICE_CORE
+    single_application: bool = False
 
     def __post_init__(self) -> None:
         for name, minimum in (("chain_length", 2), ("hub_degree", 1)):
@@ -26,31 +27,48 @@ class LogicalAnalysisSettings:
                 raise ValueError(f"{name} must be an integer of at least {minimum}")
         if not isinstance(self.scope, LogicalScope):
             raise ValueError("Logical analysis scope must be a LogicalScope")
+        if type(self.single_application) is not bool:
+            raise ValueError("single_application must be a boolean")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": ANALYSIS_SETTINGS_SCHEMA_VERSION,
+        value = {
+            "schema_version": 2 if self.single_application else ANALYSIS_SETTINGS_SCHEMA_VERSION,
             "chain_length": self.chain_length,
             "hub_degree": self.hub_degree,
             "logical_scope": self.scope.value,
         }
+        if self.single_application:
+            value["single_application"] = True
+        return value
 
     @classmethod
     def from_dict(cls, value: object) -> LogicalAnalysisSettings:
-        if not isinstance(value, Mapping) or set(value) != {
+        keys = {
             "schema_version",
             "chain_length",
             "hub_degree",
             "logical_scope",
-        }:
+        }
+        if not isinstance(value, Mapping) or set(value) not in (
+            keys,
+            keys | {"single_application"},
+        ):
             raise ValueError("Missing or invalid analysis settings; regenerate analysis reports")
         version = value["schema_version"]
-        if type(version) is not int or version != ANALYSIS_SETTINGS_SCHEMA_VERSION:
+        if type(version) is not int or version not in {ANALYSIS_SETTINGS_SCHEMA_VERSION, 2}:
             raise ValueError("Unsupported analysis settings schema; regenerate analysis reports")
+        single = version == 2
+        if (
+            single
+            and value.get("single_application") is not True
+            or not single
+            and set(value) != keys
+        ):
+            raise ValueError("Invalid single-application analysis settings")
         scope = value["logical_scope"]
         if not isinstance(scope, str):
             raise ValueError("Logical analysis scope must be a string")
-        return cls(value["chain_length"], value["hub_degree"], LogicalScope(scope))
+        return cls(value["chain_length"], value["hub_degree"], LogicalScope(scope), single)
 
     @property
     def fingerprint(self) -> str:

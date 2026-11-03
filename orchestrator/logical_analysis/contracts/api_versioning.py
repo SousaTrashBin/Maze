@@ -1,9 +1,7 @@
 import re
-from pathlib import Path
 
-from orchestrator.core.analysis.base_validator import ValidationScope
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
@@ -25,8 +23,6 @@ VERSION_SEGMENT = re.compile(r"/v[0-9]+(?:/|$)")
 class ApiVersioningValidator(ContractAnalysisValidator):
     check_id = LogicalCheckId.API_VERSIONING
 
-    scope = ValidationScope.SERVICE
-
     @property
     def specificity_name(self) -> str:
         return "No API Versioning"
@@ -35,36 +31,26 @@ class ApiVersioningValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Checks REST endpoint paths and their service's default version prefix."
 
-    @staticmethod
-    def _versioned_services(target: Path, *, context: AnalysisContext | None = None) -> set[Path]:
-        context = context if context is not None else AnalysisContext.for_target(target)
-        services = [target / service.root for service in context.services()]
-        versioned = set()
-        for service in services:
-            resources = service / "src/main/resources"
-            config = context.config(resources) if resources.is_dir() else {}
-            if any(VERSION_SEGMENT.search(config.get(key, "")) for key in VERSION_PATH_PROPERTIES):
-                versioned.add(service)
-        return versioned
-
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        target = context.target
-        versioned = self._versioned_services(target, context=context)
-        services = context.services()
-        facts = await context.rest()
-        endpoints = await context.provider_inventory()
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        versioned = {
+            service.name
+            for service in model.services
+            if any(
+                VERSION_SEGMENT.search(model.configuration.get(service.root, {}).get(key, ""))
+                for key in VERSION_PATH_PROPERTIES
+            )
+        }
+        facts = model.rest
+        endpoints = model.provider_endpoints
         coverage = [
             c
             for c in facts.coverage
             if "JavaParser" in c.detail or c.reason is CoverageReason.UNSUPPORTED_SOURCE
         ]
-        coverage.extend(context.contract_coverage)
+        coverage.extend(model.contract_coverage)
         violations = []
         for endpoint in endpoints:
-            service_root = next(
-                (target / s.root for s in services if s.name == endpoint.service), target
-            )
-            if endpoint.versioned or service_root in versioned:
+            if endpoint.versioned or endpoint.service in versioned:
                 continue
             if (
                 endpoint.uncertain
@@ -96,7 +82,7 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                         line_content="",
                         presentation=FindingPresentation(
                             sources=source_excerpt(
-                                target, endpoint.file, endpoint.line, endpoint.service
+                                model.source_files, endpoint.file, endpoint.line, endpoint.service
                             ),
                             # These facts lack method/parameter columns; two
                             # same-line declarations can otherwise collide.
@@ -120,7 +106,7 @@ class ApiVersioningValidator(ContractAnalysisValidator):
             capabilities=tuple(c for c in facts.capabilities if c.check_id == self.check_id),
             violations=tuple(violations),
             coverage=tuple(coverage),
-            failure_reason=context.provider_selection_failure,
+            failure_reason=model.provider_failure,
             notes=(
                 "Version checks support numeric URI segments, X-API-Version/API-Version/Version routing conditions, and versioned media types; custom strategies remain outside this bounded policy.",
             ),

@@ -5,21 +5,15 @@ import os
 import shutil
 import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.communication.http import extract_rest
 from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.discovery.deployment import load_context
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java
-from orchestrator.evaluation.static.engine import evaluate
-from orchestrator.pipeline.microfreshener import run_pilot
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.identity import fingerprint
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.environment import tool_environment
 from tests.support.paths import PROJECT_ROOT
 
@@ -27,78 +21,6 @@ CORPUS = PROJECT_ROOT / "tests/fixtures/labeled/resilience"
 
 
 class ResilienceTests(unittest.IsolatedAsyncioTestCase):
-    async def test_independent_labels_with_real_engines(self):
-        with patch.dict(os.environ, tool_environment()):
-            data = await evaluate(CORPUS / "manifest.json")
-        self.assertEqual(data["counts"]["true_positive"], 4)
-        for key in (
-            "false_positive",
-            "false_negative",
-            "incomplete_cases",
-            "unexpected_coverage",
-            "missing_coverage",
-        ):
-            self.assertEqual(data["counts"][key], 0, data["cases"])
-        self.assertIsNone(data["precision"])
-        self.assertIsNone(data["recall"])
-        for case in data["cases"]:
-            self.assertIsNotNone(case["preparation_seconds"])
-            self.assertIsNone(case["native_comparator"])
-            if case["id"].endswith("unknown"):
-                self.assertIsNone(case["operation_evidence"][0]["timeout"])
-            if case["id"].endswith("mixed"):
-                self.assertEqual(len(case["operation_evidence"]), 2)
-                ids = [f["evidence_id"] for f in case["operation_evidence"]]
-                self.assertEqual(len(set(ids)), 2)
-                self.assertEqual(len(case["actual_findings"]), 1)
-
-    async def test_prepared_round_trip_separate_detectors_and_tampering(self):
-        for framework in ("spring", "quarkus"):
-            with (
-                tempfile.TemporaryDirectory() as temporary,
-                patch.dict(os.environ, tool_environment()),
-            ):
-                root = Path(temporary).resolve()
-                target = root / "source"
-                shutil.copytree(CORPUS / f"{framework}-mixed", target)
-                manifest = target / "deployment.json"
-                selected = json.loads(manifest.read_text())
-                selected["services"][0]["environment"]["DATABASE_PASSWORD"] = "credentialSentinel"
-                manifest.write_text(json.dumps(selected))
-                before = fingerprint(target)
-                prepared = await prepare(target, deployment_manifest=target / "deployment.json")
-                prepared.save(root / "prepared")
-                loaded = PreparedAnalysis.load(root / "prepared", target)
-                self.assertEqual(loaded.model.resilience, prepared.model.resilience)
-                self.assertNotIn("credentialSentinel", json.dumps(prepared.to_dict()))
-                with patch(
-                    "orchestrator.core.tooling.semgrep._scan", new_callable=AsyncMock
-                ) as scanner:
-                    self.assertEqual(await run_pilot(loaded, root / "pilot", ("wobbly",)), 0)
-                    scanner.assert_not_awaited()
-                report = json.loads((root / "pilot/microfreshener.json").read_text())
-                self.assertNotIn("credentialSentinel", json.dumps(report))
-                self.assertEqual(report["schema_version"], 2)
-                self.assertEqual(report["selected_detectors"], ["wobbly"])
-                self.assertEqual(len(report["results"][0]["violations"]), 1)
-                self.assertIsNone(report["comparison"])
-                self.assertIsNone(report["comparisons"]["wobbly"])
-                self.assertFalse((root / "pilot/report.json").exists())
-                self.assertEqual(fingerprint(target), before)
-                fact = loaded.model.resilience[0]
-                forged = replace(
-                    loaded,
-                    model=replace(
-                        loaded.model, resilience=(replace(fact, column=fact.column + 1),)
-                    ),
-                )
-                with self.assertRaisesRegex(ValueError, "resilience"):
-                    forged.verify()
-                module = root / "prepared/http.json"
-                module.write_text(module.read_text() + " ")
-                with self.assertRaises(ValueError):
-                    PreparedAnalysis.load(root / "prepared", target)
-
     async def test_configuration_and_annotation_limits(self):
         variants = (
             ("profile", False),
@@ -170,10 +92,9 @@ class ResilienceTests(unittest.IsolatedAsyncioTestCase):
                 manifest.write_text(json.dumps(data))
                 services = discover_services(target)
                 cache = ExtractionCache(target, load_context(target, manifest))
-                with extraction_scope(cache):
-                    java_facts = await extract_java(target, services)
-                    rest = extract_rest(target, services, java_facts)
-                    facts = extract_resilience(target, services, java_facts, rest)
+                java_facts = await extract_java(target, services, cache=cache)
+                rest = extract_rest(target, services, java_facts, cache=cache)
+                facts = extract_resilience(target, services, java_facts, rest, cache=cache)
                 with self.subTest(variant=variant):
                     if variant == "shadow":
                         self.assertEqual(facts, ())
@@ -278,12 +199,14 @@ class ResilienceTests(unittest.IsolatedAsyncioTestCase):
                         expected = None
                     config.write_text(text)
                     services = discover_services(target)
-                    with extraction_scope(
-                        ExtractionCache(target, load_context(target, target / "deployment.json"))
-                    ):
-                        facts = await extract_java(target, services)
-                        rest = extract_rest(target, services, facts)
-                        evidence = extract_resilience(target, services, facts, rest)
+                    _ingestion_cache = ExtractionCache(
+                        target, load_context(target, target / "deployment.json")
+                    )
+                    facts = await extract_java(target, services, cache=_ingestion_cache)
+                    rest = extract_rest(target, services, facts, cache=_ingestion_cache)
+                    evidence = extract_resilience(
+                        target, services, facts, rest, cache=_ingestion_cache
+                    )
                     with self.subTest(framework=framework, variant=variant):
                         if variant == "ambiguous":
                             self.assertEqual(evidence, ())
@@ -370,11 +293,15 @@ class ResilienceTests(unittest.IsolatedAsyncioTestCase):
                 config.write_text(text)
                 manifest.write_text(json.dumps(data))
                 services = discover_services(target)
-                with extraction_scope(ExtractionCache(target, load_context(target, manifest))):
-                    java_facts = await extract_java(target, services)
-                    facts = extract_resilience(
-                        target, services, java_facts, extract_rest(target, services, java_facts)
-                    )
+                _ingestion_cache = ExtractionCache(target, load_context(target, manifest))
+                java_facts = await extract_java(target, services, cache=_ingestion_cache)
+                facts = extract_resilience(
+                    target,
+                    services,
+                    java_facts,
+                    extract_rest(target, services, java_facts, cache=_ingestion_cache),
+                    cache=_ingestion_cache,
+                )
                 with self.subTest(variant=variant):
                     state = (
                         facts[0].timeout

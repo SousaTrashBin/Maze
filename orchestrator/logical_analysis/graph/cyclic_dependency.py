@@ -1,12 +1,11 @@
 """Find cyclic service groups without enumerating exponentially many cycles."""
 
 from dataclasses import dataclass, replace
-from pathlib import Path
 
 import networkx as nx
 
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.communication.topology import ServiceCall
 from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
 from orchestrator.core.results import Severity, ValidationResult, Violation
@@ -52,9 +51,8 @@ class CyclicDependencyValidator(GraphAnalysisValidator):
     def description(self) -> str:
         return "Detects directed cycles in possible service dependencies."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        target_dir = context.target
-        graph = await self.context_graph(context)
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        graph = self.model_graph(model)
         calls: dict[tuple[str, str], list[ServiceCall]] = {}
         for call in graph.graph.get("calls", ()):
             if isinstance(call, ServiceCall) and call.destination is not None:
@@ -71,7 +69,7 @@ class CyclicDependencyValidator(GraphAnalysisValidator):
                     excerpt
                     for call in calls.get((source, destination), ())
                     for excerpt in source_excerpt(
-                        Path(target_dir), call.file.as_posix(), call.line, relationship
+                        model.source_files, call.file.as_posix(), call.line, relationship
                     )
                 )
                 sources.extend(edge_sources)

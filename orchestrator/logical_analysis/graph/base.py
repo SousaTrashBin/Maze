@@ -2,20 +2,17 @@
 
 from abc import abstractmethod
 from collections.abc import Iterable
-from pathlib import Path
 
 import networkx as nx
 
-from orchestrator.core.analysis.base_validator import TargetPath
-from orchestrator.core.analysis.cache import current_cache, extraction_scope
-from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.analysis.context_validator import ContextValidator
-from orchestrator.core.communication.topology import CommunicationKind, extract_topology
+from orchestrator.core.analysis.base_validator import BaseValidator
+from orchestrator.core.application import ApplicationModel
+from orchestrator.core.communication.topology import CommunicationKind
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.results import ValidationResult, Violation
 
 
-class GraphAnalysisValidator(ContextValidator):
+class GraphAnalysisValidator(BaseValidator):
     @property
     def name(self) -> str:
         return f"Graph Analysis: {self.specificity_name}"
@@ -25,32 +22,19 @@ class GraphAnalysisValidator(ContextValidator):
     def specificity_name(self) -> str:
         """Specific topology check."""
 
-    @classmethod
-    async def get_graph(cls, target_dir: TargetPath) -> nx.DiGraph:
-        target = Path(target_dir).resolve()
-        cache = current_cache()
-        if cache is not None and cache.target == target:
-            async with cache.graph_lock:
-                cache.verify_java_context()
-                if cache.graph is None:
-                    cache.graph = await cls._build_graph(target)
-                return cache.graph
-        return await cls._build_graph(target)
-
     @staticmethod
-    async def _build_graph(target: Path) -> nx.DiGraph:
-        return await extract_topology(target)
-
-    async def context_graph(self, context: AnalysisContext) -> nx.DiGraph:
-        """Retain overridden graph loaders for existing validator extensions."""
-        if (
-            getattr(self.get_graph, "__func__", None)
-            is not getattr(GraphAnalysisValidator.get_graph, "__func__", None)
-            or type(self)._build_graph is not GraphAnalysisValidator._build_graph
-        ):
-            with extraction_scope(context.legacy_cache()):
-                return await self.get_graph(context.target)
-        return await context.graph()
+    def model_graph(model: ApplicationModel) -> nx.DiGraph:
+        graph: nx.DiGraph = nx.DiGraph()
+        graph.add_nodes_from(service.name for service in model.services)
+        graph.add_edges_from(model.edges)
+        graph.graph.update(
+            coverage=model.coverage,
+            failure_reason=model.topology_failure,
+            capabilities=model.rest.capabilities,
+            calls=model.calls,
+            unresolved_calls=tuple(call for call in model.calls if call.destination is None),
+        )
+        return graph
 
     def graph_result(
         self,
@@ -79,6 +63,7 @@ class GraphAnalysisValidator(ContextValidator):
             )
         return ValidationResult(
             validator_name=self.name,
+            failure_reason=graph.graph.get("failure_reason"),
             check_id=self.check_id,
             violations=tuple(violations),
             notes=notes,

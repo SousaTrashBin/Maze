@@ -1,16 +1,32 @@
-"""Read local Compose declarations without interpolation or Docker execution.
+"""Read local Compose declarations and bounded environment inputs without Docker execution.
 
 Literal environment values are transient inputs and may contain credentials;
 consumers must normalize them before persisting any derived facts.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import yaml
+if TYPE_CHECKING:
+    from orchestrator.core.analysis.cache import ExtractionCache
+
 from yaml.nodes import MappingNode, Node, SequenceNode
 
+from orchestrator.core.discovery.compose_assembly import companion_files, load_layers, merge_layers
+from orchestrator.core.discovery.compose_environment import read_environment
+from orchestrator.core.discovery.compose_networks import ComposeNetwork, network_membership
+from orchestrator.core.discovery.container_launch import java_launch, launch_tokens
+from orchestrator.core.discovery.dockerfile import (
+    build_arguments,
+    literal_working_directory,
+    read_dockerfile,
+)
+from orchestrator.core.discovery.dockerfile_artifacts import artifact_ownership
+from orchestrator.core.discovery.image_recipes import image_key, image_recipes
+from orchestrator.core.discovery.quarkus_images import quarkus_images
 from orchestrator.core.presentation import SourceExcerpt
 
 COMPOSE_NAMES = frozenset(
@@ -51,34 +67,20 @@ class ComposeService:
     file: str
     volume_identity_supported: bool = True
     environment_sources: tuple[tuple[str, str, SourceExcerpt], ...] = ()
+    unresolved_environment: tuple[str, ...] = ()
+    configuration_limits: tuple[str, ...] = ()
+    inputs: tuple[str, ...] = ()
+    ownership_origin: str | None = None
+    dockerfile: str | None = None
+    networks: tuple[ComposeNetwork, ...] = ()
+    network_limits: tuple[str, ...] = ()
+    deployment_limits: tuple[str, ...] = ()
+    startup_dependencies: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class ComposeApplication:
     services: tuple[ComposeService, ...]
-
-
-def _literal(value: object) -> bool:
-    return isinstance(value, (str, int, float, bool)) and "$" not in str(value)
-
-
-def _environment(value: Any) -> tuple[tuple[str, str], ...]:
-    if value is None:
-        return ()
-    if isinstance(value, dict):
-        return tuple(
-            sorted((str(k), str(v)) for k, v in value.items() if _literal(k) and _literal(v))
-        )
-    if isinstance(value, list):
-        pairs = []
-        for entry in value:
-            if not isinstance(entry, str):
-                raise ValueError("Invalid Compose environment entry")
-            key, separator, content = entry.partition("=")
-            if separator and key and _literal(content):
-                pairs.append((key, content))
-        return tuple(pairs)
-    raise ValueError("Invalid Compose environment declaration")
 
 
 def _volumes(value: Any, sources: tuple[SourceExcerpt, ...] = ()) -> tuple[ComposeVolume, ...]:
@@ -192,24 +194,66 @@ def _declaration_sources(
     return tuple(entries), mounts
 
 
-def read_compose(target: Path) -> ComposeApplication:
+def read_compose(target: Path, *, cache: ExtractionCache | None = None) -> ComposeApplication:
     """Discover default Compose files and safe local build contexts only."""
     target = target.resolve()
+    from orchestrator.core.analysis.cache import current_cache
+
+    cache = current_cache(cache)
+    from orchestrator.core.analysis.basis import AnalysisBasis
+
+    if (
+        cache is not None
+        and cache.target.resolve() == target
+        and cache.analysis_basis is AnalysisBasis.SOURCE
+        and (cache.deployment_context is None or cache.deployment_context.compose_files is None)
+    ):
+        return ComposeApplication(())
+    selected = (
+        cache.deployment_context.compose_files
+        if cache is not None
+        and cache.target.resolve() == target
+        and cache.deployment_context is not None
+        else None
+    )
+    if selected and Path(selected[0]).suffix not in {".yaml", ".yml"}:
+        raise ValueError("Selected Compose assembly must start with a base declaration")
+    if (
+        selected is not None
+        and cache is not None
+        and cache.deployment_context is not None
+        and cache.deployment_context.target.resolve() != target
+    ):
+        raise ValueError("Selected Compose context belongs to another source root")
+    active_profiles = (
+        cache.deployment_context.compose_profiles
+        if cache is not None and cache.deployment_context is not None and selected is not None
+        else None
+    )
     services = []
+    recipes = None
+    quarkus_bindings = None
     for path in sorted(target.rglob("*")):
         relative = path.relative_to(target)
-        if path.name not in COMPOSE_NAMES or any(
-            p in IGNORED or p.startswith(".") for p in relative.parts[:-1]
-        ):
+        if selected is not None and relative.as_posix() not in selected:
+            continue
+        if (
+            path.name not in COMPOSE_NAMES
+            and (selected is None or relative.as_posix() != selected[0])
+        ) or any(p in IGNORED or p.startswith(".") for p in relative.parts[:-1]):
             continue
         if not path.resolve().is_relative_to(target):
             raise ValueError("Compose file escapes source directory")
-        try:
-            text = path.read_text(encoding="utf-8")
-            data = yaml.safe_load(text)
-            nodes = yaml.compose(text, Loader=yaml.SafeLoader)
-        except yaml.YAMLError as exc:
-            raise ValueError(f"Malformed Compose configuration: {relative}") from exc
+        paths = (
+            tuple(target / file for file in selected)
+            if selected is not None
+            else (path, *companion_files(target, path))
+        )
+        if selected is not None and relative.as_posix() != selected[0]:
+            continue
+        layers = load_layers(target, paths)
+        data = merge_layers(layers)
+        text, nodes = layers[0].text, layers[0].nodes
         if not isinstance(data, dict):
             raise ValueError(f"Invalid Compose services declaration: {relative}")
         legacy = "services" not in data and not {
@@ -238,17 +282,205 @@ def read_compose(target: Path) -> ComposeApplication:
         for name, declaration in declarations.items():
             if not isinstance(name, str) or not name or not isinstance(declaration, dict):
                 raise ValueError(f"Invalid Compose service: {relative}")
+            declared_profiles = declaration.get("profiles", [])
+            if active_profiles is not None:
+                if not isinstance(declared_profiles, list) or not all(
+                    isinstance(p, str) for p in declared_profiles
+                ):
+                    raise ValueError("Invalid Compose profiles")
+                if declared_profiles and not set(declared_profiles).intersection(active_profiles):
+                    continue
             environment_sources, volume_sources = _declaration_sources(
                 text, relative.as_posix(), _node_value(service_nodes, name)
             )
+            for layer in layers[1:]:
+                sources, _ = _declaration_sources(
+                    layer.text, layer.file, _node_value(_node_value(layer.nodes, "services"), name)
+                )
+                environment_sources += sources
+            environment = read_environment(target, path, declaration)
+            build_root = _build_root(declaration.get("build"), path.parent, target)
+            recipe_inputs: tuple[str, ...] = ()
+            recipe_dockerfile: str | None = None
+            recipe = None
+            quarkus_binding = False
+            ownership_limits: tuple[str, ...] = ()
+            if declaration.get("build") is None and isinstance(declaration.get("image"), str):
+                if recipes is None:
+                    recipes = image_recipes(target)
+                matches = [r for r in recipes if r.image == image_key(declaration["image"])]
+                if quarkus_bindings is None:
+                    quarkus_bindings = quarkus_images(target)
+                declared = [
+                    binding
+                    for binding in quarkus_bindings
+                    if binding.image == image_key(declaration["image"])
+                ]
+                conflicting_owners = (
+                    len({item.root for item in matches} | {item.root for item in declared}) > 1
+                )
+                if conflicting_owners:
+                    ownership_limits = ("image_ownership",)
+                elif len(set(matches)) == 1:
+                    build_root = matches[0].root
+                    recipe = matches[0]
+                    recipe_dockerfile = matches[0].dockerfile
+                    recipe_inputs = matches[0].inputs
+                elif matches:
+                    ownership_limits = ("image_ownership",)
+                else:
+                    owners = {binding.root for binding in declared}
+                    if len(owners) == 1:
+                        build_root = next(iter(owners))
+                        recipe_inputs = tuple(
+                            sorted({item for binding in declared for item in binding.inputs})
+                        )
+                        quarkus_binding = True
+                        ownership_limits = ("image_startup_unverified",)
+                    elif owners:
+                        ownership_limits = ("image_ownership",)
+            defaults: dict[str, str | None] = {}
+            docker_limits: tuple[str, ...] = ownership_limits
+            docker_inputs: tuple[str, ...] = ()
+            artifact_inputs: tuple[str, ...] = ()
+            artifact_limits: tuple[str, ...] = ()
+            artifact_origin = False
+            facts = None
+            entrypoint = command = None
+            directory = None
+            if build_root is not None:
+                build = declaration.get("build")
+                docker_name = (
+                    build.get("dockerfile", "Dockerfile")
+                    if isinstance(build, dict)
+                    else "Dockerfile"
+                )
+                if isinstance(build, dict) and any(
+                    key in build for key in ("target", "dockerfile_inline")
+                ):
+                    docker_limits = ("dockerfile_selection",)
+                elif (
+                    not quarkus_binding and isinstance(docker_name, str) and "$" not in docker_name
+                ):
+                    dockerfile = (
+                        target / recipe_dockerfile
+                        if recipe_dockerfile
+                        else target / build_root / docker_name
+                    )
+                    if dockerfile.is_file():
+                        facts = read_dockerfile(
+                            target,
+                            dockerfile,
+                            build_args=(
+                                dict(recipe.build_args)
+                                if recipe
+                                else build_arguments(build.get("args"))
+                                if isinstance(build, dict)
+                                else {}
+                            ),
+                            build_context=target
+                            / ((recipe.build_context or build_root) if recipe else build_root),
+                        )
+                        defaults.update(facts.environment)
+                        docker_limits += tuple(
+                            limit for limit in facts.limits if limit != "dockerfile_startup"
+                        )
+                        entrypoint, command, directory = (
+                            facts.entrypoint,
+                            facts.command,
+                            facts.working_directory,
+                        )
+                        docker_inputs = (dockerfile.resolve().relative_to(target).as_posix(),)
+            launch_override = False
+            if declaration.get("entrypoint") is not None:
+                entrypoint, command = launch_tokens(declaration["entrypoint"]), None
+                launch_override = True
+            if declaration.get("command") is not None:
+                command = launch_tokens(declaration["command"])
+                launch_override = True
+            if "working_dir" in declaration:
+                value = declaration["working_dir"]
+                directory = literal_working_directory(value) if isinstance(value, str) else None
+            launch = java_launch(entrypoint, command, directory, required=launch_override)
+            docker_limits += launch.limits
+            if facts is not None:
+                ownership = artifact_ownership(
+                    target, facts.copies, launch.artifact, unresolved=bool(facts.artifact_limits)
+                )
+                artifact_limits = (*facts.artifact_limits, *ownership.limits)
+                artifact_inputs = ownership.inputs
+                if ownership.root is not None:
+                    if recipe_dockerfile and build_root != ownership.root:
+                        build_root = None
+                        artifact_limits += ("artifact_ownership_ambiguous",)
+                    else:
+                        build_root = ownership.root
+                        artifact_origin = not recipe_dockerfile
+                elif "artifact_ownership_ambiguous" in ownership.limits:
+                    build_root = None
+            defaults.update(dict(environment.values))
+            defaults.update((key, None) for key in environment.unresolved)
+            networks, network_limits = network_membership(
+                relative.as_posix(), name, declaration, data.get("networks")
+            )
+            depends_on = declaration.get("depends_on") or []
+            if not isinstance(depends_on, (dict, list)) or not all(
+                isinstance(name, str) for name in depends_on
+            ):
+                raise ValueError("Compose depends_on must name services")
             services.append(
                 ComposeService(
                     name,
-                    _build_root(declaration.get("build"), path.parent, target),
-                    _environment(declaration.get("environment")),
+                    build_root,
+                    tuple(sorted((k, v) for k, v in defaults.items() if v is not None)),
                     _volumes(declaration.get("volumes"), volume_sources),
                     relative.as_posix(),
                     environment_sources=environment_sources,
+                    unresolved_environment=tuple(
+                        sorted(k for k, v in defaults.items() if v is None)
+                    ),
+                    networks=networks,
+                    startup_dependencies=tuple(depends_on),
+                    network_limits=network_limits,
+                    deployment_limits=artifact_limits
+                    + tuple(
+                        field
+                        for layer in layers
+                        for field in layer.unresolved_fields
+                        if field.startswith(name + ".") or field.startswith("networks.")
+                    ),
+                    inputs=(
+                        *environment.inputs,
+                        *(p for layer in layers for p in layer.inputs),
+                        *docker_inputs,
+                        *recipe_inputs,
+                        *artifact_inputs,
+                        *(layer.file for layer in layers[1:]),
+                    ),
+                    ownership_origin=(
+                        "declared_quarkus_image"
+                        if quarkus_binding
+                        else "declared_maven_image_recipe"
+                        if recipe_dockerfile
+                        else "dockerfile_artifact_copy"
+                        if artifact_origin
+                        else "compose_build"
+                    )
+                    if build_root is not None
+                    else None,
+                    dockerfile=docker_inputs[0] if docker_inputs else None,
+                    configuration_limits=docker_limits
+                    + tuple(
+                        key
+                        for key in (
+                            "extends",
+                            "profiles",
+                            "configs",
+                            "secrets",
+                        )
+                        if declaration.get(key) is not None
+                        and (key != "profiles" or active_profiles is None)
+                    ),
                     volume_identity_supported=not data.get("name")
                     and not any(
                         isinstance(v, dict) and (v.get("name") or v.get("external"))

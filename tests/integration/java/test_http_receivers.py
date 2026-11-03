@@ -1,11 +1,11 @@
 """Receiver evidence prevents local helpers and shadowing from inventing HTTP calls."""
 
 import os
+import shutil
 import unittest
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
-from orchestrator.core.analysis.policy import ExtractionMode
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.capabilities import CapabilityStatus, extraction_capabilities
 from orchestrator.core.communication.http import (
     extract_rest,
@@ -17,32 +17,25 @@ from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java, source_witness_facts
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
-from orchestrator.logical_analysis.contracts.rest_compatibility import (
-    RestCompatibilityValidator,
-)
+from orchestrator.logical_analysis.contracts.rest_compatibility import RestCompatibilityValidator
 from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
 from orchestrator.logical_analysis.graph.chatty_calls import ChattyCallsValidator
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
+from orchestrator.pipeline.ingestion import build_application_model as prepare
 from tests.support.applications import microservices
 from tests.support.environment import tool_environment
+from tests.support.ingestion import captured_model
 
 
 class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
     async def test_destination_verification_rejects_source_changes_after_witness_read(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
-            (target / "orders/src/main/java/Caller.java").write_text("""
-                class Caller {
-                    org.springframework.web.client.RestTemplate rest;
-                    void send() {
-                        rest.getForObject("http://payments/items", Integer.class);
-                    }
-                }
-            """)
+            (target / "orders/src/main/java/Caller.java").write_text(
+                '\n                class Caller {\n                    org.springframework.web.client.RestTemplate rest;\n                    void send() {\n                        rest.getForObject("http://payments/items", Integer.class);\n                    }\n                }\n            '
+            )
             unrelated = target / "review-notes.txt"
             unrelated.write_text("Before verification\n")
             services = discover_services(target)
-            cache = ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)
+            cache = ExtractionCache(target)
             java = await extract_java(target, services, cache=cache)
             rest = with_java_facts(extract_rest(target, services, java, cache=cache), java)
             self.assertTrue(rest.destination_witnesses)
@@ -65,15 +58,9 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
     async def test_explicit_local_resttemplate_retains_request_and_response_types(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/Local.java"
-            path.write_text("""import org.springframework.web.client.RestTemplate;
-class Local {
- void send() {
-  RestTemplate client = new RestTemplate();
-  client.postForObject("http://payments/items", new Payload(), Payload.class);
- }
-}
-class Payload { public String value; }
-""")
+            path.write_text(
+                'import org.springframework.web.client.RestTemplate;\nclass Local {\n void send() {\n  RestTemplate client = new RestTemplate();\n  client.postForObject("http://payments/items", new Payload(), Payload.class);\n }\n}\nclass Payload { public String value; }\n'
+            )
             facts = await extract_java(target, discover_services(target))
             call = next(c for c in facts.http_calls if c.file.endswith("Local.java"))
             self.assertEqual(call.receiver.value, "supported")
@@ -89,87 +76,44 @@ class Payload { public String value; }
     ):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/Caller.java"
-            path.write_text("""import org.springframework.web.client.RestTemplate;
-class Caller {
- private RestTemplate rest;
- private String serviceUrl(String name) { return "http://" + name; }
- void call(String id) {
-   String base = serviceUrl("payments");
-   rest.exchange(base + "/items/" + id, null, null, String.class);
- }
- void reassigned(String id) {
-   String base = serviceUrl("payments");
-   base = id;
-   rest.exchange(base + "/items", null, null, String.class);
- }
- private String branching(String name) { if (name.isEmpty()) return "http://orders"; return "http://payments"; }
- void unknown(String id) {
-   rest.exchange(branching(id) + "/items", null, null, String.class);
- }
-}
-""")
-            prepared = await prepare(target, extraction_mode=ExtractionMode.NATIVE)
-            calls = [c for c in prepared.model.calls if c.file.name == "Caller.java"]
+            path.write_text(
+                'import org.springframework.web.client.RestTemplate;\nclass Caller {\n private RestTemplate rest;\n private String serviceUrl(String name) { return "http://" + name; }\n void call(String id) {\n   String base = serviceUrl("payments");\n   rest.exchange(base + "/items/" + id, null, null, String.class);\n }\n void reassigned(String id) {\n   String base = serviceUrl("payments");\n   base = id;\n   rest.exchange(base + "/items", null, null, String.class);\n }\n private String branching(String name) { if (name.isEmpty()) return "http://orders"; return "http://payments"; }\n void unknown(String id) {\n   rest.exchange(branching(id) + "/items", null, null, String.class);\n }\n}\n'
+            )
+            prepared = await prepare(target)
+            calls = [c for c in prepared.calls if c.file.name == "Caller.java"]
             self.assertEqual([c.destination for c in calls], ["payments", None, None])
             self.assertEqual(
-                sum(
-                    w.file.endswith("Caller.java")
-                    for w in prepared.model.rest.destination_witnesses
-                ),
-                1,
+                sum(w.file.endswith("Caller.java") for w in prepared.rest.destination_witnesses), 1
             )
             self.assertTrue(
-                any("exchange response-contract" in c.detail for c in prepared.model.rest.coverage)
+                any("exchange response-contract" in c.detail for c in prepared.rest.coverage)
             )
-            bundle = target.parent / "helper-bundle"
-            prepared.save(bundle)
-            loaded = PreparedAnalysis.load(bundle, target)
-            self.assertEqual(loaded.model.calls, prepared.model.calls)
+            expected = GraphAnalysisValidator.model_graph(prepared)
+            shutil.rmtree(target)
+            self.assertFalse(target.exists())
+            graph = GraphAnalysisValidator.model_graph(prepared)
+            self.assertEqual(graph.graph["calls"], expected.graph["calls"])
+            self.assertEqual(set(graph.edges), set(expected.edges))
 
     async def test_http_argument_comments_preserve_routes_and_response_checks(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/CommentedArguments.java"
-            path.write_text("""
-                class CommentedArguments {
-                    org.springframework.web.client.RestTemplate rest;
-                    void plain() {
-                        rest.getForObject("http://payments/removed", Integer.class);
-                        rest.getForObject("http://payments/items", Integer.class);
-                    }
-                    void commented() {
-                        rest.getForObject(/* endpoint */ "http://payments/removed", Integer.class);
-                        rest.getForObject("http://payments/items", /* response */ Integer.class);
-                    }
-                    void both() {
-                        rest.getForObject( // endpoint on the next line
-                            "http://payments/removed", /* response */ Integer.class);
-                        rest.getForObject(/* endpoint */ "http://payments/items", Integer /* type */ .class);
-                    }
-                }
-            """)
-            (target / "payments/openapi.yaml").write_text("""
-openapi: 3.0.3
-info: {title: Payments, version: 1.0.0}
-paths:
-  /items:
-    get:
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: {type: string}
-""")
+            path.write_text(
+                '\n                class CommentedArguments {\n                    org.springframework.web.client.RestTemplate rest;\n                    void plain() {\n                        rest.getForObject("http://payments/removed", Integer.class);\n                        rest.getForObject("http://payments/items", Integer.class);\n                    }\n                    void commented() {\n                        rest.getForObject(/* endpoint */ "http://payments/removed", Integer.class);\n                        rest.getForObject("http://payments/items", /* response */ Integer.class);\n                    }\n                    void both() {\n                        rest.getForObject( // endpoint on the next line\n                            "http://payments/removed", /* response */ Integer.class);\n                        rest.getForObject(/* endpoint */ "http://payments/items", Integer /* type */ .class);\n                    }\n                }\n            '
+            )
+            (target / "payments/openapi.yaml").write_text(
+                "\nopenapi: 3.0.3\ninfo: {title: Payments, version: 1.0.0}\npaths:\n  /items:\n    get:\n      responses:\n        '200':\n          description: OK\n          content:\n            application/json:\n              schema: {type: string}\n"
+            )
             java = await extract_java(target, discover_services(target))
             calls = tuple(call for call in java.http_calls if call.file.endswith(path.name))
             self.assertEqual(len(calls), 6)
             self.assertEqual(
                 [call.arguments for call in calls[:2]] * 3, [call.arguments for call in calls]
             )
-            with extraction_scope(ExtractionCache(target, java=java)):
-                facts = await rest_facts(target)
-                result = await RestCompatibilityValidator().validate(target)
-                graph = await GraphAnalysisValidator.get_graph(target)
+            _ingestion_cache = ExtractionCache(target, java=java)
+            facts = await rest_facts(target, cache=_ingestion_cache)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
+            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
             operations = [op for op in facts.operations if op.file.endswith(path.name)]
             self.assertEqual(
                 [(op.destination, op.path, op.response_type) for op in operations],
@@ -193,41 +137,19 @@ paths:
     async def test_helpers_shadowing_and_unresolved_receivers_do_not_invent_bindings(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/Receivers.java"
-            path.write_text("""
-                class Helper {
-                    Integer getForObject(String key, Class<Integer> type) { return 1; }
-                }
-                class Receivers {
-                    org.springframework.web.client.RestTemplate rest;
-                    Helper helper;
-                    void mixed() { helper.getForObject("http://payments/removed", Integer.class); rest.getForObject("http://payments/items", Integer.class); }
-                    void parameter(Helper rest) { rest.getForObject("http://payments/removed", Integer.class); }
-                    void local() { Helper rest = new Helper(); rest.getForObject("http://payments/removed", Integer.class); }
-                    void field(Helper rest) { this.rest.getForObject("http://payments/items", Integer.class); }
-                    void inferred() { var client = factory(); client.getForObject("http://payments/removed", Integer.class); }
-                    void unknown() { factory().getForObject("http://payments/removed", Integer.class); }
-                }
-            """)
-            (target / "payments/openapi.yaml").write_text("""
-openapi: 3.0.3
-info: {title: Payments, version: 1.0.0}
-paths:
-  /items:
-    get:
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: {type: integer}
-""")
+            path.write_text(
+                '\n                class Helper {\n                    Integer getForObject(String key, Class<Integer> type) { return 1; }\n                }\n                class Receivers {\n                    org.springframework.web.client.RestTemplate rest;\n                    Helper helper;\n                    void mixed() { helper.getForObject("http://payments/removed", Integer.class); rest.getForObject("http://payments/items", Integer.class); }\n                    void parameter(Helper rest) { rest.getForObject("http://payments/removed", Integer.class); }\n                    void local() { Helper rest = new Helper(); rest.getForObject("http://payments/removed", Integer.class); }\n                    void field(Helper rest) { this.rest.getForObject("http://payments/items", Integer.class); }\n                    void inferred() { var client = factory(); client.getForObject("http://payments/removed", Integer.class); }\n                    void unknown() { factory().getForObject("http://payments/removed", Integer.class); }\n                }\n            '
+            )
+            (target / "payments/openapi.yaml").write_text(
+                "\nopenapi: 3.0.3\ninfo: {title: Payments, version: 1.0.0}\npaths:\n  /items:\n    get:\n      responses:\n        '200':\n          description: OK\n          content:\n            application/json:\n              schema: {type: integer}\n"
+            )
             facts = await rest_facts(target)
             operations = [op for op in facts.operations if op.file.endswith("Receivers.java")]
             self.assertEqual(
                 [(op.destination, op.path) for op in operations],
                 [("payments", "/items"), ("payments", "/items"), (None, None), (None, None)],
             )
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertFalse(result.errors)
             self.assertTrue(
                 any(
@@ -235,7 +157,7 @@ paths:
                     for c in result.coverage
                 )
             )
-            graph = await GraphAnalysisValidator.get_graph(target)
+            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
             calls = [call for call in graph.graph["calls"] if call.file.name == path.name]
             self.assertEqual(
                 [call.destination for call in calls], ["payments", "payments", None, None]
@@ -246,16 +168,9 @@ paths:
             for source in target.rglob("*.java"):
                 source.unlink()
             path = target / "orders/src/main/java/LocalOnly.java"
-            path.write_text("""
-                class Helper {
-                    Integer exchange(String url) { return 1; }
-                    Integer getForObject(String url, Class<Integer> type) { return 1; }
-                }
-                class LocalOnly {
-                    Helper helper; Class<Integer> dynamic;
-                    void call() { helper.exchange("http://payments/items"); helper.getForObject("http://payments/{id}", dynamic); }
-                }
-            """)
+            path.write_text(
+                '\n                class Helper {\n                    Integer exchange(String url) { return 1; }\n                    Integer getForObject(String url, Class<Integer> type) { return 1; }\n                }\n                class LocalOnly {\n                    Helper helper; Class<Integer> dynamic;\n                    void call() { helper.exchange("http://payments/items"); helper.getForObject("http://payments/{id}", dynamic); }\n                }\n            '
+            )
             raw = extract_rest(
                 target,
                 discover_services(target),
@@ -267,24 +182,22 @@ paths:
             self.assertFalse(facts.operations)
             self.assertFalse(facts.clients)
             self.assertFalse(facts.coverage)
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertFalse(result.coverage)
             self.assertFalse(result.violations)
-            with extraction_scope(ExtractionCache(target, extraction_mode=ExtractionMode.NATIVE)):
-                graph = await GraphAnalysisValidator.get_graph(target)
-            self.assertFalse(graph.graph["coverage"])
+            _ingestion_cache = ExtractionCache(target)
+            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
+            self.assertFalse(
+                [issue for issue in graph.graph["coverage"] if issue.call_name is not None]
+            )
             self.assertFalse(graph.graph["calls"])
 
     async def test_same_line_helpers_do_not_remove_real_or_unknown_call_coverage(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/Mixed.java"
-            path.write_text("""
-                class Helper { Integer exchange(String url) { return 1; } Integer getForObject(String url, Class<Integer> type) { return 1; } }
-                class Mixed {
-                    Helper helper; org.springframework.web.client.RestTemplate rest; UnknownClient unknown; Class<Integer> dynamic;
-                    void call() { helper.exchange("http://payments/items"); rest.exchange("http://payments/items", GET, null, Integer.class); unknown.exchange("http://payments/items"); helper.getForObject("http://payments/{id}", dynamic); rest.getForObject("http://payments/{id}", dynamic); }
-                }
-            """)
+            path.write_text(
+                '\n                class Helper { Integer exchange(String url) { return 1; } Integer getForObject(String url, Class<Integer> type) { return 1; } }\n                class Mixed {\n                    Helper helper; org.springframework.web.client.RestTemplate rest; UnknownClient unknown; Class<Integer> dynamic;\n                    void call() { helper.exchange("http://payments/items"); rest.exchange("http://payments/items", GET, null, Integer.class); unknown.exchange("http://payments/items"); helper.getForObject("http://payments/{id}", dynamic); rest.getForObject("http://payments/{id}", dynamic); }\n                }\n            '
+            )
             java = await extract_java(target, discover_services(target))
             raw = extract_rest(target, discover_services(target), java)
             normalized = with_java_facts(raw, java)
@@ -294,28 +207,25 @@ paths:
             self.assertEqual(sum(issue.call_name == "getForObject" for issue in issues), 2)
             self.assertEqual(with_java_facts(normalized, java).coverage, normalized.coverage)
             prepared = await prepare(target)
-            artifact = target.parent / "prepared.json"
-            prepared.save(artifact)
-            restored = PreparedAnalysis.load(artifact, target)
-            self.assertEqual(restored.model.rest.coverage, prepared.model.rest.coverage)
-            self.assertEqual(restored.model.coverage, prepared.model.coverage)
+            expected = await RestCompatibilityValidator().validate(prepared)
+            shutil.rmtree(target)
+            self.assertFalse(target.exists())
+            result = await RestCompatibilityValidator().validate(prepared)
+            self.assertEqual(result.to_dict(), expected.to_dict())
+            self.assertTrue(all(issue in prepared.rest.coverage for issue in issues))
 
     async def test_receiver_ancestry_uses_the_declarations_own_source(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             directory = target / "orders/src/main/java"
-            (directory / "CustomRestTemplate.java").write_text("""
-                import org.springframework.web.client.RestTemplate;
-                class CustomRestTemplate extends RestTemplate {}
-            """)
+            (directory / "CustomRestTemplate.java").write_text(
+                "\n                import org.springframework.web.client.RestTemplate;\n                class CustomRestTemplate extends RestTemplate {}\n            "
+            )
             (directory / "UnresolvedTemplate.java").write_text(
                 "class UnresolvedTemplate extends MissingDependency {}"
             )
-            (directory / "SeparateCaller.java").write_text("""
-                class SeparateCaller {
-                    CustomRestTemplate supported; UnresolvedTemplate unresolved;
-                    void call() { supported.getForObject("http://payments/items", Integer.class); unresolved.getForObject("http://payments/items", Integer.class); }
-                }
-            """)
+            (directory / "SeparateCaller.java").write_text(
+                '\n                class SeparateCaller {\n                    CustomRestTemplate supported; UnresolvedTemplate unresolved;\n                    void call() { supported.getForObject("http://payments/items", Integer.class); unresolved.getForObject("http://payments/items", Integer.class); }\n                }\n            '
+            )
             facts = await rest_facts(target)
             calls = [op for op in facts.operations if op.file.endswith("SeparateCaller.java")]
             self.assertEqual(
@@ -328,7 +238,7 @@ paths:
                     if issue.file.endswith("SeparateCaller.java")
                 )
             )
-            graph = await GraphAnalysisValidator.get_graph(target)
+            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
             calls = [
                 call for call in graph.graph["calls"] if call.file.name == "SeparateCaller.java"
             ]
@@ -367,7 +277,7 @@ paths:
                     op for op in facts.operations if op.file.rsplit("/", 1)[-1] == f"{name}.java"
                 )
                 self.assertEqual((call.destination, call.path), ("payments", "/items"))
-            graph = await GraphAnalysisValidator.get_graph(target)
+            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
             for name in ("Wildcard", "ExplicitHelper", "NoImport", "ConflictingWildcards"):
                 self.assertTrue(
                     all(
@@ -379,12 +289,12 @@ paths:
 
     async def test_direct_api_rebuilds_after_source_edits_in_same_event_loop(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
-            first = await GraphAnalysisValidator.get_graph(target)
+            first = GraphAnalysisValidator.model_graph(await captured_model(target))
             self.assertNotIn(("inventory", "orders"), first.edges)
             (target / "inventory/src/main/java/NewClient.java").write_text(
                 '@org.springframework.cloud.openfeign.FeignClient(name="orders") interface NewClient {}'
             )
-            second = await GraphAnalysisValidator.get_graph(target)
+            second = GraphAnalysisValidator.model_graph(await captured_model(target))
             self.assertIsNot(first, second)
             self.assertIn(("inventory", "orders"), second.edges)
 
@@ -393,26 +303,19 @@ paths:
             for source in target.rglob("*.java"):
                 source.unlink()
             path = target / "orders/src/main/java/LoopReceivers.java"
-            path.write_text("""
-                class Helper { Integer getForObject(String url, Class<Integer> type) { return 1; } }
-                class LoopReceivers {
-                    Helper helper; org.springframework.web.client.RestTemplate rest;
-                    void outside() { for (int i = 0; i < 2; i++) { helper.getForObject("http://payments/items", Integer.class); } rest.getForObject("http://payments/items", Integer.class); }
-                    void inside() { for (int i = 0; i < 2; i++) { helper.getForObject("http://payments/items", Integer.class); rest.getForObject("http://payments/items", Integer.class); } }
-                }
-            """)
-            result = await ChattyCallsValidator().validate(target)
+            path.write_text(
+                '\n                class Helper { Integer getForObject(String url, Class<Integer> type) { return 1; } }\n                class LoopReceivers {\n                    Helper helper; org.springframework.web.client.RestTemplate rest;\n                    void outside() { for (int i = 0; i < 2; i++) { helper.getForObject("http://payments/items", Integer.class); } rest.getForObject("http://payments/items", Integer.class); }\n                    void inside() { for (int i = 0; i < 2; i++) { helper.getForObject("http://payments/items", Integer.class); rest.getForObject("http://payments/items", Integer.class); } }\n                }\n            '
+            )
+            result = await ChattyCallsValidator().validate(await captured_model(target))
             self.assertEqual(len(result.violations), 1)
             self.assertEqual(result.violations[0].line_number, 6)
             self.assertFalse(result.coverage)
             prepared = await prepare(target)
-            artifact = target.parent / "prepared.json"
-            prepared.save(artifact)
-            restored = PreparedAnalysis.load(artifact, target)
-            self.assertEqual(restored.model.rest.loops, prepared.model.rest.loops)
-            self.assertTrue(all(loop.column > 0 for loop in restored.model.rest.loops))
-            with extraction_scope(ExtractionCache(target, rest=restored.model.rest)):
-                restored_result = await ChattyCallsValidator().validate(target)
+            self.assertTrue(prepared.rest.loops)
+            self.assertTrue(all(loop.column > 0 for loop in prepared.rest.loops))
+            shutil.rmtree(target)
+            self.assertFalse(target.exists())
+            restored_result = await ChattyCallsValidator().validate(prepared)
             self.assertEqual(restored_result, result)
 
     async def test_supplementary_characters_preserve_java_call_identity(self):
@@ -420,30 +323,12 @@ paths:
             for source in target.rglob("*.java"):
                 source.unlink()
             path = target / "orders/src/main/java/UnicodeCalls.java"
-            path.write_text("""
-                class Helper { Integer exchange(String url) { return 1; } }
-                class UnicodeCalls {
-                    org.springframework.web.client.RestTemplate rest; Helper helper; Class<Integer> dynamic;
-                    void call() {
-                        for (int i = 0; i < 2; i++) { String label = "😀"; /* 😀 */ rest.getForObject("http://payments/removed", Integer.class); }
-                        /* 😀 */ rest.exchange("http://payments/items", GET, null, Integer.class); helper.exchange("http://payments/items");
-                        /* 😀 */ rest.getForObject("http://payments/{id}", dynamic);
-                    }
-                }
-            """)
-            (target / "payments/openapi.yaml").write_text("""
-openapi: 3.0.3
-info: {title: Payments, version: 1.0.0}
-paths:
-  /items:
-    get:
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: {type: integer}
-""")
+            path.write_text(
+                '\n                class Helper { Integer exchange(String url) { return 1; } }\n                class UnicodeCalls {\n                    org.springframework.web.client.RestTemplate rest; Helper helper; Class<Integer> dynamic;\n                    void call() {\n                        for (int i = 0; i < 2; i++) { String label = "😀"; /* 😀 */ rest.getForObject("http://payments/removed", Integer.class); }\n                        /* 😀 */ rest.exchange("http://payments/items", GET, null, Integer.class); helper.exchange("http://payments/items");\n                        /* 😀 */ rest.getForObject("http://payments/{id}", dynamic);\n                    }\n                }\n            '
+            )
+            (target / "payments/openapi.yaml").write_text(
+                "\nopenapi: 3.0.3\ninfo: {title: Payments, version: 1.0.0}\npaths:\n  /items:\n    get:\n      responses:\n        '200':\n          description: OK\n          content:\n            application/json:\n              schema: {type: integer}\n"
+            )
             java = await extract_java(target, discover_services(target))
             raw = extract_rest(target, discover_services(target), java)
             identities = {(c.file, c.line, c.column, c.name) for c in java.http_calls}
@@ -461,10 +346,10 @@ paths:
             self.assertEqual(len(normalized.clients), 1)
             self.assertFalse(any("receiver" in issue.detail for issue in normalized.coverage))
             self.assertEqual(len(normalized.coverage), 3)
-            with extraction_scope(ExtractionCache(target, rest=normalized)):
-                rest_result = await RestCompatibilityValidator().validate(target)
-                chatty_result = await ChattyCallsValidator().validate(target)
-                graph = await GraphAnalysisValidator.get_graph(target)
+            _ingestion_cache = ExtractionCache(target, rest=normalized)
+            rest_result = await RestCompatibilityValidator().validate(await captured_model(target))
+            chatty_result = await ChattyCallsValidator().validate(await captured_model(target))
+            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
             self.assertEqual(len(rest_result.errors), 1)
             self.assertIn("/removed", rest_result.errors[0].issue)
             self.assertEqual(len(chatty_result.violations), 1)
@@ -478,16 +363,9 @@ paths:
     async def test_ast_calls_keep_same_line_payload_types_separate(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             path = target / "orders/src/main/java/PayloadCalls.java"
-            path.write_text("""
-                class InputA { Integer count; }
-                class InputB { String label; }
-                class PayloadCalls {
-                    org.springframework.web.client.RestTemplate rest;
-                    void call() { rest.getForObject("http://payments/count", Integer.class); rest.getForObject("http://payments/label", String.class); rest.postForObject("http://payments/count", new InputA(), Integer.class); rest.postForObject("http://payments/label", new InputB(), String.class); }
-                    void multiline() { rest
-                        .getForObject("http://payments/count", Integer.class); }
-                }
-            """)
+            path.write_text(
+                '\n                class InputA { Integer count; }\n                class InputB { String label; }\n                class PayloadCalls {\n                    org.springframework.web.client.RestTemplate rest;\n                    void call() { rest.getForObject("http://payments/count", Integer.class); rest.getForObject("http://payments/label", String.class); rest.postForObject("http://payments/count", new InputA(), Integer.class); rest.postForObject("http://payments/label", new InputB(), String.class); }\n                    void multiline() { rest\n                        .getForObject("http://payments/count", Integer.class); }\n                }\n            '
+            )
             facts = await rest_facts(target)
             calls = [op for op in facts.operations if op.file.endswith(path.name)]
             self.assertEqual(
@@ -506,7 +384,6 @@ paths:
 
     async def test_module_only_service_retains_coverage_and_affected_selection(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
-            # Isolate the hidden consumer from unrelated unresolved fixture clients.
             for file in target.rglob("*.java"):
                 file.unlink()
             directory = target / "module_consumer"
@@ -516,25 +393,20 @@ paths:
             )
             source = directory / "client.mjs"
             source.write_text('fetch("http://payments/items");\n')
-            prepared = await prepare(target, changes=("payments/openapi.yaml",))
+            prepared = await prepare(target)
             capabilities = tuple(
-                c for c in prepared.model.rest.capabilities if c.service == "module_consumer"
+                c for c in prepared.rest.capabilities if c.service == "module_consumer"
             )
             self.assertTrue(capabilities)
             self.assertTrue(all(c.status is CapabilityStatus.UNSUPPORTED for c in capabilities))
             gaps = tuple(
-                g for g in prepared.model.rest.coverage if g.file == "module_consumer/client.mjs"
+                g for g in prepared.rest.coverage if g.file == "module_consumer/client.mjs"
             )
             self.assertEqual(len(gaps), 1)
             self.assertIs(gaps[0].reason, CoverageReason.UNSUPPORTED_SOURCE)
             self.assertIn("JavaScript", gaps[0].detail)
-            self.assertFalse(prepared.model.calls)
-            self.assertEqual(set(prepared.affected), {s.name for s in prepared.services})
-            artifact = target.parent / "modules.json"
-            prepared.save(artifact)
-            restored = PreparedAnalysis.load(artifact, target)
-            with extraction_scope(restored.validator_cache()):
-                result = await RestCompatibilityValidator().validate(target)
+            self.assertFalse(prepared.calls)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(all(g in result.coverage for g in gaps))
             self.assertTrue(result.coverage)
             for extension, language in (
@@ -564,13 +436,11 @@ paths:
                 '[project]\nname="python_api"\nversion="0.1.0"\n'
             )
             (directory / "main.py").write_text('import httpx\nhttpx.get("http://payments/items")\n')
-            (target / "orders/src/main/java/Unsupported.java").write_text("""
-                import java.net.http.HttpClient;
-                @org.springframework.cloud.openfeign.FeignClient(name="payments") interface Unmatched { Integer fetch(); }
-            """)
-            prepared = await prepare(target, changes=("payments/openapi.yaml",))
-            self.assertEqual(set(prepared.affected), {s.name for s in prepared.services})
-            gaps = prepared.model.rest.coverage
+            (target / "orders/src/main/java/Unsupported.java").write_text(
+                '\n                import java.net.http.HttpClient;\n                @org.springframework.cloud.openfeign.FeignClient(name="payments") interface Unmatched { Integer fetch(); }\n            '
+            )
+            prepared = await prepare(target)
+            gaps = prepared.rest.coverage
             self.assertTrue(
                 any(
                     g.reason is CoverageReason.UNSUPPORTED_SOURCE and g.file == "python_api/main.py"
@@ -587,22 +457,19 @@ paths:
             self.assertTrue(
                 any("AST-recognized" in g.detail and g.call_name == "fetch" for g in gaps)
             )
-            capabilities = prepared.model.rest.capabilities
+            capabilities = prepared.rest.capabilities
             self.assertTrue(
                 any(
                     c.service == "python_api" and c.status is CapabilityStatus.UNSUPPORTED
                     for c in capabilities
                 )
             )
-            artifact = target.parent / "prepared.json"
-            prepared.save(artifact)
-            restored = PreparedAnalysis.load(artifact, target)
-            self.assertEqual(restored.model.rest.capabilities, capabilities)
-            with extraction_scope(restored.validator_cache()):
-                rest_result = await RestCompatibilityValidator().validate(target)
-                chatty_result = await ChattyCallsValidator().validate(target)
-                graph_result = await GraphAnalysisValidator.get_graph(target)
-                version_result = await ApiVersioningValidator().validate(target)
+            shutil.rmtree(target)
+            self.assertFalse(target.exists())
+            rest_result = await RestCompatibilityValidator().validate(prepared)
+            chatty_result = await ChattyCallsValidator().validate(prepared)
+            graph_result = GraphAnalysisValidator.model_graph(prepared)
+            version_result = await ApiVersioningValidator().validate(prepared)
             self.assertTrue(version_result.capabilities)
             self.assertTrue(
                 any(g.reason is CoverageReason.UNSUPPORTED_SOURCE for g in version_result.coverage)

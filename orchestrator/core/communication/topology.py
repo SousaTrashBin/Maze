@@ -150,13 +150,15 @@ async def extract_topology(
     services = {service.name: target / service.root for service in inventory}
     resolver = ServiceResolver(
         {name: read_config(path, cache=cache) for name, path in services.items()},
-        aliases=service_aliases(target, inventory),
-        blocked_aliases=frozenset(s.name for s in read_compose(target).services if s.root is None),
+        aliases=service_aliases(target, inventory, cache=cache),
+        blocked_aliases=frozenset(
+            s.name for s in read_compose(target, cache=cache).services if s.root is None
+        ),
         cache=cache,
     )
     graph: nx.DiGraph = nx.DiGraph()
     graph.add_nodes_from(services)
-    scan = await run_semgrep(target, rule_path("graph-rules.yml"), cache=cache)
+    await run_semgrep(target, rule_path("graph-rules.yml"), cache=cache)
     calls: list[ServiceCall] = []
     unresolved: list[UnresolvedCall] = []
     coverage: list[CoverageIssue] = []
@@ -174,6 +176,9 @@ async def extract_topology(
                 Path(binding.file),
                 binding.line,
                 binding.check_id,
+                CommunicationKind.REACTIVE_HTTP
+                if binding.check_id.startswith("webclient-")
+                else CommunicationKind.UNKNOWN,
             )
         )
     for operation in rest.operations:
@@ -188,43 +193,6 @@ async def extract_topology(
                     CommunicationKind.SYNCHRONOUS_HTTP,
                 )
             )
-    for finding in scan.findings:
-        if not finding.check_id.endswith("extract-webclient-url"):
-            continue
-        relative = finding.path.relative_to(target)
-        source = owner(relative.as_posix(), inventory)
-        if source is None or source not in services:
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.AMBIGUOUS_SERVICE,
-                    relative.as_posix(),
-                    finding.line,
-                    "Call source has no discovered service owner.",
-                )
-            )
-            continue
-        if not finding.message.startswith("TARGET="):
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.UNSUPPORTED,
-                    relative.as_posix(),
-                    finding.line,
-                    "Unrecognized topology extraction fact.",
-                )
-            )
-            continue
-        value = finding.message.partition("=")[2].strip().strip("\"'")
-        destination = resolver.resolve(source, value)
-        calls.append(
-            ServiceCall(
-                source,
-                destination,
-                relative,
-                finding.line,
-                finding.check_id,
-                CommunicationKind.REACTIVE_HTTP,
-            )
-        )
     coverage.extend(java.coverage)
     for issue in java.coverage:
         source = owner(issue.file, inventory)
@@ -244,21 +212,28 @@ async def extract_topology(
         for link in messaging.links
     )
     cache = current_cache(cache)
-    if cache is not None and cache.target == target and cache.architecture_enabled:
+    if cache is not None and cache.target == target:
         if cache.architecture is None:
-            cache.architecture = await extract_code2dfd(target, inventory, cache=cache)
-        imported = architecture_calls(cache.architecture, inventory, rest)
-        preferred = {(c.source, c.file, c.line, c.destination) for c in imported}
-        recovered = {(c.source, c.file, c.line) for c in imported if c.destination is not None}
-        calls = [
-            c
-            for c in calls
-            if (c.source, c.file, c.line, c.destination) not in preferred
-            and not (c.destination is None and (c.source, c.file, c.line) in recovered)
-        ]
-        calls.extend(imported)
-        coverage.extend(architecture_call_coverage(cache.architecture, inventory, rest))
-        coverage.extend(cache.architecture.coverage)
+            try:
+                cache.architecture = await extract_code2dfd(target, inventory, cache=cache)
+            except Exception as exc:
+                cache.topology_failure = f"Architecture extraction failed ({type(exc).__name__}); topology coverage is incomplete."
+                coverage.append(
+                    CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, cache.topology_failure)
+                )
+        if cache.architecture is not None:
+            imported = architecture_calls(cache.architecture, inventory, rest)
+            preferred = {(c.source, c.file, c.line, c.destination) for c in imported}
+            recovered = {(c.source, c.file, c.line) for c in imported if c.destination is not None}
+            calls = [
+                c
+                for c in calls
+                if (c.source, c.file, c.line, c.destination) not in preferred
+                and not (c.destination is None and (c.source, c.file, c.line) in recovered)
+            ]
+            calls.extend(imported)
+            coverage.extend(architecture_call_coverage(cache.architecture, inventory, rest))
+            coverage.extend(cache.architecture.coverage)
     for call in calls:
         if call.destination is None:
             unresolved.append(UnresolvedCall(call.file, call.line))

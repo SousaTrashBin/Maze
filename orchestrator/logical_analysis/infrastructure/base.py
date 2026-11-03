@@ -1,9 +1,9 @@
 from abc import abstractmethod
 
-from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.analysis.base_validator import BaseValidator
 
 
-class InfraAnalysisValidator(ContextValidator):
+class InfraAnalysisValidator(BaseValidator):
     """
     Abstract base class for all Infrastructure-related validations.
     """

@@ -104,6 +104,9 @@ def load_project(
             "pom.groupId": group,
             "project.version": version,
             "project.artifactId": project.get("artifactId", ""),
+            "project.parent.groupId": parent.get("groupId", ""),
+            "project.parent.artifactId": parent.get("artifactId", ""),
+            "project.parent.version": parent.get("version", ""),
         }
     )
     managed = {d.coordinates: d for d in inherited.managed_dependencies} if inherited else {}

@@ -1,0 +1,266 @@
+"""Every logical check consumes retained facts after source access ends."""
+
+import json
+import unittest
+from contextlib import ExitStack
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from orchestrator.core.analysis.checks import LogicalCheckId
+from orchestrator.core.analysis.runner import run_validators
+from orchestrator.core.application import ContractDocument, MavenModule, ProtoDeclarationFact
+from orchestrator.core.communication.http import RestExtraction, RestOperation
+from orchestrator.core.communication.topology import ServiceCall
+from orchestrator.core.discovery.maven import MavenDependency
+from orchestrator.core.discovery.services import Service
+from orchestrator.core.java.models import (
+    JavaController,
+    JavaEndpoint,
+    JavaLoopCall,
+    JavaPayload,
+    JavaResponseKind,
+)
+from orchestrator.core.persistence.databases import DatabaseExtraction, DatabaseReference
+from orchestrator.core.results import Severity, Violation
+from orchestrator.core.rules import RuleId
+from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
+from orchestrator.logical_analysis.registry import build_validators
+from tests.support.models import application_model
+
+
+class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
+    def model(self):
+        source = "class Client {\n    void call() {}\n}\n"
+        operation = RestOperation(
+            "consumer",
+            "provider",
+            "consumer/Client.java",
+            2,
+            "GET",
+            "/missing",
+            response_kind=JavaResponseKind.CALL,
+            call_name="getForObject",
+        )
+        endpoint = JavaEndpoint(
+            "provider", "provider/Resource.java", 2, ("/items",), False, False, methods=("GET",)
+        )
+        return application_model(
+            services=(Service("consumer", "consumer"), Service("provider", "provider")),
+            source_files={"consumer/Client.java": source, "provider/Resource.java": source},
+            calls=(
+                ServiceCall("consumer", "provider", Path("consumer/Client.java"), 2, "test"),
+                ServiceCall("provider", "consumer", Path("provider/Resource.java"), 2, "test"),
+            ),
+            rest=RestExtraction(
+                (operation,),
+                endpoints=(endpoint,),
+                loops=(JavaLoopCall("consumer", "consumer/Client.java", 2, "getForObject", 0),),
+                controllers=(
+                    JavaController(
+                        "provider", "provider/Resource.java", 2, "Resource", ("ItemRepository",)
+                    ),
+                ),
+                payloads=(
+                    JavaPayload(
+                        "provider", "provider/Resource.java", 2, "item", "Item", False, True
+                    ),
+                ),
+            ),
+            contracts=(
+                ContractDocument.from_schema(
+                    "provider", {"openapi": "3.0.3", "paths": {"/items": {"get": {}}}}
+                ),
+            ),
+            modules=(
+                MavenModule(
+                    "consumer/pom.xml",
+                    "sample",
+                    "consumer",
+                    "jar",
+                    (MavenDependency("sample", "shared"),),
+                    (),
+                ),
+                MavenModule(
+                    "provider/pom.xml",
+                    "sample",
+                    "provider",
+                    "jar",
+                    (
+                        MavenDependency("sample", "shared"),
+                        MavenDependency("org.springframework.boot", "spring-boot-starter-web"),
+                    ),
+                    (),
+                ),
+                MavenModule("shared/pom.xml", "sample", "shared", "jar", (), ()),
+            ),
+            databases=DatabaseExtraction(
+                (
+                    DatabaseReference("consumer", "postgres://db:5432/shared", ()),
+                    DatabaseReference("provider", "postgres://db:5432/shared", ()),
+                ),
+                (),
+            ),
+            hardcoded_endpoints=(
+                Violation(
+                    severity=Severity.WARNING,
+                    file="consumer/Client.java",
+                    line_number=2,
+                    line_content="localhost",
+                    issue="Hardcoded endpoint",
+                    rule_id=RuleId.HARDCODED_ENDPOINT,
+                ),
+            ),
+            provider_endpoints=(endpoint,),
+            proto_declarations=(
+                ProtoDeclarationFact("provider/service.proto", False, False, False, True),
+            ),
+        )
+
+    async def test_all_checks_work_without_any_source_filesystem_access(self):
+        model = self.model()
+        with ExitStack() as stack:
+            for operation in ("open", "read_text", "read_bytes", "is_file", "is_dir", "rglob"):
+                stack.enter_context(
+                    patch.object(
+                        Path, operation, side_effect=AssertionError("Source access after ingestion")
+                    )
+                )
+            report = await run_validators(
+                build_validators(chain_length=2, hub_degree=1, include_supporting_checks=True),
+                model,
+            )
+        self.assertEqual(len(report.results), 16)
+        self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
+        found = {r.check_id for r in report.results if r.violations}
+        self.assertTrue(
+            {
+                LogicalCheckId.HARDCODED_ENDPOINTS,
+                LogicalCheckId.SHARED_PERSISTENCY,
+                LogicalCheckId.SHARED_LIBRARIES,
+                LogicalCheckId.API_VERSIONING,
+                LogicalCheckId.REST_COMPATIBILITY,
+                LogicalCheckId.CYCLIC_DEPENDENCY,
+                LogicalCheckId.MESSAGE_CHAINS,
+                LogicalCheckId.HUBLIKE_DEPENDENCY,
+                LogicalCheckId.CHATTY_CALLS,
+                LogicalCheckId.PROTOBUF_DECLARATIONS,
+                LogicalCheckId.JSON_VALIDATION,
+                LogicalCheckId.CONTROLLER_LAYERING,
+                LogicalCheckId.OPENAPI_TOOLING,
+            }.issubset(found)
+        )
+        rest = next(r for r in report.results if r.check_id == LogicalCheckId.REST_COMPATIBILITY)
+        self.assertEqual(rest.violations[0].file, "consumer/Client.java")
+        self.assertTrue(rest.violations[0].presentation.sources)
+
+    async def test_version_prefix_uses_captured_configuration_and_unknown_paths_abstain(self):
+        model = self.model()
+        configured = replace(
+            model, configuration={"provider": {"server.servlet.context-path": "/v2"}}
+        )
+        self.assertFalse((await ApiVersioningValidator().validate(configured)).violations)
+        uncertain = replace(
+            model, provider_endpoints=(replace(model.provider_endpoints[0], uncertain=True),)
+        )
+        result = await ApiVersioningValidator().validate(uncertain)
+        self.assertFalse(result.violations)
+        self.assertTrue(result.coverage)
+
+
+class IncompleteEngineTests(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_engine_keeps_native_findings_and_blocks_ci(self):
+        from orchestrator.core.results import AnalysisStatus
+        from orchestrator.logical_analysis.contracts.buf_compatibility import (
+            BufCompatibilityValidator,
+        )
+        from orchestrator.logical_analysis.graph.cyclic_dependency import CyclicDependencyValidator
+        from orchestrator.pipeline.analysis import analyze
+        from orchestrator.pipeline.models import Pillar
+        from orchestrator.pipeline.policy import DecisionPolicy
+
+        model = application_model(
+            services=(Service("a", "a"), Service("b", "b")),
+            calls=(
+                ServiceCall("a", "b", Path("a/Client.java"), 1, "test"),
+                ServiceCall("b", "a", Path("b/Client.java"), 1, "test"),
+            ),
+            topology_failure="Architecture extraction failed; native evidence is partial.",
+            buf_failure="Protobuf extraction failed.",
+            ingestion_failures=("Architecture extraction failed.", "Protobuf extraction failed."),
+        )
+        graph = await CyclicDependencyValidator().validate(model)
+        self.assertIs(graph.status, AnalysisStatus.INCOMPLETE)
+        self.assertTrue(graph.violations)
+        proto = await BufCompatibilityValidator().validate(model)
+        self.assertIs(proto.status, AnalysisStatus.INCOMPLETE)
+        reports = tuple([await analyze(model, pillar) for pillar in Pillar])
+        decision = DecisionPolicy().evaluate(reports)
+        self.assertFalse(decision.allowed)
+        self.assertTrue(decision.operational_failure)
+
+
+class EvolutionAvailabilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_generation_dependent_comparison_keeps_provider_failure(self):
+        from orchestrator.core.contracts.generation import GeneratedContract, GenerationInput
+        from orchestrator.core.results import AnalysisStatus
+        from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
+
+        schema = {"openapi": "3.0.3", "paths": {"/items": {"get": {}}}}
+        generated = GeneratedContract(
+            "producer",
+            "spring",
+            json.dumps(schema),
+            (),
+            GenerationInput(".", "0" * 64),
+            "source-only",
+            "/",
+            "test",
+        )
+        unrelated = ContractDocument.from_schema("other", schema)
+        model = application_model(
+            contracts=(unrelated,),
+            baseline_present=True,
+            generated_contracts=(generated,),
+            baseline_generated_contracts=(generated,),
+            provider_failure="Provider extraction incomplete.",
+        )
+        with patch(
+            "orchestrator.logical_analysis.contracts.openapi_diff.compare_openapi",
+            new=AsyncMock(return_value=()),
+        ) as compare:
+            result = await OpenApiDiffValidator().validate(model)
+        compare.assert_awaited_once()
+        self.assertIs(result.status, AnalysisStatus.INCOMPLETE)
+        self.assertEqual(result.failure_reason, model.provider_failure)
+
+    async def test_absent_baseline_contracts_skip_but_unusable_baseline_is_incomplete(self):
+        from orchestrator.core.coverage import CoverageIssue, CoverageReason
+        from orchestrator.core.results import AnalysisStatus
+        from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
+
+        validator = OpenApiDiffValidator()
+        with patch(
+            "orchestrator.logical_analysis.contracts.openapi_diff.compare_openapi",
+            new=AsyncMock(side_effect=AssertionError("No usable baseline")),
+        ) as compare:
+            for model in (application_model(), application_model(baseline_present=True)):
+                with self.subTest(baseline_present=model.baseline_present):
+                    result = await validator.validate(model)
+                    self.assertIs(result.status, AnalysisStatus.SKIPPED)
+                    self.assertTrue(result.skipped_reason)
+                    self.assertIsNone(result.failure_reason)
+            gap = CoverageIssue(
+                CoverageReason.AMBIGUOUS_SERVICE,
+                "old/openapi.json",
+                1,
+                "Baseline contract ownership is unresolved.",
+            )
+            result = await validator.validate(
+                application_model(baseline_present=True, baseline_contract_coverage=(gap,))
+            )
+        compare.assert_not_awaited()
+        self.assertIs(result.status, AnalysisStatus.INCOMPLETE)
+        self.assertTrue(result.failure_reason)
+        self.assertIsNone(result.skipped_reason)
+        self.assertEqual(result.coverage[0].file, gap.file)

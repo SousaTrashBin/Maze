@@ -1,13 +1,17 @@
 """A bounded graph search must not claim that its coverage is complete."""
 
 import unittest
-from unittest.mock import AsyncMock, patch
+from pathlib import Path
+from unittest.mock import patch
 
 import networkx as nx
 
+from orchestrator.core.communication.topology import ServiceCall
 from orchestrator.core.coverage import CoverageReason
+from orchestrator.core.discovery.services import Service
 from orchestrator.logical_analysis.graph.cyclic_dependency import cyclic_groups
 from orchestrator.logical_analysis.graph.message_chains import MessageChainsValidator
+from tests.support.models import application_model
 
 
 class GraphCoverageTests(unittest.IsolatedAsyncioTestCase):
@@ -15,8 +19,13 @@ class GraphCoverageTests(unittest.IsolatedAsyncioTestCase):
         graph = nx.DiGraph([("orders", "payments"), ("payments", "inventory")])
         validator = MessageChainsValidator(chain_length=2)
         validator.MAX_FINDINGS = 1
-        with patch.object(validator, "get_graph", new=AsyncMock(return_value=graph)):
-            result = await validator.validate(".")
+        model = application_model(
+            services=tuple(Service(name, name) for name in graph.nodes),
+            calls=tuple(
+                ServiceCall(a, b, Path(f"{a}/Client.java"), 1, "test") for a, b in graph.edges
+            ),
+        )
+        result = await validator.validate(model)
         self.assertTrue(result.violations)
         self.assertEqual(len(result.coverage), 1)
         self.assertIs(result.coverage[0].reason, CoverageReason.UNSUPPORTED)
