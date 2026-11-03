@@ -264,3 +264,81 @@ class EvolutionAvailabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.failure_reason)
         self.assertIsNone(result.skipped_reason)
         self.assertEqual(result.coverage[0].file, gap.file)
+
+
+class CaptureAvailabilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_capture_gaps_keep_available_facts_and_block_candidate_or_baseline(self):
+        import tempfile
+
+        from orchestrator.pipeline.analysis import analyze
+        from orchestrator.pipeline.ingestion import build_application_model
+        from orchestrator.pipeline.models import Pillar
+        from orchestrator.pipeline.policy import DecisionPolicy
+
+        with tempfile.TemporaryDirectory() as temporary:
+            for baseline_bad in (False, True):
+                with self.subTest(baseline_bad=baseline_bad):
+                    root = Path(temporary)
+                    candidate, baseline = root / "candidate", root / "baseline"
+                    candidate.mkdir(exist_ok=True)
+                    baseline.mkdir(exist_ok=True)
+                    for source in (candidate, baseline):
+                        (source / "settings.txt").write_text("valid sibling")
+                        (source / "notes.md").write_bytes(b"irrelevant Latin-1 \xff")
+                    bad = baseline if baseline_bad else candidate
+                    (bad / "settings.txt").write_bytes(b"private-secret\xff")
+                    facts = ModelValidatorTests().model()
+                    with patch(
+                        "orchestrator.pipeline.ingestion._extract_facts",
+                        new=AsyncMock(return_value=facts),
+                    ):
+                        model = await build_application_model(candidate, baseline)
+                    self.assertEqual(model.rest, facts.rest)
+                    self.assertTrue(model.ingestion_failures)
+                    gaps = model.baseline_contract_coverage if baseline_bad else model.coverage
+                    self.assertTrue(any(g.file == "settings.txt" for g in gaps))
+                    reports = tuple([await analyze(model, pillar) for pillar in Pillar])
+                    decision = DecisionPolicy().evaluate(reports)
+                    self.assertFalse(decision.allowed)
+                    self.assertTrue(decision.operational_failure)
+                    self.assertNotIn("private-secret", json.dumps([r.to_dict() for r in reports]))
+
+    async def test_unusable_required_input_returns_safe_incomplete_model(self):
+        import tempfile
+
+        from orchestrator.pipeline.analysis import analyze
+        from orchestrator.pipeline.ingestion import build_application_model
+        from orchestrator.pipeline.models import Pillar, PillarStatus
+
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            (source / "pom.xml").write_bytes(b"private-secret\xff")
+            (source / "valid.txt").write_text("valid sibling")
+            with patch(
+                "orchestrator.pipeline.ingestion._extract_facts",
+                new=AsyncMock(side_effect=ValueError("private-secret must not escape")),
+            ):
+                model = await build_application_model(source)
+            self.assertEqual(model.source_files, {"valid.txt": "valid sibling"})
+            self.assertEqual([g.file for g in model.coverage], ["pom.xml"])
+            self.assertTrue(model.provider_failure)
+            self.assertTrue(model.topology_failure)
+            self.assertTrue(model.buf_failure)
+            report = await analyze(model, Pillar.LOGICAL)
+            self.assertIs(report.status, PillarStatus.INCOMPLETE)
+            self.assertNotIn("private-secret", json.dumps(report.to_dict()))
+            import asyncio
+
+            with patch(
+                "orchestrator.pipeline.ingestion._extract_facts",
+                new=AsyncMock(side_effect=asyncio.CancelledError),
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await build_application_model(source)
+            (source / "pom.xml").write_text("<project/>")
+            with patch(
+                "orchestrator.pipeline.ingestion._extract_facts",
+                new=AsyncMock(side_effect=ValueError("independent failure")),
+            ):
+                with self.assertRaisesRegex(ValueError, "independent failure"):
+                    await build_application_model(source)

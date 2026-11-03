@@ -17,7 +17,7 @@ from orchestrator.core.application import (
     ProtoDeclarationFact,
 )
 from orchestrator.core.capture import CapturedInputs, capture
-from orchestrator.core.communication.http import extract_rest, with_java_facts
+from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
 from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.communication.topology import extract_topology
 from orchestrator.core.contracts.buf import BufFacts, extract_buf
@@ -28,7 +28,7 @@ from orchestrator.core.contracts.generation import (
 )
 from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
 from orchestrator.core.contracts.openapi_schema import effective_operation_paths
-from orchestrator.core.contracts.protobuf import extract_protobuf
+from orchestrator.core.contracts.protobuf import ProtoBundle, extract_protobuf
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.config import CONFIG_NAMES, read_config
@@ -199,7 +199,7 @@ def _provider_endpoints(cache: ExtractionCache) -> tuple[JavaEndpoint, ...]:
     return tuple(dict.fromkeys(endpoints))
 
 
-async def _extract(
+async def _extract_facts(
     root: Path, captured: CapturedInputs, deployment: str | None = None
 ) -> ApplicationModel:
     cache = ExtractionCache(root, analysis_basis=AnalysisBasis.SOURCE)
@@ -376,6 +376,46 @@ async def _extract(
     )
 
 
+async def _extract(
+    root: Path, captured: CapturedInputs, deployment: str | None = None
+) -> ApplicationModel:
+    try:
+        model = await _extract_facts(root, captured, deployment)
+    except Exception as exc:
+        if not captured.coverage:
+            raise
+        failure = (
+            f"Extraction failed ({type(exc).__name__}); captured inputs include unusable text."
+        )
+        model = ApplicationModel(
+            services=(),
+            calls=(),
+            contracts=(),
+            modules=(),
+            rest=RestExtraction(()),
+            protobuf=ProtoBundle((), (), False),
+            source_files=captured.text,
+            source_fingerprint=captured.fingerprint,
+            source_revision=captured.revision,
+            target_name=captured.name,
+            repository_url=captured.repository_url,
+            rule_fingerprint=rules_fingerprint(),
+            tool_versions=MappingProxyType(dict(tool_versions())),
+            provider_failure=failure,
+            topology_failure=failure,
+            buf_failure=failure,
+            ingestion_failures=(failure,),
+        )
+    return replace(
+        model,
+        coverage=(*model.coverage, *captured.coverage),
+        ingestion_failures=(
+            *model.ingestion_failures,
+            *(f"{issue.file}: {issue.detail}" for issue in captured.coverage),
+        ),
+    )
+
+
 async def build_application_model(
     target: Path, baseline: Path | None = None, *, deployment_context: Path | None = None
 ) -> ApplicationModel:
@@ -405,7 +445,7 @@ async def build_application_model(
                 baseline_fingerprint=previous.fingerprint,
                 baseline_contracts=old.contracts,
                 baseline_generated_contracts=old.generated_contracts,
-                baseline_contract_coverage=old.contract_coverage,
+                baseline_contract_coverage=(*old.contract_coverage, *previous.coverage),
                 buf=replace(
                     model.buf,
                     baseline_images=old.buf.images,

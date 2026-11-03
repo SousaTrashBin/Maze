@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+
 IGNORED = frozenset(
     {
         ".git",
@@ -67,20 +69,12 @@ IGNORED_SUFFIXES = frozenset(
 class CapturedInputs:
     files: Mapping[str, bytes]
     file_hashes: Mapping[str, str]
+    text: Mapping[str, str]
+    coverage: tuple[CoverageIssue, ...]
     fingerprint: str
     revision: str
     name: str
     repository_url: str | None = None
-
-    @property
-    def text(self) -> Mapping[str, str]:
-        return MappingProxyType(
-            {
-                name: content.decode("utf-8")
-                for name, content in self.files.items()
-                if b"\0" not in content
-            }
-        )
 
     def materialize(self, directory: Path) -> None:
         for name, content in self.files.items():
@@ -118,13 +112,17 @@ def _inventory(root: Path) -> dict[str, tuple[int, int, int, int, int]]:
 
 
 def _git(root: Path, *args: str) -> str | None:
-    result = subprocess.run(
-        ["git", "-C", str(root), *args],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+
     return result.stdout.strip() or None if result.returncode == 0 else None
 
 
@@ -135,6 +133,8 @@ def capture(root: Path) -> CapturedInputs:
     before = _inventory(root)
     files = {}
     file_hashes = {}
+    text = {}
+    coverage = []
     digest = hashlib.sha256()
     for name in sorted(before):
         content = (root / name).read_bytes()
@@ -143,6 +143,19 @@ def capture(root: Path) -> CapturedInputs:
         file_hashes[name] = file_digest.hexdigest()
         digest.update(name.encode() + b"\0")
         digest.update(file_digest.digest())
+        try:
+            if b"\0" in content:
+                raise UnicodeError("Binary-looking input")
+            text[name] = content.decode("utf-8")
+        except UnicodeError:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    name,
+                    1,
+                    "Captured input is undecodable or binary-looking; UTF-8 text and analysis are unavailable for this file.",
+                )
+            )
     if _inventory(root) != before:
         raise ValueError("Source changed while capturing inputs; retry on a stable checkout")
     revision = _git(root, "rev-parse", "HEAD") or "unknown"
@@ -152,6 +165,8 @@ def capture(root: Path) -> CapturedInputs:
     return CapturedInputs(
         files=MappingProxyType(files),
         file_hashes=MappingProxyType(file_hashes),
+        text=MappingProxyType(text),
+        coverage=tuple(coverage),
         fingerprint=digest.hexdigest(),
         revision=revision,
         name=root.name,

@@ -1,6 +1,7 @@
 """A captured input is stable and never rereads the original checkout."""
 
 import hashlib
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -194,3 +195,70 @@ class CaptureTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "Symbolic links"):
                             capture(root)
                     path.unlink()
+
+    def test_optional_git_probe_failures_do_not_prevent_capture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "application.properties").write_text("setting=valid")
+            failures = (
+                FileNotFoundError("git unavailable"),
+                PermissionError("git inaccessible"),
+                subprocess.TimeoutExpired("git", 10),
+                subprocess.CalledProcessError(1, "git"),
+                UnicodeDecodeError("utf-8", b"secret\xff", 6, 7, "invalid"),
+            )
+            for failure in failures:
+                with (
+                    self.subTest(failure=type(failure).__name__),
+                    patch("orchestrator.core.capture.subprocess.run", side_effect=failure),
+                ):
+                    captured = capture(root)
+                    self.assertEqual(captured.revision, "unknown")
+                    self.assertIsNone(captured.repository_url)
+                    self.assertEqual(captured.text["application.properties"], "setting=valid")
+                    self.assertFalse(captured.coverage)
+            with patch(
+                "orchestrator.core.capture.subprocess.run",
+                return_value=subprocess.CompletedProcess("git", 1, "", "secret"),
+            ):
+                self.assertEqual(capture(root).revision, "unknown")
+
+    def test_unusable_text_keeps_bytes_hashes_and_safe_relative_coverage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            root.mkdir()
+            inputs = {
+                "Client.java": b"private-secret-\xff",
+                "config.properties": b"password=private-secret\0binary",
+                "valid.txt": "valid olá".encode(),
+            }
+            for name, content in inputs.items():
+                (root / name).write_bytes(content)
+            (root / "notes.md").write_bytes(b"unrelated Latin-1: \xff")
+            captured = capture(root)
+            self.assertEqual(captured.files, inputs)
+            self.assertEqual(captured.text, {"valid.txt": "valid olá"})
+            self.assertIs(captured.text, captured.text)
+            self.assertEqual(
+                {g.file for g in captured.coverage}, {"Client.java", "config.properties"}
+            )
+            self.assertTrue(all(g.line == 1 for g in captured.coverage))
+            self.assertNotIn("private-secret", str(captured.coverage))
+            self.assertNotIn(str(root), str(captured.coverage))
+            with self.assertRaises(TypeError):
+                captured.text["Client.java"] = "invented"
+            destination = Path(temporary) / "snapshot"
+            captured.materialize(destination)
+            for name, content in inputs.items():
+                self.assertEqual((destination / name).read_bytes(), content)
+                self.assertEqual(captured.file_hashes[name], hashlib.sha256(content).hexdigest())
+
+    def test_source_read_errors_are_not_optional_metadata_failures(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "Client.java").write_text("class Client {}")
+            with patch.object(
+                Path, "read_bytes", side_effect=PermissionError("source unavailable")
+            ):
+                with self.assertRaises(PermissionError):
+                    capture(root)
