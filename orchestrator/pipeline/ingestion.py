@@ -24,7 +24,7 @@ from orchestrator.core.contracts.buf import BufFacts, extract_buf
 from orchestrator.core.contracts.generation import (
     generate_contracts,
     generation_coverage,
-    generation_selection_coverage,
+    selected_generation_requests,
 )
 from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
 from orchestrator.core.contracts.openapi_schema import effective_operation_paths
@@ -248,19 +248,23 @@ async def _extract_facts(
         cache.rest = replace(cache.rest, coverage=(*cache.rest.coverage, *source_limitations(root)))
         repository = OpenApiSpecRepository(cache=cache)
         specs = repository.load(root)
+        configuration = {item.root: read_config(root / item.root, cache=cache) for item in services}
+        generation_input, requests, selection_coverage = selected_generation_requests(
+            root, services, cache, inventory=inventory, configuration=configuration
+        )
         failures = []
         provider_failure = None
         try:
-            cache.generated_contracts = await generate_contracts(root, services, cache=cache)
+            cache.generated_contracts = await generate_contracts(
+                root, services, cache=cache, manifest=generation_input, requests=requests
+            )
         except Exception as exc:
             provider_failure = f"Provider extraction failed ({type(exc).__name__}): {exc}"
             failures.append(provider_failure)
         contract_coverage = (
             *repository.coverage,
             *(generation_coverage(item) for item in cache.generated_contracts),
-            *generation_selection_coverage(
-                services, frozenset(item.service for item in cache.generated_contracts), cache
-            ),
+            *selection_coverage,
         )
         cache.resilience = extract_resilience(root, services, java, cache.rest, cache=cache)
         graph = await extract_topology(root, services, cache.rest, java, cache=cache)
@@ -353,10 +357,7 @@ async def _extract_facts(
         resilience=cache.resilience,
         source_files=source_files,
         configuration=MappingProxyType(
-            {
-                item.root: MappingProxyType(read_config(root / item.root, cache=cache))
-                for item in services
-            }
+            {name: MappingProxyType(values) for name, values in configuration.items()}
         ),
         databases=databases,
         hardcoded_endpoints=tuple(hardcoded),

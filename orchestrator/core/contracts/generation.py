@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -18,6 +19,7 @@ from orchestrator.core.tooling.toolchain import tool_versions
 
 if TYPE_CHECKING:
     from orchestrator.core.analysis.cache import ExtractionCache
+    from orchestrator.core.discovery.inventory import ProjectInventory
 
 
 class ContractSource(StrEnum):
@@ -180,14 +182,17 @@ def generation_requests(
 
 
 def selected_generation_requests(
-    root: Path, services: tuple[Service, ...], cache: "ExtractionCache"
+    root: Path,
+    services: tuple[Service, ...],
+    cache: "ExtractionCache",
+    *,
+    inventory: "ProjectInventory",
+    configuration: Mapping[str, dict[str, str]],
 ) -> tuple[GenerationInput | None, tuple[GenerationRequest, ...], tuple[CoverageIssue, ...]]:
-    from orchestrator.core.discovery.config import read_config
-    from orchestrator.core.discovery.inventory import project_inventory
     from orchestrator.core.discovery.property_resolution import property_value
     from orchestrator.core.discovery.resolution import expand
 
-    modules = {module.root: module for module in project_inventory(root, cache=cache).modules}
+    modules = {module.root: module for module in inventory.modules}
     inputs = {item.service: item for item in cache.java_inputs or ()}
     candidates = {endpoint.service for endpoint in cache.rest.endpoints} if cache.rest else set()
     requests = []
@@ -223,7 +228,7 @@ def selected_generation_requests(
                 )
             )
             continue
-        config = read_config(root / service.root, cache=cache)
+        config = configuration[service.root]
         key = "quarkus.http.root-path" if framework == "quarkus" else "server.servlet.context-path"
         prefix = expand(config, property_value(config, key))
         other_prefixes = (
@@ -267,12 +272,6 @@ def selected_generation_requests(
     return identity, tuple(requests), tuple(coverage)
 
 
-def generation_selection_coverage(
-    services: tuple[Service, ...], generated_services: frozenset[str], cache: "ExtractionCache"
-) -> tuple[CoverageIssue, ...]:
-    return selected_generation_requests(cache.target, services, cache)[2]
-
-
 def verify_generation_context(
     root: Path,
     services: tuple[Service, ...],
@@ -290,21 +289,21 @@ async def generate_contracts(
     manifest_path: Path | None = None,
     *,
     cache: "ExtractionCache | None" = None,
+    manifest: GenerationInput | None = None,
+    requests: tuple[GenerationRequest, ...] | None = None,
 ) -> tuple[GeneratedContract, ...]:
     root = root.resolve()
-    manifest: GenerationInput | None
     if manifest_path is not None:
         manifest, requests = generation_requests(root, services, manifest_path)
         selection = GenerationSelection.MANIFEST
-    elif cache is not None:
-        manifest, requests, _ = selected_generation_requests(root, services, cache)
+    elif cache is not None and manifest is not None and requests is not None:
         selection = (
             GenerationSelection.DEPLOYMENT
             if cache.deployment_context
             else GenerationSelection.SOURCE
         )
     else:
-        raise ValueError("Provider analysis requires captured source facts")
+        raise ValueError("Provider analysis requires selected captured source facts")
     verify_generation_context(root, services, requests, cache)
 
     async def generate(request: GenerationRequest) -> GeneratedContract:

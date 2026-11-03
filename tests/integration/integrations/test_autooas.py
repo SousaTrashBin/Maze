@@ -12,6 +12,7 @@ from unittest.mock import patch
 from orchestrator.core.contracts.generation import (
     GenerationEngine,
     generate_contracts,
+    generation_requests,
 )
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.integrations.autooas import generate_autooas
@@ -110,6 +111,10 @@ class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             manifest = subject(root)
+            identity, requests = generation_requests(root, discover_services(root), manifest)
+            self.assertEqual(len(identity.sha256), 64)
+            self.assertEqual({r.service for r in requests}, {"spring", "quarkus"})
+            self.assertTrue(all(not r.dependencies for r in requests))
             config = json.loads(manifest.read_text())
             config["services"]["spring"]["sources"] = ["quarkus/src/main/java"]
             manifest.write_text(json.dumps(config))
