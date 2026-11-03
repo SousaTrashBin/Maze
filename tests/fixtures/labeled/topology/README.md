@@ -6,8 +6,12 @@ Expected edges are unique source/destination pairs; unresolved labels identify o
 
 Selected-context cases permit shared Code2DFD bindings. Helper, lookalike and non-call controls intentionally omit deployment context so the engine's own extraction is observable. Context manifest files are retained but only selected where the manifest names them. Engine failures remain separate from edge and finding misses.
 
-```sh
-uv run python -m orchestrator.evaluation --manifest tests/fixtures/labeled/topology/manifest.json --output /tmp/maze-topology-comparison.json
+```bash
+uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/topology/manifest.json --output /tmp/maze-topology-evaluation.json
 ```
 
 Use a fresh output path. Nonzero exit may identify genuine label disagreements; partial coverage is not evidence of complete recovery. No target is started or contacted.
+
+The fixed stack retains known helper-edge/cycle misses in `spring-helper` and
+`quarkus-helper`; keep labels and report the misses rather than weakening the
+oracle. Recovery counts and coverage limits are separate from runtime truth.

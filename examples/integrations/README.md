@@ -36,3 +36,8 @@ nonzero command result.
 These hand-authored fragments are regression evidence. They do not establish
 representative accuracy, runtime correctness, energy estimates, or a performance
 ranking. Dynamic ground-truth collection is maintained outside this repository.
+
+Direct resilience extraction remains deferred research capability, not an extra
+logical check or gate. The repository list and OTel collector under
+[examples/evaluation](../evaluation/) are retained provenance outside normal
+scanning; MAZE does not fetch those repositories or start trace collection.

@@ -1,4 +1,9 @@
-# Logical validation publication verification
+# Historical logical-validation publication (2026-10-27)
+
+This is archived publication evidence, not current operating instructions or a
+claim about today's interfaces/test counts. Runtime pilots and prepared-bundle
+schemas below are retired. Use the current [run/setup guide](../../README.md)
+and [source evaluation guide](../integrations/README.md).
 
 Reviewed 2026-10-27. This publication combines the verified benchmark/cache
 foundations with the completed bounded logical-validation increments. Pending
@@ -35,7 +40,8 @@ markers preserve the normal workflow configuration for subsequent changes.
   eight-case Spring/Quarkus pilot at `54d2019` retained 24 matching fixed witnesses.
   All 24 generated fuzz trials remain `failed_tests`; collection success does not
   make them passing tests. These observations are separate from static analysis.
-- The owned [serializer matrix](../../tests/fixtures/runtime/serializer-witnesses/README.md)
+- The owned serializer matrix (retired historical path
+  `tests/fixtures/runtime/serializer-witnesses/README.md`)
   matched 26 reviewed cases per pinned Jackson version, 2.14.2 and 2.16.1. This is
   plain default-mapper evidence, not proof of arbitrary framework configuration.
 - Explicit Spring entity/media and bounded synchronous exchange calls preserve

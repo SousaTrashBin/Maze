@@ -1,6 +1,6 @@
 # Analyze a source checkout
 
-Run `python -m orchestrator.pipeline run --target /checkout --output /tmp/maze-reports` after `make setup`. The output must be outside candidate and baseline source trees.
+Run `uv run --locked --no-sync python -m orchestrator.pipeline run --target /checkout --output /tmp/maze-reports` after `make setup`. Use a fresh output directory outside candidate and baseline source trees.
 
 MAZE captures source contents once and reads static Maven/Gradle declarations for application ownership and project-local source dependencies. It does not execute build files, fetch target dependencies, compile targets or generate missing target interfaces.
 

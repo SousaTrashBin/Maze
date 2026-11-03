@@ -21,3 +21,21 @@ presence suite. Missing serializer selection still abstains.
 Default Jackson primitive input absence is now modeled as tolerated, replacing
 that previous coverage obligation. The integration gate checks errors and the
 absence of unsupported policy warnings; representative precision/recall remain null.
+
+Run either retained label population through the same fixed stack:
+
+```bash
+uv run --locked --no-sync python -m orchestrator.evaluation \
+  --manifest tests/fixtures/labeled/wire-contracts/manifest.json \
+  --output /tmp/maze-wire-structural.json
+uv run --locked --no-sync python -m orchestrator.evaluation \
+  --manifest tests/fixtures/labeled/wire-contracts/manifest-presence.json \
+  --output /tmp/maze-wire-presence.json
+```
+
+Outputs must be outside the dataset. Nonzero exits include partial/unmatched
+coverage; check counts/engine failures separately. The two manifests preserve
+different coverage obligations over overlapping sources; do not combine them as
+independent applications or relabel them to force a pass. Retained generation.json
+and generation_manifest fields are historical provenance, not normal product
+selection inputs.
