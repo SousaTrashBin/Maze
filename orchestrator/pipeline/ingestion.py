@@ -77,9 +77,7 @@ def _deployment(
     candidates = deployment_selections(root)
     if not candidates:
         return None, ()
-    if len(candidates) != 1 or any(
-        not limit.startswith("Inventory candidate only;") for limit in candidates[0].limits
-    ):
+    if len(candidates) != 1 or not candidates[0].automatic_context_eligible:
         return None, (
             CoverageIssue(
                 CoverageReason.UNSUPPORTED,

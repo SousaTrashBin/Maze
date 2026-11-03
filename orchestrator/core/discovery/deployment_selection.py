@@ -23,6 +23,8 @@ class DeploymentKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class DeploymentSelection:
+    """Input candidate; eligibility permits a unique automatic enrichment attempt."""
+
     id: str
     kind: DeploymentKind
     location: str
@@ -30,6 +32,7 @@ class DeploymentSelection:
     limits: tuple[str, ...]
     files: tuple[str, ...] = ()
     profiles: tuple[str, ...] = ()
+    automatic_context_eligible: bool = field(default=False, kw_only=True)
     fingerprint: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -277,6 +280,7 @@ def deployment_selections(target: Path) -> tuple[DeploymentSelection, ...]:
             (
                 "Inventory candidate only; deployment assembly, profiles and ownership are not resolved.",
             ),
+            automatic_context_eligible=True,
         )
         for (kind, location), inputs in sorted(groups.items())
     )
@@ -328,6 +332,7 @@ def deployment_selections(target: Path) -> tuple[DeploymentSelection, ...]:
                         (),
                         files,
                         (profile,),
+                        automatic_context_eligible=True,
                     )
                 )
     return tuple(expanded)
