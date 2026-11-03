@@ -21,8 +21,8 @@ from orchestrator.reporting.terminal import TextReporter
 
 
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(description=__doc__)
-    run = result.add_subparsers(dest="stage", required=True).add_parser("run")
+    result = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    run = result.add_subparsers(dest="stage", required=True).add_parser("run", allow_abbrev=False)
     run.add_argument("--target", required=True, type=Path)
     run.add_argument("--output", required=True, type=Path)
     run.add_argument("--baseline", type=Path)
@@ -172,7 +172,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return asyncio.run(execute(args))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         return 130
     except (OSError, ValueError) as exc:
         print(f"MAZE: {exc}", file=sys.stderr)

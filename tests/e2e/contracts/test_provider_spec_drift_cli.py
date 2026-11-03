@@ -49,6 +49,14 @@ class ProviderDriftCliTests(unittest.TestCase):
                     )
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     data = json.loads((output / "report.json").read_text())
+                    self.assertEqual(data["policy_mode"], "enforce")
+                    self.assertTrue(data["analysis_complete"])
+                    self.assertTrue(data["decision"]["allowed"])
+                    self.assertFalse(data["decision"]["operational_failure"])
+                    self.assertEqual(
+                        {path.name for path in output.iterdir()},
+                        {"report.json", "report.txt", "summary.md"},
+                    )
                     report = next(item for item in data["reports"] if item["pillar"] == "logical")
                     drift = next(
                         check

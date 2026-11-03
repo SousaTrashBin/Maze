@@ -4,11 +4,14 @@ import asyncio
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.results import Severity, Violation
-from orchestrator.pipeline.cli import execute, parser
+from orchestrator.pipeline.cli import execute, main, parser
 from tests.support.models import application_model
 from tests.support.reports import reports
 
@@ -23,10 +26,13 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
             line_content="call()",
             issue="Mismatch",
         )
-        for mode, failure, expected in (
-            ("enforce", None, 1),
-            ("report", None, 0),
-            ("report", "Scanner failed", 1),
+        for mode, failure, severity, expected in (
+            ("enforce", None, Severity.ERROR, 1),
+            ("report", None, Severity.ERROR, 0),
+            ("enforce", None, Severity.WARNING, 0),
+            ("report", None, Severity.WARNING, 0),
+            ("enforce", "Scanner failed", Severity.ERROR, 1),
+            ("report", "Scanner failed", Severity.ERROR, 1),
         ):
             with (
                 self.subTest(mode=mode, failure=failure),
@@ -35,7 +41,10 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
                 directory = Path(temporary)
                 target = directory / "source"
                 target.mkdir()
-                result = reports(failure=failure, finding=None if failure else finding)
+                result = reports(
+                    failure=failure,
+                    finding=None if failure else replace(finding, severity=severity),
+                )
                 args = parser().parse_args(
                     [
                         "run",
@@ -57,7 +66,10 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     self.assertEqual(await execute(args), expected)
                 saved = json.loads((directory / "reports/report.json").read_text())
-                self.assertFalse(saved["decision"]["allowed"])
+                self.assertEqual(
+                    saved["decision"]["allowed"], failure is None and severity is Severity.WARNING
+                )
+                self.assertEqual(saved["decision"]["operational_failure"], failure is not None)
                 self.assertEqual(saved["analysis_complete"], failure is None)
 
     async def test_ingestion_failure_publishes_safe_diagnostics_in_report_mode(self):
@@ -241,3 +253,88 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
                     await execute(args)
             self.assertFalse((output / "report.json").exists())
             self.assertIn("OSError", (output / "summary.md").read_text())
+
+
+class PublicCommandTests(unittest.TestCase):
+    def test_only_documented_run_settings_are_accepted_with_default_enforcement(self):
+        base = ["run", "--target", "/source", "--output", "/reports"]
+        default = parser().parse_args(base)
+        self.assertEqual(default.stage, "run")
+        self.assertEqual(default.policy_mode, "enforce")
+        configured = parser().parse_args(
+            base
+            + [
+                "--baseline",
+                "/baseline",
+                "--deployment-context",
+                "context.json",
+                "--view",
+                "debug",
+                "--no-color",
+                "--chain-length",
+                "3",
+                "--hub-degree",
+                "1",
+                "--include-supporting-checks",
+                "--require-complete-coverage",
+                "--policy-mode",
+                "report",
+            ]
+        )
+        self.assertEqual(configured.baseline, Path("/baseline"))
+        self.assertEqual(configured.deployment_context, Path("context.json"))
+        self.assertEqual(configured.view.value, "debug")
+        self.assertTrue(configured.no_color)
+        self.assertEqual((configured.chain_length, configured.hub_degree), (3, 1))
+        self.assertTrue(configured.include_supporting_checks)
+        self.assertTrue(configured.require_complete_coverage)
+        self.assertEqual(configured.policy_mode, "report")
+
+    def test_retired_commands_options_and_abbreviations_are_rejected(self):
+        base = ["run", "--target", "/source", "--output", "/reports"]
+        for command in ("prepare", "analyze", "gate", "scan", "native"):
+            with self.subTest(command=command):
+                with (
+                    redirect_stderr(StringIO()) as error,
+                    self.assertRaises(SystemExit) as parser_exit,
+                ):
+                    parser().parse_args([command, "--target", "/source", "--output", "/reports"])
+                self.assertEqual(parser_exit.exception.code, 2)
+                self.assertIn("invalid choice", error.getvalue())
+        for option in (
+            "--groups",
+            "--group",
+            "--native",
+            "--extraction-mode",
+            "--prepare-target",
+            "--target-build",
+            "--build",
+            "--generator",
+            "--generation-manifest",
+            "--classpath",
+            "--bytecode",
+            "--smallrye",
+            "--scenario",
+            "--scenario-matrix",
+            "--affected-services",
+            "--baseline-ref",
+            "--fetch-baseline",
+            "--ta",
+            "--out",
+        ):
+            with self.subTest(option=option):
+                with (
+                    redirect_stderr(StringIO()) as error,
+                    self.assertRaises(SystemExit) as parser_exit,
+                ):
+                    parser().parse_args(base + [option, "unused"])
+                self.assertEqual(parser_exit.exception.code, 2)
+                self.assertIn("unrecognized arguments", error.getvalue())
+
+    def test_public_main_returns_130_for_cancellation_and_interrupt(self):
+        for signal in (asyncio.CancelledError, KeyboardInterrupt):
+            with (
+                self.subTest(signal=signal.__name__),
+                patch("orchestrator.pipeline.cli.execute", new=AsyncMock(side_effect=signal)),
+            ):
+                self.assertEqual(main(["run", "--target", "/source", "--output", "/reports"]), 130)
