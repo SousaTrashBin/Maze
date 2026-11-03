@@ -12,7 +12,7 @@ from typing import Any
 import yaml
 
 from orchestrator.core.analysis.base_validator import TargetPath
-from orchestrator.core.analysis.cache import ExtractionCache, current_cache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.presentation import FindingPresentation
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId, external_rule_id
@@ -101,7 +101,6 @@ class SemgrepScan:
 async def run_semgrep(
     target_dir: TargetPath, rules_path: TargetPath, *, cache: ExtractionCache | None = None
 ) -> SemgrepScan:
-    cache = current_cache(cache)
     key = Path(rules_path).name
     if cache is not None and Path(target_dir).resolve() == cache.target:
         async with cache.scan_locks.setdefault(key, asyncio.Lock()):

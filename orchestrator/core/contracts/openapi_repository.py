@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 
 from orchestrator.core.analysis.base_validator import TargetPath
-from orchestrator.core.analysis.cache import ExtractionCache, current_cache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.config import read_config
@@ -94,7 +94,7 @@ class OpenApiSpecRepository:
 
     def load(self, directory: TargetPath) -> dict[str, dict[str, Any]]:
         directory = Path(directory).resolve()
-        cache = current_cache(self.cache)
+        cache = self.cache
         if cache is not None and directory in cache.specs:
             self.coverage = cache.spec_coverage.get(directory, ())
             self.paths = cache.spec_paths.get(directory, {})
