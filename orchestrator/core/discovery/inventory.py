@@ -215,16 +215,10 @@ def _project_inventory(target: Path, *, cache: ExtractionCache | None = None) ->
             role=ModuleRole.AGGREGATOR if aggregate else module.role,
         )
     referenced = {dependency for module in modules for dependency in module.project_dependencies}
-    from orchestrator.core.analysis.basis import AnalysisBasis
-
-    source_basis = (
-        cache is not None
-        and cache.target == target
-        and cache.analysis_basis is AnalysisBasis.SOURCE
-    )
+    same_root = cache is not None and cache.target == target
     deployed = (
         set()
-        if source_basis
+        if same_root
         else {service.root for service in read_compose(target, cache=cache).services}
     )
     result = []

@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from orchestrator.core.analysis.basis import AnalysisBasis
 from orchestrator.core.tooling.execution import Execution
 
 if TYPE_CHECKING:
@@ -31,7 +30,6 @@ class ExtractionCache:
     target: Path
     execution: Execution = field(default_factory=Execution, kw_only=True)
     deployment_context: DeploymentContext | None = None
-    analysis_basis: AnalysisBasis = AnalysisBasis.SOURCE
     scans: dict[str, SemgrepScan] = field(default_factory=dict)
     maven: dict[Path, tuple[tuple[Path, MavenProject], ...]] = field(default_factory=dict)
     inventories: dict[Path, ProjectInventory] = field(default_factory=dict)

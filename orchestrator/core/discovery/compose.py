@@ -198,12 +198,9 @@ def read_compose(target: Path, *, cache: ExtractionCache | None = None) -> Compo
     """Discover default Compose files and safe local build contexts only."""
     target = target.resolve()
 
-    from orchestrator.core.analysis.basis import AnalysisBasis
-
     if (
         cache is not None
         and cache.target.resolve() == target
-        and cache.analysis_basis is AnalysisBasis.SOURCE
         and (cache.deployment_context is None or cache.deployment_context.compose_files is None)
     ):
         return ComposeApplication(())
