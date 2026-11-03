@@ -212,6 +212,8 @@ async def _extract_facts(
         configurations={},
         captured_hashes=captured.file_hashes,
     )
+    source_files = captured.text
+    proto_files = {name: text for name, text in source_files.items() if name.endswith(".proto")}
     inventory = project_inventory(root, cache=cache)
     deployment_coverage: tuple[CoverageIssue, ...]
     if deployment is not None:
@@ -280,7 +282,7 @@ async def _extract_facts(
         if cache.topology_failure:
             failures.append(cache.topology_failure)
         databases = await extract_databases(root, services, cache=cache)
-        protobuf = extract_protobuf(root, services)
+        protobuf = extract_protobuf(root, services, source_files=proto_files)
         buf_failure = None
         try:
             buf = await extract_buf(root, services)
@@ -292,12 +294,9 @@ async def _extract_facts(
             buf = BufFacts(
                 coverage=(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, buf_failure),)
             )
-    source_files = captured.text
     declarations = []
-    for file, content in source_files.items():
-        if not file.endswith(".proto") or any(
-            part.startswith(".") or part in {"tests", "test"} for part in Path(file).parts
-        ):
+    for file, content in proto_files.items():
+        if any(part.startswith(".") or part in {"tests", "test"} for part in Path(file).parts):
             continue
         parsed = ProtoDeclarations.parse(content)
         service = next((item for item in services if item.name == owner(file, services)), None)
@@ -311,9 +310,14 @@ async def _extract_facts(
             )
         )
     hardcoded = []
-    for finding in cache.scans["infra-rules.yml"].findings:
+    findings = cache.scans["infra-rules.yml"].findings
+    probe_lines = {
+        relative: local_probe_lines(relative, source_files.get(relative, ""))
+        for relative in dict.fromkeys(f.path.relative_to(root).as_posix() for f in findings)
+    }
+    for finding in findings:
         relative = finding.path.relative_to(root).as_posix()
-        if finding.line in local_probe_lines(relative, source_files.get(relative, "")):
+        if finding.line in probe_lines[relative]:
             continue
         violation = finding.to_violation(relative_to=root)
         hardcoded.append(

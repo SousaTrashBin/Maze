@@ -342,3 +342,55 @@ class CaptureAvailabilityTests(unittest.IsolatedAsyncioTestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "independent failure"):
                     await build_application_model(source)
+
+
+class CapturedProtoTests(unittest.TestCase):
+    def test_native_proto_reuses_captured_text_without_traversal_or_source_reads(self):
+        import tempfile
+
+        from orchestrator.core.analysis.proto_declarations import ProtoDeclarations
+        from orchestrator.core.contracts.protobuf import extract_protobuf
+        from orchestrator.core.coverage import CoverageReason
+
+        sources = {
+            "app/valid.proto": 'syntax="proto3"; package sample; message Item { string id=1; }',
+            "app/nested.proto": 'syntax="proto3"; package sample; message Item {}',
+            "app/nested/a.proto": 'syntax="proto3"; package sample; message Item {}',
+            "app/legacy.proto": 'syntax="proto2"; package sample; message Item { optional string id=1; }',
+            "app/edition.proto": 'edition="2023"; package sample; message Item { string id=1; }',
+            "app/import.proto": 'syntax="proto3"; package sample; import "other.proto";',
+            "unowned.proto": 'syntax="proto3"; package sample; message Item {}',
+            "app/tests/ignored.proto": "not protobuf",
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            services = (Service("app", "app"),)
+            for name, text in sources.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            expected = extract_protobuf(root, services)
+            with (
+                patch.object(Path, "rglob", side_effect=AssertionError("Use captured paths")),
+                patch.object(Path, "read_text", side_effect=AssertionError("Use captured text")),
+            ):
+                actual = extract_protobuf(root, services, source_files=sources)
+            self.assertEqual(actual, expected)
+            self.assertEqual(
+                [c.file for c in actual.contracts],
+                ["app/nested/a.proto", "app/nested.proto", "app/valid.proto"],
+            )
+            self.assertEqual(len(actual.coverage), 4)
+            self.assertEqual(
+                {issue.file: issue.reason for issue in actual.coverage},
+                {
+                    "app/legacy.proto": CoverageReason.UNSUPPORTED,
+                    "app/edition.proto": CoverageReason.UNSUPPORTED,
+                    "app/import.proto": CoverageReason.UNSUPPORTED,
+                    "unowned.proto": CoverageReason.AMBIGUOUS_SERVICE,
+                },
+            )
+            for name in ("app/legacy.proto", "app/edition.proto"):
+                declaration = ProtoDeclarations.parse(sources[name])
+                self.assertTrue(declaration.has_syntax)
+                self.assertTrue(declaration.has_package)
