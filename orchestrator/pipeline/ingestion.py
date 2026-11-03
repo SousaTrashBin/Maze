@@ -200,7 +200,7 @@ def _provider_endpoints(cache: ExtractionCache) -> tuple[JavaEndpoint, ...]:
 async def _extract_facts(
     root: Path, captured: CapturedInputs, deployment: str | None = None
 ) -> ApplicationModel:
-    cache = ExtractionCache(root, analysis_basis=AnalysisBasis.SOURCE)
+    cache = ExtractionCache(root, analysis_basis=AnalysisBasis.SOURCE, configurations={})
     inventory = project_inventory(root, cache=cache)
     deployment_coverage: tuple[CoverageIssue, ...]
     if deployment is not None:

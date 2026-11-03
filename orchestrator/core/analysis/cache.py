@@ -11,6 +11,8 @@ from orchestrator.core.analysis.basis import AnalysisBasis
 from orchestrator.core.tooling.execution import Execution
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import networkx as nx
 
     from orchestrator.core.application import ContractDocument
@@ -39,6 +41,10 @@ class ExtractionCache:
     scans: dict[str, SemgrepScan] = field(default_factory=dict)
     maven: dict[Path, tuple[tuple[Path, MavenProject], ...]] = field(default_factory=dict)
     inventories: dict[Path, ProjectInventory] = field(default_factory=dict)
+    # Only ingestion enables reuse for its immutable captured root.
+    configurations: dict[tuple[str, DeploymentContext | None], Mapping[str, str]] | None = field(
+        default=None, kw_only=True
+    )
     specs: dict[Path, dict[str, dict[str, Any]]] = field(default_factory=dict)
     spec_paths: dict[Path, dict[str, tuple[str, ...]]] = field(default_factory=dict)
     rest: RestExtraction | None = None
