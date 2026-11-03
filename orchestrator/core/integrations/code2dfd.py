@@ -6,7 +6,7 @@ import tempfile
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -15,9 +15,6 @@ from orchestrator.core.discovery.services import Service, owner
 from orchestrator.core.source import source_identity
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import run_tool, tool_versions
-
-if TYPE_CHECKING:
-    from orchestrator.core.communication.http import HttpClientBinding
 
 
 class FlowKind(StrEnum):
@@ -92,52 +89,6 @@ class ArchitectureExtraction:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
-
-
-def verify_binding_agreement(
-    facts: ArchitectureExtraction,
-    bindings: tuple["HttpClientBinding", ...],
-    services: tuple[Service, ...],
-    selected_roots: frozenset[str],
-) -> None:
-    """A context digest alone must not authorize unrelated or altered call evidence."""
-    selected = {s.name for s in services if s.root in selected_roots}
-    expected = {
-        (b.source, b.file, b.line): b
-        for b in bindings
-        if b.source in selected and b.check_id == "annotated-http-client"
-    }
-    observed = {}
-    for flow in facts.flows:
-        if flow.source not in selected or flow.kind is not FlowKind.HTTP:
-            continue
-        if flow.origin is not ArchitectureOrigin.SUPPLIED_BINDING:
-            if any(
-                (flow.source, location.file, location.line) in expected
-                for location in flow.locations
-            ):
-                raise ValueError("Selected annotated HTTP evidence must identify supplied bindings")
-            continue
-        for location in flow.locations:
-            key = (flow.source, location.file, location.line)
-            if key not in expected or key in observed:
-                raise ValueError("Code2DFD selected HTTP evidence lacks a unique shared binding")
-            binding = expected[key]
-            if (flow.destination, flow.destination_kind, flow.resolution_detail) != (
-                binding.destination,
-                binding.destination_kind,
-                binding.resolution_detail,
-            ) and not (
-                flow.destination is None
-                and flow.destination_kind is DestinationKind.UNKNOWN
-                and flow.resolution_detail
-                == "Explicit destination has no unique recovered engine node."
-            ):
-                raise ValueError("Code2DFD and shared client-binding evidence disagree")
-            observed[key] = flow
-    for key, binding in expected.items():
-        if sum(n.service == binding.source for n in facts.nodes) == 1 and key not in observed:
-            raise ValueError("Code2DFD omitted a selected source-owned client binding")
 
 
 def _text(value: Any) -> str:
@@ -480,44 +431,6 @@ async def extract_code2dfd(
             raise ScanError(
                 "Code2DFD returned invalid or incomplete structural evidence: " + str(exc)
             ) from exc
-
-
-def architecture_from_dict(data: dict[str, Any]) -> ArchitectureExtraction:
-    """Decode the MAZE artifact boundary; ownership is revalidated below."""
-    return ArchitectureExtraction(
-        data["revision"],
-        data["source_fingerprint"],
-        tuple(
-            ArchitectureNode(**{**n, "stereotypes": tuple(n["stereotypes"])}) for n in data["nodes"]
-        ),
-        tuple(
-            ArchitectureFlow(
-                **{
-                    **f,
-                    "kind": FlowKind(f["kind"]),
-                    "stereotypes": tuple(f["stereotypes"]),
-                    "destination_kind": DestinationKind(f["destination_kind"]),
-                    "locations": tuple(
-                        ArchitectureLocation(
-                            **{
-                                **w,
-                                "span": tuple(w["span"]) if w["span"] is not None else None,
-                                "scope": LocationScope(w["scope"]),
-                            }
-                        )
-                        for w in f["locations"]
-                    ),
-                    "origin": ArchitectureOrigin(f["origin"]),
-                    "metadata_scope": MetadataScope(f["metadata_scope"]),
-                }
-            )
-            for f in data["flows"]
-        ),
-        tuple(
-            CoverageIssue(**{**c, "reason": CoverageReason(c["reason"])}) for c in data["coverage"]
-        ),
-        data.get("context_fingerprint"),
-    )
 
 
 def verify_architecture(
