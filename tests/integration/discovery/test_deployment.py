@@ -1,23 +1,20 @@
-"""Real-engine agreement and portable artifacts for explicit deployment contexts."""
+"""Real-engine agreement and offline facts for explicit deployment contexts."""
 
 import json
 import os
 import shutil
 import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.communication.http import rest_facts
-from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.discovery.deployment import DestinationKind, load_context
+from orchestrator.core.source import source_identity as fingerprint
 from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.ingestion import build_application_model
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.identity import fingerprint
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.applications import code2dfd_subject as subject
 from tests.support.deployment import manifest
 from tests.support.environment import require_semgrep, tool_environment
@@ -35,24 +32,13 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "quarkus.application.name=consumer\npeer/mp-rest/url=${PEER_URL}\n"
             )
             (root / "consumer/src/main/java/Peer.java").write_text(
-                "package example;\nimport jakarta.ws.rs.*;\n"
-                "import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;\n"
-                '@RegisterRestClient(configKey="peer") public interface Peer {\n'
-                '@GET @Path("/player/{id}") String good(@PathParam("id") String id);\n'
-                '@GET @Path("/playe/{id}") String bad(@PathParam("id") String id);\n}\n'
+                'package example;\nimport jakarta.ws.rs.*;\nimport org.eclipse.microprofile.rest.client.inject.RegisterRestClient;\n@RegisterRestClient(configKey="peer") public interface Peer {\n@GET @Path("/player/{id}") String good(@PathParam("id") String id);\n@GET @Path("/playe/{id}") String bad(@PathParam("id") String id);\n}\n'
             )
             (root / "provider/src/main/java/Peer.java").write_text(
-                "package example;\nimport org.springframework.web.bind.annotation.*;\n"
-                "import org.springframework.cloud.openfeign.FeignClient;\n"
-                '@FeignClient(name="remote", url="${PEER_URL}") public interface Peer {\n'
-                '@GetMapping("/player/{id}") String good(@PathVariable("id") String id);\n'
-                '@GetMapping("/playe/{id}") String bad(@PathVariable("id") String id);\n}\n'
+                'package example;\nimport org.springframework.web.bind.annotation.*;\nimport org.springframework.cloud.openfeign.FeignClient;\n@FeignClient(name="remote", url="${PEER_URL}") public interface Peer {\n@GetMapping("/player/{id}") String good(@PathVariable("id") String id);\n@GetMapping("/playe/{id}") String bad(@PathVariable("id") String id);\n}\n'
             )
             (root / "provider/src/main/java/Players.java").write_text(
-                "package example;\nimport org.springframework.web.bind.annotation.*;\n"
-                "@RestController public class Players {\n"
-                '@GetMapping("/player/{id}") public String get(@PathVariable("id") String id) '
-                '{ throw new IllegalStateException("Target must not execute"); }\n}\n'
+                'package example;\nimport org.springframework.web.bind.annotation.*;\n@RestController public class Players {\n@GetMapping("/player/{id}") public String get(@PathVariable("id") String id) { throw new IllegalStateException("Target must not execute"); }\n}\n'
             )
             (root / "provider/src/main/resources/application.properties").write_text(
                 "spring.application.name=provider\nserver.servlet.context-path=/function\n"
@@ -93,48 +79,20 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     }
                 )
             )
-            generation = root / "maze-autooas.json"
-            generation.write_text(
-                json.dumps(
-                    {
-                        "schema_version": 1,
-                        "services": {
-                            "provider": {
-                                "generator": "autooas",
-                                "framework": "spring",
-                                "sources": ["provider/src/main/java"],
-                                "preparation": "source only",
-                                "context_path": "/function",
-                                "profile": "prod",
-                            }
-                        },
-                    }
-                )
-            )
-            prepared = await prepare(
-                root,
-                deployment_manifest=context,
-                generation_manifest=generation,
-                contract_source=ContractSource.GENERATED,
-                use_code2dfd=True,
-            )
-            self.assertEqual(len(prepared.model.rest.operations), 4)
-            for call in prepared.model.rest.operations:
+            prepared = await build_application_model(root, deployment_context=context)
+            self.assertEqual(len(prepared.rest.operations), 4)
+            for call in prepared.rest.operations:
                 self.assertIsNone(call.destination)
                 self.assertEqual(call.contract_owner, "provider")
                 self.assertTrue(call.contract_path.startswith("/function/"))
             self.assertTrue(
                 all(
                     b.destination_kind is DestinationKind.EXTERNAL and b.destination is None
-                    for b in prepared.model.rest.clients
+                    for b in prepared.rest.clients
                 )
             )
             self.assertTrue(
-                all(
-                    f.destination is None
-                    for f in prepared.model.architecture.flows
-                    if f.kind == "HTTP"
-                )
+                all(f.destination is None for f in prepared.architecture.flows if f.kind == "HTTP")
             )
             report = await analyze(prepared, Pillar.LOGICAL)
             result = next(
@@ -151,35 +109,29 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 },
                 {"GET /api/playe/{id}"},
             )
-            self.assertNotIn("http://gateway", json.dumps(prepared.to_dict()))
-            prepared.save(base / "prepared")
-            loaded = PreparedAnalysis.load(base / "prepared", root)
-            self.assertEqual(loaded.model.rest, prepared.model.rest)
-            reloaded_report = await analyze(loaded, Pillar.LOGICAL)
-            self.assertEqual(
-                next(
-                    r
-                    for r in reloaded_report.analysis.results
-                    if r.check_id == "contract.rest_compatibility"
-                ).violations,
-                result.violations,
+            self.assertNotIn(
+                "http://gateway", json.dumps((await analyze(prepared, Pillar.LOGICAL)).to_dict())
             )
+            expected = report.to_dict()
+            shutil.rmtree(root)
+            with patch(
+                "orchestrator.core.communication.topology.extract_code2dfd",
+                side_effect=AssertionError("Use captured facts after source removal"),
+            ):
+                offline_report = await analyze(prepared, Pillar.LOGICAL)
+            self.assertEqual(offline_report.to_dict(), expected)
 
-    async def test_selected_context_engine_agreement_relocation_and_tampering(self):
+    async def test_selected_context_engine_agreement_and_offline_isolation(self):
         require_semgrep()
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
             base = Path(temporary).resolve()
             root = base / "source"
             subject(root)
             (root / "consumer/src/main/resources/application.properties").write_text(
-                "quarkus.application.name=consumer\n"
-                "peer/mp-rest/url=${PEER_URL:http://provider:8080/api}\n"
-                "%dev.peer/mp-rest/url=http://incorrect\n"
+                "quarkus.application.name=consumer\npeer/mp-rest/url=${PEER_URL:http://provider:8080/api}\n%dev.peer/mp-rest/url=http://incorrect\n"
             )
             (root / "provider/src/main/java/Peer.java").write_text(
-                "package example;\nimport org.springframework.cloud.openfeign.FeignClient;\n"
-                '@FeignClient(name="peer", url="${PEER_URL}")\n'
-                "public interface Peer { String fetch(); }\n"
+                'package example;\nimport org.springframework.cloud.openfeign.FeignClient;\n@FeignClient(name="peer", url="${PEER_URL}")\npublic interface Peer { String fetch(); }\n'
             )
             (root / "deployment.yaml").write_text("reviewed: deployment-input\n")
             paths = []
@@ -215,19 +167,19 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 path.write_text(json.dumps(data))
                 paths.append(path)
             before = fingerprint(root)
-            internal = await prepare(root, use_code2dfd=True, deployment_manifest=paths[0])
-            external = await prepare(root, use_code2dfd=True, deployment_manifest=paths[1])
+            internal = await build_application_model(root, deployment_context=paths[0])
+            external = await build_application_model(root, deployment_context=paths[1])
             self.assertEqual(fingerprint(root), before)
-            self.assertNotEqual(internal.preparation_fingerprint, external.preparation_fingerprint)
+            reports = []
             for prepared, expected in (
                 (internal, DestinationKind.INTERNAL),
                 (external, DestinationKind.EXTERNAL),
             ):
-                facts = prepared.model.architecture
+                facts = prepared.architecture
                 assert facts is not None
                 bindings = {
                     (b.source, b.file, b.line): (b.destination, b.destination_kind)
-                    for b in prepared.model.rest.clients
+                    for b in prepared.rest.clients
                 }
                 flows = {
                     (f.source, f.file, f.line): (f.destination, f.destination_kind)
@@ -237,44 +189,29 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(bindings, flows)
                 self.assertEqual(
                     next(
-                        b for b in prepared.model.rest.clients if b.source == "consumer"
+                        b for b in prepared.rest.clients if b.source == "consumer"
                     ).destination_kind,
                     expected,
                 )
                 self.assertTrue(all(f.resolution_detail for f in facts.flows if f.kind == "HTTP"))
-                serialized = json.dumps(prepared.to_dict())
+                report = (await analyze(prepared, Pillar.LOGICAL)).to_dict()
+                reports.append((prepared, report))
+                serialized = json.dumps(report)
                 self.assertNotIn("secret-never-export", serialized)
                 self.assertNotIn("http://gateway", serialized)
-                prepared.save(base / prepared.cache.deployment_context.name)
-            shutil.copytree(root, base / "relocated")
-            loaded = PreparedAnalysis.load(base / "external", base / "relocated")
-            self.assertEqual(loaded.preparation_fingerprint, external.preparation_fingerprint)
+            shutil.rmtree(root)
             with patch(
                 "orchestrator.core.communication.topology.extract_code2dfd",
-                side_effect=AssertionError("No rerun"),
+                side_effect=AssertionError("Use each selected context's captured facts"),
             ):
-                report = await analyze(loaded, Pillar.LOGICAL)
-            self.assertEqual(report.deployment_context_name, "external")
-            self.assertEqual(
-                report.deployment_context_fingerprint, loaded.cache.deployment_context.fingerprint
-            )
-            damaged = replace(loaded.model.architecture, context_fingerprint="0" * 64)
-            with self.assertRaises(ValueError):
-                replace(loaded, model=replace(loaded.model, architecture=damaged)).verify()
-            damaged_rest = replace(
-                loaded.model.rest,
-                clients=tuple(
-                    replace(b, resolution_detail="Changed binding")
-                    for b in loaded.model.rest.clients
-                ),
-            )
-            with self.assertRaisesRegex(ValueError, "binding evidence disagree"):
-                replace(loaded, model=replace(loaded.model, rest=damaged_rest)).verify()
-            (base / "relocated/deployment.yaml").write_text("reviewed: changed\n")
-            with self.assertRaises(ValueError):
-                PreparedAnalysis.load(base / "external", base / "relocated")
+                for model, expected_report in reports:
+                    self.assertEqual(
+                        (await analyze(model, Pillar.LOGICAL)).to_dict(), expected_report
+                    )
+            self.assertEqual(internal.deployment.name, "internal")
+            self.assertEqual(external.deployment.name, "external")
 
-    async def test_provider_profile_mismatch_fails_before_scanning(self):
+    async def test_unused_generation_manifest_does_not_override_selected_source_profile(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             subject(root)
@@ -323,17 +260,10 @@ class DeploymentIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     }
                 )
             )
-            with patch(
-                "orchestrator.pipeline.preparation.coordinator.run_semgrep_many",
-                side_effect=AssertionError("No scans"),
-            ):
-                with self.assertRaisesRegex(ValueError, "profile selections disagree"):
-                    await prepare(
-                        root,
-                        deployment_manifest=deployment,
-                        generation_manifest=generation,
-                        contract_source=ContractSource.GENERATED,
-                    )
+            model = await build_application_model(root, deployment_context=deployment)
+            self.assertEqual({item.profile for item in model.deployment.services}, {"prod"})
+            self.assertFalse(model.ingestion_failures)
+            self.assertFalse(list(root.rglob("*.class")))
 
 
 class ExternalBindingTests(unittest.IsolatedAsyncioTestCase):
@@ -343,14 +273,12 @@ class ExternalBindingTests(unittest.IsolatedAsyncioTestCase):
             path, data = manifest(root)
             for service in ("consumer", "provider"):
                 (root / service / "pom.xml").write_text(
-                    f"<project><modelVersion>4.0.0</modelVersion><groupId>test</groupId>"
-                    f"<artifactId>{service}</artifactId><version>1</version></project>"
+                    f"<project><modelVersion>4.0.0</modelVersion><groupId>test</groupId><artifactId>{service}</artifactId><version>1</version></project>"
                 )
             data["schema_version"] = 2
             java = root / "consumer/Peer.java"
             java.write_text(
-                '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(baseUri="http://gateway/api") '
-                'interface Peer { @GET @Path("/playe/{id}") String get(); }'
+                '@org.eclipse.microprofile.rest.client.inject.RegisterRestClient(baseUri="http://gateway/api") interface Peer { @GET @Path("/playe/{id}") String get(); }'
             )
             route = {
                 "prefix": "http://gateway/api",
@@ -374,8 +302,7 @@ class ExternalBindingTests(unittest.IsolatedAsyncioTestCase):
                     data["routes"] = routes
                     path.write_text(json.dumps(data))
                     cache = ExtractionCache(root, deployment_context=load_context(root, path))
-                    with extraction_scope(cache):
-                        call = (await rest_facts(root)).operations[0]
+                    call = (await rest_facts(root, cache=cache)).operations[0]
                     self.assertIsNone(call.destination)
                     self.assertEqual(call.path, "/api/playe/{id}")
                     self.assertEqual(call.contract_owner, expected_owner)

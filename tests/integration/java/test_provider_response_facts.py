@@ -7,8 +7,8 @@ from pathlib import Path
 
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java
+from orchestrator.core.source import source_identity as fingerprint
 from orchestrator.core.tooling.toolchain import run_tool
-from orchestrator.pipeline.preparation.identity import fingerprint
 
 
 class ProviderResponseFactTests(unittest.IsolatedAsyncioTestCase):
@@ -83,7 +83,12 @@ class ProviderResponseFactTests(unittest.IsolatedAsyncioTestCase):
                     + "interface Contract {}\n"
                 )
                 endpoint = await self.native_endpoint(root)
-                self.assertIsNone(endpoint.get("methods"))
+                if ancestry == "implements Contract":
+                    self.assertEqual(endpoint.get("methods"), ["GET"])
+                    self.assertEqual(endpoint["paths"], ["/inherited/api/items"])
+                    self.assertTrue(endpoint["witnesses"])
+                else:
+                    self.assertIsNone(endpoint.get("methods"))
                 self.assertIsNone(endpoint.get("response_type"))
                 self.assertIsNone(endpoint.get("response_media"))
 

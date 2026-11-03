@@ -1,5 +1,5 @@
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
@@ -29,9 +29,9 @@ class HublikeDependencyValidator(GraphAnalysisValidator):
             "Flags high incoming or outgoing service degree; runtime bottlenecks are not inferred."
         )
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
         violations = []
-        graph = await self.context_graph(context)
+        graph = self.model_graph(model)
         for service in graph.nodes:
             out_deg = graph.out_degree(service)
             in_deg = graph.in_degree(service)

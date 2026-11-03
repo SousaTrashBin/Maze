@@ -26,7 +26,7 @@ from orchestrator.core.results import (
 )
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
-from orchestrator.pipeline.reporting import write_pillar
+from orchestrator.pipeline.reporting import write_report
 from orchestrator.reporting.explanations import explain
 from orchestrator.reporting.grouping import ReportView, issue_groups
 from orchestrator.reporting.markdown import MarkdownReporter, SourceLinks
@@ -124,16 +124,14 @@ class ReviewPresentationTests(unittest.TestCase):
                 )
                 original = [pillar.to_dict() for pillar in reports]
                 policy = DecisionPolicy(expected_settings=settings)
-                expected = policy.evaluate(original, {"local": "local"})
+                expected = policy.evaluate(reports)
                 self.assertEqual(expected.allowed, allowed)
                 for view in ReportView:
-                    saved = []
-                    for pillar in reports:
-                        directory = Path(temporary) / str(index) / view / pillar.pillar
-                        write_pillar(pillar, directory, view=view)
-                        saved.append(json.loads((directory / "report.json").read_text()))
-                    self.assertEqual(saved, original)
-                    self.assertEqual(policy.evaluate(saved, {"local": "local"}), expected)
+                    directory = Path(temporary) / str(index) / view
+                    write_report(reports, expected, directory, target_name="fixture", view=view)
+                    saved = json.loads((directory / "report.json").read_text())
+                    self.assertEqual(saved["reports"], original)
+                    self.assertEqual(policy.evaluate(reports), expected)
 
     def test_rest_titles_use_categories_and_known_roles_not_message_parsing(self) -> None:
         entities = (
@@ -185,8 +183,6 @@ class ReviewPresentationTests(unittest.TestCase):
                     self.assertIn(phrase, markdown)
                 self.assertIn(guidance, explanation.review)
                 for removed in (
-                    "G001",
-                    "Evidence",
                     "Captured context",
                     "Why it matters",
                     "What to review",
@@ -388,7 +384,13 @@ class ReviewPresentationTests(unittest.TestCase):
             replace(finding, presentation=replace(finding.presentation, category="other-change")),
         ):
             analysis = replace(original, results=(replace(result, violations=(changed,)),))
-            self.assertIn(changed.issue, text(analysis))
+            from orchestrator.reporting.view_model import report_view
+
+            selected = report_view(analysis, ReportView.OVERVIEW)
+            self.assertIn(
+                changed.issue, [f.issue for f in selected.groups[0].evidence.observations]
+            )
+            self.assertIn(changed.rule_id, text(analysis))
 
     def test_structural_concerns_name_relationship_and_allow_intentional_design(self) -> None:
         services = ReportEntity("Services", "Orders, Billing", ("Orders", "Billing"))
@@ -436,12 +438,12 @@ class ReviewPresentationTests(unittest.TestCase):
         )
         output = text(incomplete)
         self.assertIn("0 findings (0 errors, 0 warnings, 0 informational)", output)
-        self.assertIn("Analyzer failure: Scanner", output)
+        self.assertIn("Affected checks: Scanner", output)
         self.assertNotIn("Skipped:", output)
         self.assertNotIn("No baseline", output)
         for hidden in ("Analysis limits", "Coverage limit:", "Unknown body", "UNKNOWN_SCHEMA"):
             self.assertNotIn(hidden, output)
-        self.assertIn("Analysis: partial", output)
+        self.assertIn("Coverage    Partial", output)
         self.assertIn("--view detailed", output)
         markdown = MarkdownReporter().render(incomplete)
         self.assertNotIn("Skipped", markdown)
@@ -468,7 +470,9 @@ class ReviewPresentationTests(unittest.TestCase):
             ReportEntity("Request", "POST /items"),
             ReportEntity("Producer contracts", "payments/" + "long/" * 20 + "contract.yaml"),
         )
-        output = text(analysis, width=48)
+        output = StringIO()
+        TextReporter(width=48, view=ReportView.DETAILED).render(analysis, stream=output)
+        output = output.getvalue()
         self.assertLessEqual(max(map(len, output.splitlines())), 48)
         self.assertNotIn("\033[", output)
         self.assertNotIn("= Consumer", output)
@@ -482,7 +486,9 @@ class ReviewPresentationTests(unittest.TestCase):
             os.environ.pop("NO_COLOR", None)
             for color in (False, True):
                 stream = StringIO()
-                TextReporter(use_color=color, width=48).render(analysis, stream=stream)
+                TextReporter(use_color=color, width=48, view=ReportView.DETAILED).render(
+                    analysis, stream=stream
+                )
                 output = stream.getvalue()
                 outputs.append(output)
                 plain = Text.from_ansi(output).plain
@@ -500,7 +506,9 @@ class ReviewPresentationTests(unittest.TestCase):
             self.assertEqual(Text.from_ansi(outputs[1]).plain, outputs[0])
             with patch.dict(os.environ, {"NO_COLOR": "1"}):
                 stream = StringIO()
-                TextReporter(use_color=True, width=48).render(analysis, stream=stream)
+                TextReporter(use_color=True, width=48, view=ReportView.DETAILED).render(
+                    analysis, stream=stream
+                )
                 self.assertEqual(stream.getvalue(), outputs[0])
 
     def test_markdown_escapes_repository_text_and_preserves_original_messages_in_debug(

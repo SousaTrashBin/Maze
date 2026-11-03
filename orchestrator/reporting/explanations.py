@@ -276,170 +276,211 @@ def review_entities(group: IssueGroup, *, detailed: bool = True) -> tuple[Report
     )
 
 
+def _entity_value(group: IssueGroup, label: str) -> str:
+    values = {entity.value for entity in group.entities if entity.label == label}
+    return next(iter(values)) if len(values) == 1 else ""
+
+
+def _entity_items(group: IssueGroup, label: str) -> tuple[str, ...]:
+    values = {entity.items for entity in group.entities if entity.label == label}
+    return next(iter(values)) if len(values) == 1 else ()
+
+
+def _explain_rest_compatibility(group: IssueGroup, category: str) -> ReviewExplanation:
+    consumer, producer, request = (
+        _entity_value(group, "Consumer"),
+        _entity_value(group, "Producer"),
+        _entity_value(group, "Request"),
+    )
+    title = "The consumer declaration differs from the producer API contract."
+    if consumer and producer and request:
+        if category in {"missing route", "missing operation"}:
+            title = f"{consumer} calls {request}, which {producer} does not declare."
+        elif category == "request shape":
+            title = f"{consumer}'s request for {request} differs from {producer}'s contract."
+        elif category == "response shape":
+            title = f"{producer}'s response for {request} differs from what {consumer} expects."
+        elif category in {"required query parameter", "required header parameter"}:
+            kind = "query" if category == "required query parameter" else "header"
+            title = f"{consumer}'s {request} omits a {kind} parameter required by {producer}."
+    review = {
+        "missing route": "Check the call path and producer contract, including gateway rewrites and API versions.",
+        "missing operation": "Check the HTTP method and route against the deployed API version and any adapter.",
+        "request shape": "Compare the declared request with the producer schema. Check whether serialization or an adapter changes the payload.",
+        "response shape": "Compare the producer response with the consumer type. Check status/media selection, deserialization and adapters.",
+        "required query parameter": "Check whether an interceptor or client adapter supplies the required query parameter.",
+        "required header parameter": "Check whether an interceptor or client adapter supplies the required header.",
+    }.get(
+        category,
+        "Compare the consumer declaration with the producer contract and any intervening adapter.",
+    )
+    return ReviewExplanation(
+        title,
+        "The producer may reject the request, or the consumer may not handle the response as declared."
+        if category
+        not in {"request shape", "required query parameter", "required header parameter"}
+        else "The producer may reject a request that follows this declaration.",
+        review,
+        "Static declarations do not establish the payload sent at runtime or the behavior of custom adapters."
+        + (
+            " Consumer/producer identities or the operation were not retained."
+            if not (consumer and producer and request)
+            else ""
+        ),
+    )
+
+
+def _explain_grpc_compatibility(
+    group: IssueGroup, category: str, service: str
+) -> ReviewExplanation:
+    rpc = _entity_value(group, "RPC service")
+    reference, compared = (
+        _entity_value(group, "Reference service"),
+        _entity_value(group, "Compared service"),
+    )
+    baseline = _entity_value(group, "Comparison") == "baseline → current"
+    if category == "RPC service removal" and rpc and service:
+        title = f"{service}'s updated gRPC contract removes {rpc}."
+    elif rpc and reference and compared:
+        title = (
+            f"{compared}'s updated gRPC schema for {rpc} differs from the baseline."
+            if baseline
+            else f"{reference} and {compared} declare different gRPC schemas for {rpc}."
+        )
+    else:
+        title = "The compared gRPC schemas disagree."
+    return ReviewExplanation(
+        title,
+        "Clients using the affected schema elements may lose compatibility; the rule identifies the kind of disagreement.",
+        "Compare both contracts and generated client/server types. Verify the intended compatibility rules and migration order.",
+        "Client/server bindings are not established by schema comparison."
+        + (
+            " The RPC service or compared service identities were not retained."
+            if not (rpc and reference and compared) and category != "RPC service removal"
+            else ""
+        )
+        + (
+            " The structured diagnostic does not identify an RPC operation."
+            if any(c.startswith("RPC_") for c in group.categories)
+            else ""
+        ),
+    )
+
+
+def _explain_openapi_diff(group: IssueGroup, service: str) -> ReviewExplanation:
+    operation = _entity_value(group, "Operation")
+    removed = bool(group.categories) and all(
+        c in {"api-path-removed-without-deprecation", "api-operation-removed-without-deprecation"}
+        for c in group.categories
+    )
+    title = "The updated API contract differs from the baseline compatibility rules."
+    if operation and operation != "document":
+        title = (
+            f"{service or 'The service'}'s updated API contract removes {operation}."
+            if removed
+            else f"{service or 'The service'}'s updated contract changes compatibility for {operation}."
+        )
+    return ReviewExplanation(
+        title,
+        "Consumers relying on the previous contract may need changes.",
+        "Compare baseline and current contracts. Check consumer use, API versioning and deprecation or migration plans.",
+        "Contract evolution does not establish which consumers use the changed operation."
+        + (
+            " No operation identity was retained; the finding may concern the document as a whole."
+            if not operation or operation == "document"
+            else ""
+        ),
+    )
+
+
+def _explain_cyclic_dependency(group: IssueGroup) -> ReviewExplanation:
+    services = _entity_items(group, "Services")
+    title = (
+        f"{' and '.join(services)} form a dependency cycle."
+        if len(services) == 2
+        else "A service depends on itself."
+        if len(services) == 1
+        else "Services form a dependency cycle."
+    )
+    return ReviewExplanation(
+        title,
+        "Circular dependencies can couple changes and make failure handling harder to reason about.",
+        "Follow the witness path. Verify each dependency and whether callbacks or orchestration make the cycle intentional.",
+        "The graph contains possible dependencies; it does not prove execution order or a runtime deadlock.",
+    )
+
+
+def _explain_shared_persistency(group: IssueGroup) -> ReviewExplanation:
+    services = _entity_items(group, "Services")
+    title = (
+        f"{' and '.join(services)} reference the same database."
+        if len(services) == 2
+        else "Multiple services reference the same database."
+    )
+    return ReviewExplanation(
+        title,
+        "Shared data ownership can couple schema changes and service releases.",
+        "Check whether services share tables or use isolated schemas and credentials. Verify ownership and migration coordination before changing intentional sharing.",
+        "Connection references do not establish shared tables, concurrent writes or corruption.",
+    )
+
+
+def _explain_hublike_dependency(category: str, service: str) -> ReviewExplanation:
+    outgoing = category == "outgoing degree"
+    return ReviewExplanation(
+        f"{service or 'A service'} reaches the configured {'outgoing' if outgoing else 'incoming'} dependency threshold.",
+        "Many dependencies can widen the scope of coordinated changes.",
+        "Review the listed peers and service responsibilities. A gateway or orchestrator may intentionally have many dependencies.",
+        "Dependency degree does not establish traffic, latency or a runtime bottleneck.",
+    )
+
+
+def _explain_message_chains() -> ReviewExplanation:
+    return ReviewExplanation(
+        "A dependency path reaches the configured service-count threshold.",
+        "A chain of dependencies may require coordinated failure handling.",
+        "Inspect each edge in the path and whether it participates in the same request. Check boundaries and timeout responsibilities.",
+        "A static dependency path is not a request trace; execution order and latency are unknown.",
+    )
+
+
+def _explain_chatty_calls(group: IssueGroup) -> ReviewExplanation:
+    consumer, destination = _entity_value(group, "Consumer"), _entity_value(group, "Destination")
+    return ReviewExplanation(
+        f"{consumer} calls {destination} inside a loop."
+        if consumer and destination
+        else "An HTTP call appears inside a loop.",
+        "The loop may send repeated requests when it executes.",
+        "Inspect the loop bounds and call placement. Check whether batching, caching or intentional per-item requests fit the operation.",
+        "Iteration count, execution frequency and energy cost are unknown.",
+    )
+
+
 def explain(group: IssueGroup) -> ReviewExplanation:
     """Use exact structured entities, falling back when a subject is unavailable.
 
     Conflicting values are not combined into an invented subject. Rule-specific
     differences remain in overview; original observations and entities remain in full views.
     """
-
-    def value(label: str) -> str:
-        values = {entity.value for entity in group.entities if entity.label == label}
-        return next(iter(values)) if len(values) == 1 else ""
-
-    def items(label: str) -> tuple[str, ...]:
-        values = {entity.items for entity in group.entities if entity.label == label}
-        return next(iter(values)) if len(values) == 1 else ()
-
     category = group.categories[0] if len(group.categories) == 1 else ""
     check = group.check_id
-    service = value("Service")
+    service = _entity_value(group, "Service")
     if check == LogicalCheckId.REST_COMPATIBILITY:
-        consumer, producer, request = value("Consumer"), value("Producer"), value("Request")
-        title = "The consumer declaration differs from the producer API contract."
-        if consumer and producer and request:
-            if category in {"missing route", "missing operation"}:
-                title = f"{consumer} calls {request}, which {producer} does not declare."
-            elif category == "request shape":
-                title = f"{consumer}'s request for {request} differs from {producer}'s contract."
-            elif category == "response shape":
-                title = f"{producer}'s response for {request} differs from what {consumer} expects."
-            elif category in {"required query parameter", "required header parameter"}:
-                kind = "query" if category == "required query parameter" else "header"
-                title = f"{consumer}'s {request} omits a {kind} parameter required by {producer}."
-        review = {
-            "missing route": "Check the call path and producer contract, including gateway rewrites and API versions.",
-            "missing operation": "Check the HTTP method and route against the deployed API version and any adapter.",
-            "request shape": "Compare the declared request with the producer schema. Check whether serialization or an adapter changes the payload.",
-            "response shape": "Compare the producer response with the consumer type. Check status/media selection, deserialization and adapters.",
-            "required query parameter": "Check whether an interceptor or client adapter supplies the required query parameter.",
-            "required header parameter": "Check whether an interceptor or client adapter supplies the required header.",
-        }.get(
-            category,
-            "Compare the consumer declaration with the producer contract and any intervening adapter.",
-        )
-        return ReviewExplanation(
-            title,
-            "The producer may reject the request, or the consumer may not handle the response as declared."
-            if category
-            not in {"request shape", "required query parameter", "required header parameter"}
-            else "The producer may reject a request that follows this declaration.",
-            review,
-            "Static declarations do not establish the payload sent at runtime or the behavior of custom adapters."
-            + (
-                " Consumer/producer identities or the operation were not retained."
-                if not (consumer and producer and request)
-                else ""
-            ),
-        )
+        return _explain_rest_compatibility(group, category)
     if check == LogicalCheckId.GRPC_COMPATIBILITY:
-        rpc = value("RPC service")
-        reference, compared = value("Reference service"), value("Compared service")
-        baseline = value("Comparison") == "baseline → current"
-        if category == "RPC service removal" and rpc and service:
-            title = f"{service}'s updated gRPC contract removes {rpc}."
-        elif rpc and reference and compared:
-            title = (
-                f"{compared}'s updated gRPC schema for {rpc} differs from the baseline."
-                if baseline
-                else f"{reference} and {compared} declare different gRPC schemas for {rpc}."
-            )
-        else:
-            title = "The compared gRPC schemas disagree."
-        return ReviewExplanation(
-            title,
-            "Clients using the affected schema elements may lose compatibility; the rule identifies the kind of disagreement.",
-            "Compare both contracts and generated client/server types. Verify the intended compatibility rules and migration order.",
-            "Client/server bindings are not established by schema comparison."
-            + (
-                " The RPC service or compared service identities were not retained."
-                if not (rpc and reference and compared) and category != "RPC service removal"
-                else ""
-            )
-            + (
-                " The structured diagnostic does not identify an RPC operation."
-                if any(c.startswith("RPC_") for c in group.categories)
-                else ""
-            ),
-        )
+        return _explain_grpc_compatibility(group, category, service)
     if check == LogicalCheckId.OPENAPI_DIFF:
-        operation = value("Operation")
-        removed = bool(group.categories) and all(
-            c
-            in {"api-path-removed-without-deprecation", "api-operation-removed-without-deprecation"}
-            for c in group.categories
-        )
-        title = "The updated API contract differs from the baseline compatibility rules."
-        if operation and operation != "document":
-            title = (
-                f"{service or 'The service'}'s updated API contract removes {operation}."
-                if removed
-                else f"{service or 'The service'}'s updated contract changes compatibility for {operation}."
-            )
-        return ReviewExplanation(
-            title,
-            "Consumers relying on the previous contract may need changes.",
-            "Compare baseline and current contracts. Check consumer use, API versioning and deprecation or migration plans.",
-            "Contract evolution does not establish which consumers use the changed operation."
-            + (
-                " No operation identity was retained; the finding may concern the document as a whole."
-                if not operation or operation == "document"
-                else ""
-            ),
-        )
+        return _explain_openapi_diff(group, service)
     if check == LogicalCheckId.CYCLIC_DEPENDENCY:
-        services = items("Services")
-        title = (
-            f"{' and '.join(services)} form a dependency cycle."
-            if len(services) == 2
-            else "A service depends on itself."
-            if len(services) == 1
-            else "Services form a dependency cycle."
-        )
-        return ReviewExplanation(
-            title,
-            "Circular dependencies can couple changes and make failure handling harder to reason about.",
-            "Follow the witness path. Verify each dependency and whether callbacks or orchestration make the cycle intentional.",
-            "The graph contains possible dependencies; it does not prove execution order or a runtime deadlock.",
-        )
+        return _explain_cyclic_dependency(group)
     if check == LogicalCheckId.SHARED_PERSISTENCY:
-        services = items("Services")
-        title = (
-            f"{' and '.join(services)} reference the same database."
-            if len(services) == 2
-            else "Multiple services reference the same database."
-        )
-        return ReviewExplanation(
-            title,
-            "Shared data ownership can couple schema changes and service releases.",
-            "Check whether services share tables or use isolated schemas and credentials. Verify ownership and migration coordination before changing intentional sharing.",
-            "Connection references do not establish shared tables, concurrent writes or corruption.",
-        )
+        return _explain_shared_persistency(group)
     if check == LogicalCheckId.HUBLIKE_DEPENDENCY:
-        outgoing = category == "outgoing degree"
-        return ReviewExplanation(
-            f"{service or 'A service'} reaches the configured {'outgoing' if outgoing else 'incoming'} dependency threshold.",
-            "Many dependencies can widen the scope of coordinated changes.",
-            "Review the listed peers and service responsibilities. A gateway or orchestrator may intentionally have many dependencies.",
-            "Dependency degree does not establish traffic, latency or a runtime bottleneck.",
-        )
+        return _explain_hublike_dependency(category, service)
     if check == LogicalCheckId.MESSAGE_CHAINS:
-        return ReviewExplanation(
-            "A dependency path reaches the configured service-count threshold.",
-            "A chain of dependencies may require coordinated failure handling.",
-            "Inspect each edge in the path and whether it participates in the same request. Check boundaries and timeout responsibilities.",
-            "A static dependency path is not a request trace; execution order and latency are unknown.",
-        )
+        return _explain_message_chains()
     if check == LogicalCheckId.CHATTY_CALLS:
-        consumer, destination = value("Consumer"), value("Destination")
-        return ReviewExplanation(
-            f"{consumer} calls {destination} inside a loop."
-            if consumer and destination
-            else "An HTTP call appears inside a loop.",
-            "The loop may send repeated requests when it executes.",
-            "Inspect the loop bounds and call placement. Check whether batching, caching or intentional per-item requests fit the operation.",
-            "Iteration count, execution frequency and energy cost are unknown.",
-        )
+        return _explain_chatty_calls(group)
     guidance: dict[str, tuple[str, str, str]] = {
         LogicalCheckId.SHARED_LIBRARIES: (
             "Shared libraries can couple module changes.",
@@ -480,8 +521,8 @@ def explain(group: IssueGroup) -> ReviewExplanation:
     if check in guidance:
         consequence, review, uncertainty = guidance[check]
         title = group.title
-        if check == LogicalCheckId.SHARED_LIBRARIES and value("Artifact"):
-            title = f"Multiple modules depend on the repository-local library {value('Artifact')}."
+        if check == LogicalCheckId.SHARED_LIBRARIES and _entity_value(group, "Artifact"):
+            title = f"Multiple modules depend on the repository-local library {_entity_value(group, 'Artifact')}."
         return ReviewExplanation(title, consequence, review, uncertainty)
     return ReviewExplanation(
         group.title,

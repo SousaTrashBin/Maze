@@ -14,6 +14,7 @@ from orchestrator.logical_analysis.contracts.rest_compatibility import (
 )
 from orchestrator.reporting.grouping import issue_groups
 from tests.support.applications import microservices
+from tests.support.ingestion import captured_model
 
 
 class ContractToolTests(unittest.IsolatedAsyncioTestCase):
@@ -57,7 +58,7 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             facts = await extract_java(target, discover_services(target))
             item = next(dto for dto in facts.dtos if dto.name == "client.Item")
             self.assertEqual(item.fields[0].type, "java.lang.String")
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
                 any("response field count" in violation.issue for violation in result.violations)
             )
@@ -67,7 +68,7 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             (directory / "Client.java").write_text(
                 'import elsewhere.Item; @org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { @GetMapping("/items") Item item(); }'
             )
-            unresolved = await RestCompatibilityValidator().validate(target)
+            unresolved = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertFalse(
                 any(
                     "response field count" in violation.issue for violation in unresolved.violations

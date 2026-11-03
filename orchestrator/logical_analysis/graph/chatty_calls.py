@@ -1,11 +1,10 @@
 """Recognize bounded chatty-call candidates, without asserting runtime frequency."""
 
 from collections import defaultdict
-from pathlib import Path
 
+from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.java.models import JavaResponseKind
@@ -15,15 +14,14 @@ from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
 
 
-class ChattyCallsValidator(ContextValidator):
+class ChattyCallsValidator(BaseValidator):
     check_id = LogicalCheckId.CHATTY_CALLS
 
     name = "Graph Analysis: Chatty Call Candidates"
     description = "Warn about supported outbound HTTP call sites inside imperative loops."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        target_dir = context.target
-        facts = await context.rest()
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        facts = model.rest
         violations = []
         coverage = [
             issue for issue in facts.coverage if issue.reason is CoverageReason.UNSUPPORTED_SOURCE
@@ -60,7 +58,7 @@ class ChattyCallsValidator(ContextValidator):
                     line_content="",
                     presentation=FindingPresentation(
                         sources=source_excerpt(
-                            Path(target_dir).resolve(), loop.file, loop.line, call.source
+                            model.source_files, loop.file, loop.line, call.source
                         ),
                         identity=(
                             call.source,

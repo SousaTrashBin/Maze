@@ -10,6 +10,7 @@ from orchestrator.core.communication.http import RestExtraction
 from orchestrator.core.discovery.config import ABSENT_VALUE, environment_spellings, read_config
 from orchestrator.core.discovery.deployment import ServiceContext, current_context
 from orchestrator.core.discovery.maven import MavenProject, projects
+from orchestrator.core.discovery.property_resolution import configuration_barrier
 from orchestrator.core.discovery.resolution import expand
 from orchestrator.core.discovery.services import Service, owner
 from orchestrator.core.java.models import JavaAnnotation, JavaClient, JavaClientMethod, JavaFacts
@@ -70,7 +71,7 @@ def _timeout_state(value: str | None, maximum: int) -> bool | None:
 
 
 def _setting(config: dict[str, str], selection: ServiceContext | None, key: str) -> _Setting:
-    if selection is None or "maze.unsupported-config" in config:
+    if selection is None or configuration_barrier(config):
         return _Setting(
             None, False, (), f"{key}: deployment selection missing or configuration unsupported."
         )
@@ -104,6 +105,8 @@ def _setting(config: dict[str, str], selection: ServiceContext | None, key: str)
         )
         for file in ((selection.root,) if provided else selection.config_files or (selection.root,))
     )
+    if value is None and "maze.unknown-configuration-source" in config:
+        return _Setting(None, False, evidence, f"{key}: configuration source remains unresolved.")
     if value is None or value == ABSENT_VALUE:
         return _Setting(None, True, evidence)
     value = expand(config, value)
@@ -260,6 +263,159 @@ def _quarkus_strategy(
     return True, evidence, None
 
 
+def _quarkus_protection(
+    client: JavaClient,
+    method: JavaClientMethod,
+    annotation: JavaAnnotation,
+    project: MavenProject | None,
+    config: dict[str, str],
+    selection: ServiceContext | None,
+    evidence: list[ProtectionEvidence],
+    gaps: list[str],
+) -> tuple[bool | None, bool | None]:
+    timeout: bool | None = None
+    breaker: bool | None = None
+    enabled = _first(
+        config,
+        selection,
+        ("quarkus.fault-tolerance.enabled", "MP_Fault_Tolerance_NonFallback_Enabled"),
+        "true",
+    )
+    feature = project is not None and any(
+        d.coordinates == ("io.quarkus", "quarkus-smallrye-fault-tolerance")
+        and d.scope in {"compile", "runtime"}
+        for d in project.dependencies
+    )
+    if feature:
+        breaker, provenance, gap = _quarkus_strategy(
+            client, method, "CircuitBreaker", config, selection, enabled
+        )
+        evidence.extend(provenance)
+        if gap:
+            gaps.append(gap)
+        timeout, provenance, gap = _quarkus_strategy(
+            client, method, "Timeout", config, selection, enabled
+        )
+        evidence.extend(provenance)
+        if gap:
+            gaps.append(gap)
+    else:
+        gaps.append("Fault-tolerance extension is not established; guard protection is unknown.")
+    alias = _literal(annotation, "configKey")
+    names = tuple(
+        dict.fromkeys(
+            n
+            for n in (
+                alias,
+                client.qualified_name,
+                client.qualified_name.rsplit(".", 1)[-1],
+            )
+            if n
+        )
+    )
+    read = _first(
+        config,
+        selection,
+        (
+            *tuple(f"quarkus.rest-client.{n}.read-timeout" for n in names),
+            *tuple(f"{n}/mp-rest/readTimeout" for n in names),
+            "quarkus.rest-client.read-timeout",
+        ),
+        "30000",
+    )
+    native_values = {
+        expand(config, config[key])
+        for n in names
+        if (key := f"quarkus.rest-client.{n}.read-timeout") in config
+    }
+    mp_values = {
+        expand(config, config[key]) for n in names if (key := f"{n}/mp-rest/readTimeout") in config
+    }
+    if len(native_values) > 1 or not native_values and len(mp_values) > 1:
+        read = _Setting(
+            None, False, read.evidence, "REST read timeout: conflicting client aliases."
+        )
+    evidence.extend(read.evidence)
+    # Quarkus 3.32.2 uses Vert.x 4.5.25: zero read timeout installs no idle timer.
+    read_state = _timeout_state(read.value, 2**63 - 1)
+    if read_state is True:
+        timeout = True
+    elif timeout is not True:
+        if read_state is False and timeout is False:
+            timeout = False
+        else:
+            gaps.append(read.gap or "REST read timeout or annotation protection is unknown.")
+            timeout = None
+    return timeout, breaker
+
+
+def _spring_protection(
+    annotation: JavaAnnotation,
+    project: MavenProject | None,
+    config: dict[str, str],
+    selection: ServiceContext | None,
+    evidence: list[ProtectionEvidence],
+    gaps: list[str],
+) -> tuple[bool | None, bool | None]:
+    timeout: bool | None = None
+    breaker: bool | None = None
+    alias = _literal(annotation, "contextId", "name", "value")
+    default_name = _first(
+        config, selection, ("spring.cloud.openfeign.client.default-config",), "default"
+    )
+    refresh = _first(config, selection, ("spring.cloud.openfeign.client.refresh-enabled",), "false")
+    evidence.extend(refresh.evidence)
+    precedence = _first(
+        config,
+        selection,
+        ("spring.cloud.openfeign.client.default-to-properties",),
+        "true",
+    )
+    evidence.extend((*default_name.evidence, *precedence.evidence))
+    if (
+        alias is None
+        or default_name.value != "default"
+        or _boolean(precedence) is not True
+        or _boolean(refresh) is not False
+    ):
+        gaps.append(
+            "Feign client identity, default configuration name or property precedence is unknown/customized."
+        )
+    else:
+        read = _first(
+            config,
+            selection,
+            (
+                f"spring.cloud.openfeign.client.config.{alias}.readTimeout",
+                f"spring.cloud.openfeign.client.config.{default_name.value}.readTimeout",
+            ),
+            "60000",
+        )
+        evidence.extend(read.evidence)
+        timeout = _timeout_state(read.value, 2**31 - 1)
+        if timeout is None:
+            gaps.append(read.gap or "Feign read timeout: invalid duration.")
+    cb = _first(config, selection, ("spring.cloud.openfeign.circuitbreaker.enabled",), "false")
+    evidence.extend(cb.evidence)
+    flag = _boolean(cb)
+    if flag is False:
+        breaker = False
+    elif (
+        flag is True
+        and project is not None
+        and any(
+            d.group_id == "org.springframework.cloud"
+            and d.artifact_id == "spring-cloud-starter-circuitbreaker-resilience4j"
+            and d.scope in {"compile", "runtime"}
+            for d in project.dependencies
+        )
+    ):
+        breaker = True
+    else:
+        gaps.append(cb.gap or "Feign circuit-breaker enablement/feature dependency is unknown.")
+    return timeout, breaker
+
+
 def extract_resilience(
     target: Path,
     services: tuple[Service, ...],
@@ -376,145 +532,14 @@ def extract_resilience(
             )
             config = read_config(directory, cache=cache)
             if quarkus:
-                enabled = _first(
-                    config,
-                    selection,
-                    ("quarkus.fault-tolerance.enabled", "MP_Fault_Tolerance_NonFallback_Enabled"),
-                    "true",
+                timeout, breaker = _quarkus_protection(
+                    client, method, quarkus, project, config, selection, evidence, gaps
                 )
-                feature = project is not None and any(
-                    d.coordinates == ("io.quarkus", "quarkus-smallrye-fault-tolerance")
-                    and d.scope in {"compile", "runtime"}
-                    for d in project.dependencies
-                )
-                if feature:
-                    breaker, provenance, gap = _quarkus_strategy(
-                        client, method, "CircuitBreaker", config, selection, enabled
-                    )
-                    evidence.extend(provenance)
-                    if gap:
-                        gaps.append(gap)
-                    timeout, provenance, gap = _quarkus_strategy(
-                        client, method, "Timeout", config, selection, enabled
-                    )
-                    evidence.extend(provenance)
-                    if gap:
-                        gaps.append(gap)
-                else:
-                    gaps.append(
-                        "Fault-tolerance extension is not established; guard protection is unknown."
-                    )
-                alias = _literal(quarkus, "configKey")
-                names = tuple(
-                    dict.fromkeys(
-                        n
-                        for n in (
-                            alias,
-                            client.qualified_name,
-                            client.qualified_name.rsplit(".", 1)[-1],
-                        )
-                        if n
-                    )
-                )
-                read = _first(
-                    config,
-                    selection,
-                    (
-                        *tuple(f"quarkus.rest-client.{n}.read-timeout" for n in names),
-                        *tuple(f"{n}/mp-rest/readTimeout" for n in names),
-                        "quarkus.rest-client.read-timeout",
-                    ),
-                    "30000",
-                )
-                native_values = {
-                    expand(config, config[key])
-                    for n in names
-                    if (key := f"quarkus.rest-client.{n}.read-timeout") in config
-                }
-                mp_values = {
-                    expand(config, config[key])
-                    for n in names
-                    if (key := f"{n}/mp-rest/readTimeout") in config
-                }
-                if len(native_values) > 1 or not native_values and len(mp_values) > 1:
-                    read = _Setting(
-                        None, False, read.evidence, "REST read timeout: conflicting client aliases."
-                    )
-                evidence.extend(read.evidence)
-                # Quarkus 3.32.2 uses Vert.x 4.5.25: zero read timeout installs no idle timer.
-                read_state = _timeout_state(read.value, 2**63 - 1)
-                if read_state is True:
-                    timeout = True
-                elif timeout is not True:
-                    if read_state is False and timeout is False:
-                        timeout = False
-                    else:
-                        gaps.append(
-                            read.gap or "REST read timeout or annotation protection is unknown."
-                        )
-                        timeout = None
             else:
                 assert spring is not None
-                alias = _literal(spring, "contextId", "name", "value")
-                default_name = _first(
-                    config, selection, ("spring.cloud.openfeign.client.default-config",), "default"
+                timeout, breaker = _spring_protection(
+                    spring, project, config, selection, evidence, gaps
                 )
-                refresh = _first(
-                    config, selection, ("spring.cloud.openfeign.client.refresh-enabled",), "false"
-                )
-                evidence.extend(refresh.evidence)
-                precedence = _first(
-                    config,
-                    selection,
-                    ("spring.cloud.openfeign.client.default-to-properties",),
-                    "true",
-                )
-                evidence.extend((*default_name.evidence, *precedence.evidence))
-                if (
-                    alias is None
-                    or default_name.value != "default"
-                    or _boolean(precedence) is not True
-                    or _boolean(refresh) is not False
-                ):
-                    gaps.append(
-                        "Feign client identity, default configuration name or property precedence is unknown/customized."
-                    )
-                else:
-                    read = _first(
-                        config,
-                        selection,
-                        (
-                            f"spring.cloud.openfeign.client.config.{alias}.readTimeout",
-                            f"spring.cloud.openfeign.client.config.{default_name.value}.readTimeout",
-                        ),
-                        "60000",
-                    )
-                    evidence.extend(read.evidence)
-                    timeout = _timeout_state(read.value, 2**31 - 1)
-                    if timeout is None:
-                        gaps.append(read.gap or "Feign read timeout: invalid duration.")
-                cb = _first(
-                    config, selection, ("spring.cloud.openfeign.circuitbreaker.enabled",), "false"
-                )
-                evidence.extend(cb.evidence)
-                flag = _boolean(cb)
-                if flag is False:
-                    breaker = False
-                elif (
-                    flag is True
-                    and project is not None
-                    and any(
-                        d.group_id == "org.springframework.cloud"
-                        and d.artifact_id == "spring-cloud-starter-circuitbreaker-resilience4j"
-                        and d.scope in {"compile", "runtime"}
-                        for d in project.dependencies
-                    )
-                ):
-                    breaker = True
-                else:
-                    gaps.append(
-                        cb.gap or "Feign circuit-breaker enablement/feature dependency is unknown."
-                    )
         facts.append(
             ClientResilience(
                 operation.source,

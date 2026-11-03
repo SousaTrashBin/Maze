@@ -21,6 +21,7 @@ from orchestrator.logical_analysis.infrastructure.shared_persistency import (
 )
 from tests.support.applications import microservices
 from tests.support.environment import tool_environment
+from tests.support.ingestion import captured_model
 
 
 class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
@@ -94,7 +95,7 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
                     }
                 )
             )
-            result = await RestCompatibilityValidator().validate(target)
+            result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
                 any("does not declare REST path /removed" in v.issue for v in result.violations)
             )
@@ -125,7 +126,7 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
                 (target / f"{service}/src/main/resources/application.properties").write_text(
                     f"spring.application.name={service}\nspring.datasource.url=jdbc:postgresql://${{DB_HOST}}/shared\n"
                 )
-            result = await SharedPersistencyValidator().validate(target)
+            result = await SharedPersistencyValidator().validate(await captured_model(target))
             self.assertFalse(result.violations)
             self.assertEqual(len(result.coverage), 2)
             self.assertTrue(all("Database identity" in issue.detail for issue in result.coverage))
@@ -142,7 +143,7 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
             }
             for name, source in sources.items():
                 (directory / f"{name}.java").write_text(source)
-            result = await ApiVersioningValidator().validate(target)
+            result = await ApiVersioningValidator().validate(await captured_model(target))
             self.assertEqual(
                 [v.file.rsplit("/", 1)[-1] for v in result.violations], ["Missing.java"]
             )
@@ -153,7 +154,7 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
             (target / "orders/src/main/java/Controllers.java").write_text(
                 '@RestController class Direct { ItemRepository repository; } @RestController class Layered { ItemRepository repository; ItemService service; } @jakarta.ws.rs.Path("/items") class Quarkus { ItemRepository repository; }'
             )
-            result = await ControllerLayeringValidator().validate(target)
+            result = await ControllerLayeringValidator().validate(await captured_model(target))
             self.assertEqual(len(result.violations), 2)
             self.assertTrue(any("'Direct'" in v.issue for v in result.violations))
             self.assertTrue(any("'Quarkus'" in v.issue for v in result.violations))
@@ -164,7 +165,7 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
             (target / "orders/src/main/java/Batch.java").write_text(
                 'class Batch { org.springframework.web.client.RestTemplate rest; void send() {\nfor (String id : ids) {\nrest.getForObject("http://payments/items", Integer.class);\n}\nrest.getForObject("http://payments/items", Integer.class);\nfor (String id : ids) {\nrepository.getForObject(id);\n}\n} }'
             )
-            result = await ChattyCallsValidator().validate(target)
+            result = await ChattyCallsValidator().validate(await captured_model(target))
             self.assertEqual(len(result.violations), 1)
             self.assertEqual(result.violations[0].line_number, 3)
             self.assertIn("unknown", result.violations[0].issue)

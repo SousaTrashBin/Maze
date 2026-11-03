@@ -40,9 +40,23 @@ def prune(directory: Path, limit: int, *, now: float | None = None) -> None:
 
 
 def configure(enabled: bool, environment: str) -> dict[str, str]:
-    persistent = enabled and environment == "self-hosted"
+    scoped = os.environ.get("MAZE_CI_CACHE_ROOT")
+    scoped_root = Path(scoped) if scoped else None
+    if scoped_root is not None:
+        temporary = Path(os.environ["RUNNER_TEMP"]).resolve()
+        if (
+            not scoped_root.is_absolute()
+            or scoped_root.is_symlink()
+            or scoped_root.resolve() == temporary
+            or not scoped_root.resolve().is_relative_to(temporary)
+        ):
+            raise ValueError("Scoped CI cache must be a private directory under RUNNER_TEMP")
+        scoped_root = scoped_root.resolve()
+    persistent = enabled and environment == "self-hosted" and scoped_root is None
     root = (
-        Path.home() / ".cache/maze-actions"
+        scoped_root
+        if scoped_root is not None
+        else Path.home() / ".cache/maze-actions"
         if persistent
         else Path(os.environ["RUNNER_TEMP"]) / "maze-caches"
     )
@@ -56,19 +70,24 @@ def configure(enabled: bool, environment: str) -> dict[str, str]:
             prune(paths[name], limit)
     values = {name: str(path) for name, path in paths.items()}
     values.update(
-        remote=str(enabled and not persistent).lower(), persistent=str(persistent).lower()
+        remote=str(enabled and not persistent and scoped_root is None).lower(),
+        persistent=str(persistent).lower(),
     )
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
         for name, value in values.items():
             stream.write(f"{name}={value}\n")
     with Path(os.environ["GITHUB_ENV"]).open("a") as stream:
+        if scoped_root is not None:
+            stream.write(f"XDG_CACHE_HOME={scoped_root / 'xdg'}\n")
         stream.write(f"UV_CACHE_DIR={paths['uv']}\n")
         if enabled:
             stream.write(f"MAZE_DOWNLOAD_CACHE={paths['downloads']}\n")
             stream.write(f"MAZE_BUILD_CACHE={paths['builds']}\n")
         else:
             stream.write("MAZE_DOWNLOAD_CACHE=\nMAZE_BUILD_CACHE=\n")
-    print(f"CI caches: {'persistent local' if persistent else 'job-local'} at {root}")
+    print(
+        f"CI caches: {'scoped local' if scoped_root is not None else 'persistent local' if persistent else 'job-local'} at {root}"
+    )
     return values
 
 

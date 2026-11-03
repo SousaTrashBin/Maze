@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "label_provenance": "Unchanged source-fragment population and unchanged structural finding labels from manifest.json. Presence-policy extension models tolerated primitive consumer defaults, removing the old primitive-presence coverage obligation for supported default Jackson consumers. Bounded AutoOAS generation does not establish presence/nullability policy, so no null-policy warnings are labeled or admitted from these generated contracts. Unknown serializer and wildcard controls retain their original gaps. Declared-contract null risks are evaluated separately in the presence-facts tests. The original manifest and source files remain unchanged.",
+  "label_provenance": "Unchanged source-fragment population and unchanged structural finding labels from manifest.json. Presence-policy extension models tolerated primitive consumer defaults, removing the old primitive-presence coverage obligation for supported default Jackson consumers. Bounded AutoOAS generation does not establish presence/nullability policy, so no null-policy warnings are labeled or admitted from these generated contracts. Unknown serializer and wildcard controls retain their original gaps. Declared-contract null risks are evaluated separately in the presence-facts tests. The original manifest and source files remain unchanged. Source-selection migration: bounded AutoOAS coverage is attributed to the inferred root selection (.), not the unused generation.json; finding predicates are unchanged. Quarkus wire subjects now explicitly declare their source framework dependency.",
   "cases": [
     {
       "id": "spring-compatible",
@@ -15,7 +15,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -54,7 +54,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -89,7 +89,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -118,7 +118,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -151,7 +151,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -184,7 +184,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -223,7 +223,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -258,7 +258,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -287,7 +287,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",
@@ -320,7 +320,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNKNOWN_SCHEMA",

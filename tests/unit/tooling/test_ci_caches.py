@@ -72,6 +72,33 @@ class CiCacheTests(unittest.TestCase):
                     .endswith("MAZE_DOWNLOAD_CACHE=\nMAZE_BUILD_CACHE=\n")
                 )
 
+    def test_scoped_evaluation_caches_do_not_touch_account_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            cache = root / "runner" / "owned-cache"
+            with patch.dict(
+                os.environ,
+                {
+                    "RUNNER_TEMP": str(root / "runner"),
+                    "MAZE_CI_CACHE_ROOT": str(cache),
+                    "GITHUB_OUTPUT": str(root / "outputs"),
+                    "GITHUB_ENV": str(root / "env"),
+                },
+                clear=True,
+            ):
+                with patch(
+                    "scripts.ci_cache.Path.home", side_effect=AssertionError("Account cache read")
+                ):
+                    value = ci_cache.configure(True, "self-hosted")
+                self.assertEqual(value["persistent"], "false")
+                self.assertEqual(value["remote"], "false")
+                self.assertTrue(Path(value["uv"]).is_relative_to(cache))
+                self.assertIn("XDG_CACHE_HOME=" + str(cache / "xdg"), (root / "env").read_text())
+                for invalid in (root / "elsewhere", root / "runner"):
+                    os.environ["MAZE_CI_CACHE_ROOT"] = str(invalid)
+                    with self.assertRaisesRegex(ValueError, "RUNNER_TEMP"):
+                        ci_cache.configure(True, "self-hosted")
+
     def test_pruning_evicts_oldest_entries_without_following_links(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -13,7 +13,8 @@ from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.config import read_config
 from orchestrator.core.discovery.deployment import DestinationKind, current_context
-from orchestrator.core.discovery.resolution import ServiceResolver, expand
+from orchestrator.core.discovery.property_resolution import configuration_barrier
+from orchestrator.core.discovery.resolution import ServiceResolver, expand, service_alias_key
 from orchestrator.core.discovery.services import (
     IGNORED,
     Service,
@@ -29,6 +30,7 @@ from orchestrator.core.java.models import (
     JavaDto,
     JavaEndpoint,
     JavaFacts,
+    JavaHttpCall,
     JavaLoopCall,
     JavaPayload,
     JavaRequest,
@@ -249,7 +251,7 @@ def _literal_path(arguments: str) -> str | None:
 def _client_url(
     arguments: str, kind: str, config: dict[str, str], default_key: str = ""
 ) -> tuple[str, bool]:
-    if "maze.unsupported-config" in config:
+    if configuration_barrier(config):
         return "", True
     target_expression = next(
         (
@@ -265,6 +267,21 @@ def _client_url(
     literal = _LITERAL.fullmatch(expression) if expression is not None else None
     unresolved = expression is not None and literal is None
     value = literal[1] if literal and literal[1] else "" if unresolved else target
+    if kind == "FeignClient" and expression is None:
+        configured = {
+            config[key]
+            for key in (
+                f"spring.cloud.openfeign.client.config.{target}.url",
+                f"feign.client.config.{target}.url",
+            )
+            if key in config
+        }
+        if len(configured) > 1:
+            return "", True
+        if configured:
+            value = configured.pop()
+        elif "maze.unknown-configuration-source" in config:
+            return "", True
     if kind == "RegisterRestClient" and target:
         overrides = {
             config[key]
@@ -281,7 +298,11 @@ def _client_url(
         if overrides:
             value = overrides.pop()
             unresolved = False
-        elif expression is None and "maze.selected-context" in config:
+        elif (
+            "maze.unknown-configuration-source" in config
+            or expression is None
+            and "maze.selected-context" in config
+        ):
             return "", True
     for _ in range(10):
         expanded = expand(config, value)
@@ -289,6 +310,45 @@ def _client_url(
             break
         value = expanded
     return value, unresolved or "${" in value or "#{" in value
+
+
+def _stork_destination(source: str, value: str, resolver: ServiceResolver) -> str | None:
+    """Resolve static Stork instances only through exact, source-owned aliases."""
+    config = resolver.configs[source]
+    if configuration_barrier(config) or "maze.unknown-configuration-source" in config:
+        return None
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return None
+    if (
+        parsed.scheme != "stork"
+        or not re.fullmatch(r"[A-Za-z0-9_-]+", parsed.netloc)
+        or parsed.query
+        or parsed.fragment
+    ):
+        return None
+    prefix = f"quarkus.stork.{parsed.netloc}.service-discovery."
+    if expand(config, config.get(prefix + "type", "")) != "static":
+        return None
+    addresses = expand(config, config.get(prefix + "address-list", ""))
+    destinations = set()
+    for address in addresses.split(","):
+        match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9_.-]*):([0-9]{1,5})", address.strip())
+        if match is None:
+            return None
+        host, port = match.groups()
+        if (
+            not 1 <= int(port) <= 65535
+            or host.lower().rstrip(".") == "localhost"
+            or host.startswith("127.")
+        ):
+            return None
+        destination = resolver.resolve(source, "http://" + address.strip())
+        if destination is None or resolver.aliases.get(service_alias_key(host)) != {destination}:
+            return None
+        destinations.add(destination)
+    return next(iter(destinations)) if len(destinations) == 1 else None
 
 
 def _route_uri(value: str | None) -> tuple[str | None, tuple[str, ...], bool]:
@@ -313,14 +373,14 @@ def _bind_contract(call: RestOperation, resolver: ServiceResolver, value: str) -
     if (
         context is None
         or "maze.selected-context" not in resolver.configs[call.source]
-        or "maze.unsupported-config" in resolver.configs[call.source]
-        or "://" not in value
+        or configuration_barrier(resolver.configs[call.source])
         or any(token in value for token in ("${", "#{"))
+        or value.lower().startswith("stork:")
     ):
         return call
-    parsed = urlsplit(value)
-    routes = context.matching_routes(
-        parsed._replace(path=call.path or parsed.path, query="", fragment="").geturl()
+    parsed = urlsplit(value if "://" in value else "http://" + value)
+    routes = resolver.matching_routes(
+        call.source, parsed._replace(path=call.path or parsed.path, query="", fragment="").geturl()
     )
     if not routes:
         if any(urlsplit(r.prefix).hostname == parsed.hostname for r in context.routes):
@@ -401,9 +461,20 @@ def _ast_client(
     arguments = annotations[kind]
     config = resolver.configs[source]
     value, unresolved_url = _client_url(arguments, kind, config, default_key)
-    destination = resolver.resolve(source, value) if value else None
-    status = resolver.destination_kind(source, value, destination)
-    detail = _resolution_detail(config, value, status)
+    stork = value.lower().startswith("stork:")
+    if stork:
+        destination = _stork_destination(source, value, resolver)
+        unresolved_url = unresolved_url or destination is None
+        status = DestinationKind.INTERNAL if destination is not None else DestinationKind.UNKNOWN
+        detail = (
+            "Stork static address-list resolves every configured instance to the same source-owned application; invocation reachability is unknown."
+            if destination is not None
+            else "Stork discovery has no complete static address-list with one exact source-owned application; destination remains unknown."
+        )
+    else:
+        destination = resolver.resolve(source, value) if value else None
+        status = resolver.destination_kind(source, value, destination)
+        detail = _resolution_detail(config, value, status)
     bindings = (
         HttpClientBinding(
             source,
@@ -421,7 +492,9 @@ def _ast_client(
                 CoverageReason.DYNAMIC_DESTINATION,
                 client.file,
                 client.line,
-                "Client URL is not a complete literal or configured URL is unresolved/ambiguous; destination and base path remain unresolved.",
+                detail
+                if stork
+                else "Client URL is not a complete literal or configured URL is unresolved/ambiguous; destination and base path remain unresolved.",
             )
         )
     class_path = (
@@ -493,7 +566,7 @@ def _ast_client(
             coverage.append(
                 CoverageIssue(
                     CoverageReason.UNKNOWN_SCHEMA,
-                    client.file,
+                    method.file,
                     method.first,
                     "Client class-level or method path is unresolved or outside supported literal mappings.",
                 )
@@ -519,7 +592,7 @@ def _ast_client(
             coverage.append(
                 CoverageIssue(
                     CoverageReason.UNKNOWN_SCHEMA,
-                    client.file,
+                    method.file,
                     method.first,
                     "Annotated client query sources are not fully modeled: parameter names, mapping params or query-map/bean contents remain unknown.",
                 )
@@ -534,7 +607,7 @@ def _ast_client(
                 RestOperation(
                     source,
                     destination,
-                    client.file,
+                    method.file,
                     method.first,
                     http_method,
                     path,
@@ -549,7 +622,7 @@ def _ast_client(
                         if annotation.name in {spring or jax, "Path"}
                         for excerpt in source_excerpt(
                             target,
-                            client.file,
+                            method.file,
                             annotation.line,
                             source,
                             end_line=annotation.end_line or annotation.line,
@@ -568,7 +641,7 @@ def _resolution_detail(config: dict[str, str], value: str, status: DestinationKi
         return "Selected configuration resolves a source-owned client to an internal service; invocation reachability is unknown."
     if status is DestinationKind.EXTERNAL:
         return "Selected deployment route explicitly identifies an external destination; contract ownership is evaluated separately."
-    if "maze.unsupported-config" in config:
+    if configuration_barrier(config):
         return "Selected configuration contains unsupported imports, profile activation or configuration sources."
     if "MAZE_CONFLICT" in value:
         return "Selected configuration contains conflicting values at the same precedence."
@@ -577,6 +650,196 @@ def _resolution_detail(config: dict[str, str], value: str, status: DestinationKi
     if not value:
         return "Client has no supported URL binding in the selected configuration."
     return "Literal client destination has no unique local owner or explicit external route."
+
+
+def _programmatic_calls(
+    candidates: tuple[JavaHttpCall, ...],
+    source: str,
+    resolver: ServiceResolver,
+    relative: Path,
+) -> tuple[tuple[RestOperation, ...], tuple[HttpClientBinding, ...], tuple[CoverageIssue, ...]]:
+    operations: list[RestOperation] = []
+    clients: list[HttpClientBinding] = []
+    coverage: list[CoverageIssue] = []
+    sites = Counter(c.line for c in candidates)
+    for candidate in candidates:
+        if (
+            candidate.name in {"retrieve", "exchangeToMono", "exchangeToFlux"}
+            and candidate.receiver is HttpReceiverKind.WEBCLIENT
+        ):
+            value = candidate.destination or ""
+            if "${" in value or "#{" in value or sites[candidate.line] != 1:
+                value = ""
+            destination = resolver.resolve(source, value) if value else None
+            clients.append(
+                HttpClientBinding(
+                    source,
+                    destination,
+                    relative.as_posix(),
+                    candidate.line,
+                    "webclient-" + candidate.name,
+                    candidate.column,
+                    destination_kind=DestinationKind.INTERNAL
+                    if destination is not None
+                    else DestinationKind.UNKNOWN,
+                    resolution_detail="Qualified source WebClient request; subscription and reactive conversion remain unverified.",
+                    receiver=HttpReceiverKind.WEBCLIENT,
+                )
+            )
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    relative.as_posix(),
+                    candidate.line,
+                    "Qualified reactive WebClient request destination retained; reactive response, subscription and payload semantics remain unsupported.",
+                    column=candidate.column,
+                    call_name=candidate.name,
+                )
+            )
+            continue
+        if candidate.name not in {
+            "exchange",
+            "execute",
+            "patchForObject",
+            "retrieve",
+            "bodyToMono",
+            "bodyToFlux",
+            "exchangeToMono",
+            "exchangeToFlux",
+        }:
+            continue
+        if candidate.name == "exchange" and candidate.method is not None:
+            continue
+        if candidate.name == "exchange":
+            exchange_arguments = candidate.arguments
+            literal = _LITERAL.fullmatch(exchange_arguments[0]) if exchange_arguments else None
+            destination_value = candidate.destination or (literal[1] if literal else None)
+            destination = resolver.resolve(source, destination_value) if destination_value else None
+            clients.append(
+                HttpClientBinding(
+                    source,
+                    destination,
+                    relative.as_posix(),
+                    candidate.line,
+                    "rest-exchange",
+                    candidate.column,
+                )
+            )
+        coverage.append(
+            CoverageIssue(
+                CoverageReason.UNSUPPORTED,
+                relative.as_posix(),
+                candidate.line,
+                "REST exchange response-contract/reactive call analysis is unsupported; exchange destination evidence is retained when resolvable."
+                if candidate.name not in {"execute", "patchForObject"}
+                else "Recognized HTTP client method is outside supported request/response analysis.",
+                column=candidate.column,
+                call_name=candidate.name,
+            )
+        )
+    for candidate in candidates:
+        if (
+            candidate.name == "exchange"
+            and candidate.method is None
+            or candidate.name
+            in {
+                "execute",
+                "patchForObject",
+                "retrieve",
+                "bodyToMono",
+                "bodyToFlux",
+                "exchangeToMono",
+                "exchangeToFlux",
+            }
+        ):
+            continue
+        call_arguments = candidate.arguments
+        call_name = candidate.name
+        response_index = (
+            3
+            if call_name == "exchange"
+            else 1
+            if call_name.startswith("get")
+            else 2
+            if call_name.startswith("post")
+            else None
+        )
+        if not call_arguments or (
+            response_index is not None and len(call_arguments) <= response_index
+        ):
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    relative.as_posix(),
+                    candidate.line,
+                    "Recognized RestTemplate call arguments could not be extracted.",
+                    column=candidate.column,
+                    call_name=call_name,
+                )
+            )
+            continue
+        literal = _LITERAL.fullmatch(call_arguments[0])
+        value = literal[1] if literal else ""
+        if call_name == "exchange" and not value:
+            value = candidate.destination or ""
+        value = expand(resolver.configs[source], value)
+        parsed = urlsplit(value)
+        template = bool(re.search(r"[{}]", value))
+        path = parsed.path or "/" if literal and not template else None
+        if template:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNKNOWN_SCHEMA,
+                    relative.as_posix(),
+                    candidate.line,
+                    "RestTemplate URI template substitutions are not resolved.",
+                    column=candidate.column,
+                    call_name=call_name,
+                )
+            )
+        response = (
+            re.fullmatch(r"([\w.]+)\s*\.\s*class", call_arguments[response_index])
+            if response_index is not None
+            else None
+        )
+        if response_index is not None and response is None:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNKNOWN_SCHEMA,
+                    relative.as_posix(),
+                    candidate.line,
+                    "RestTemplate response Class argument is not a supported literal.",
+                    column=candidate.column,
+                    call_name=call_name,
+                )
+            )
+        operations.append(
+            _bind_contract(
+                RestOperation(
+                    source,
+                    resolver.resolve(source, value) if value else None,
+                    relative.as_posix(),
+                    candidate.line,
+                    candidate.method
+                    or {
+                        "put": "PUT",
+                        "delete": "DELETE",
+                        "headForHeaders": "HEAD",
+                        "optionsForAllow": "OPTIONS",
+                    }.get(call_name, "GET" if call_name.startswith("get") else "POST"),
+                    path,
+                    tuple(name for name, _ in parse_qsl(parsed.query, keep_blank_values=True)),
+                    query_known=bool(literal) and not template,
+                    response_type=response[1] if response else None,
+                    response_kind=JavaResponseKind.CALL,
+                    column=candidate.column,
+                    call_name=call_name,
+                ),
+                resolver,
+                value,
+            )
+        )
+    return tuple(operations), tuple(clients), tuple(coverage)
 
 
 def extract_rest(
@@ -591,8 +854,10 @@ def extract_rest(
     inventory = services
     resolver = ServiceResolver(
         {s.name: read_config(target / s.root, cache=cache) for s in inventory},
-        aliases=service_aliases(target, inventory),
-        blocked_aliases=frozenset(s.name for s in read_compose(target).services if s.root is None),
+        aliases=service_aliases(target, inventory, cache=cache),
+        blocked_aliases=frozenset(
+            s.name for s in read_compose(target, cache=cache).services if s.root is None
+        ),
         cache=cache,
     )
     operations: list[RestOperation] = []
@@ -621,147 +886,10 @@ def extract_rest(
                 )
             continue
         candidates = tuple(call for call in java.http_calls if call.file == relative.as_posix())
-        for candidate in candidates:
-            if candidate.name not in {
-                "exchange",
-                "execute",
-                "patchForObject",
-                "retrieve",
-                "bodyToMono",
-                "bodyToFlux",
-            }:
-                continue
-            if candidate.name == "exchange" and candidate.method is not None:
-                continue
-            if candidate.name == "exchange":
-                exchange_arguments = candidate.arguments
-                literal = _LITERAL.fullmatch(exchange_arguments[0]) if exchange_arguments else None
-                destination_value = candidate.destination or (literal[1] if literal else None)
-                destination = (
-                    resolver.resolve(source, destination_value) if destination_value else None
-                )
-                clients.append(
-                    HttpClientBinding(
-                        source,
-                        destination,
-                        relative.as_posix(),
-                        candidate.line,
-                        "rest-exchange",
-                        candidate.column,
-                    )
-                )
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.UNSUPPORTED,
-                    relative.as_posix(),
-                    candidate.line,
-                    "REST exchange response-contract/reactive call analysis is unsupported; exchange destination evidence is retained when resolvable."
-                    if candidate.name not in {"execute", "patchForObject"}
-                    else "Recognized HTTP client method is outside supported request/response analysis.",
-                    column=candidate.column,
-                    call_name=candidate.name,
-                )
-            )
-        for candidate in candidates:
-            if (
-                candidate.name == "exchange"
-                and candidate.method is None
-                or candidate.name
-                in {
-                    "execute",
-                    "patchForObject",
-                    "retrieve",
-                    "bodyToMono",
-                    "bodyToFlux",
-                }
-            ):
-                continue
-            call_arguments = candidate.arguments
-            call_name = candidate.name
-            response_index = (
-                3
-                if call_name == "exchange"
-                else 1
-                if call_name.startswith("get")
-                else 2
-                if call_name.startswith("post")
-                else None
-            )
-            if not call_arguments or (
-                response_index is not None and len(call_arguments) <= response_index
-            ):
-                coverage.append(
-                    CoverageIssue(
-                        CoverageReason.UNSUPPORTED,
-                        relative.as_posix(),
-                        candidate.line,
-                        "Recognized RestTemplate call arguments could not be extracted.",
-                        column=candidate.column,
-                        call_name=call_name,
-                    )
-                )
-                continue
-            literal = _LITERAL.fullmatch(call_arguments[0])
-            value = literal[1] if literal else ""
-            if call_name == "exchange" and not value:
-                value = candidate.destination or ""
-            value = expand(resolver.configs[source], value)
-            parsed = urlsplit(value)
-            template = bool(re.search(r"[{}]", value))
-            path = parsed.path or "/" if literal and not template else None
-            if template:
-                coverage.append(
-                    CoverageIssue(
-                        CoverageReason.UNKNOWN_SCHEMA,
-                        relative.as_posix(),
-                        candidate.line,
-                        "RestTemplate URI template substitutions are not resolved.",
-                        column=candidate.column,
-                        call_name=call_name,
-                    )
-                )
-            response = (
-                re.fullmatch(r"([\w.]+)\s*\.\s*class", call_arguments[response_index])
-                if response_index is not None
-                else None
-            )
-            if response_index is not None and response is None:
-                coverage.append(
-                    CoverageIssue(
-                        CoverageReason.UNKNOWN_SCHEMA,
-                        relative.as_posix(),
-                        candidate.line,
-                        "RestTemplate response Class argument is not a supported literal.",
-                        column=candidate.column,
-                        call_name=call_name,
-                    )
-                )
-            operations.append(
-                _bind_contract(
-                    RestOperation(
-                        source,
-                        resolver.resolve(source, value) if value else None,
-                        relative.as_posix(),
-                        candidate.line,
-                        candidate.method
-                        or {
-                            "put": "PUT",
-                            "delete": "DELETE",
-                            "headForHeaders": "HEAD",
-                            "optionsForAllow": "OPTIONS",
-                        }.get(call_name, "GET" if call_name.startswith("get") else "POST"),
-                        path,
-                        tuple(name for name, _ in parse_qsl(parsed.query, keep_blank_values=True)),
-                        query_known=bool(literal) and not template,
-                        response_type=response[1] if response else None,
-                        response_kind=JavaResponseKind.CALL,
-                        column=candidate.column,
-                        call_name=call_name,
-                    ),
-                    resolver,
-                    value,
-                )
-            )
+        calls, bindings, gaps = _programmatic_calls(candidates, source, resolver, relative)
+        operations.extend(calls)
+        clients.extend(bindings)
+        coverage.extend(gaps)
         for declaration in java.clients:
             if declaration.file != relative.as_posix():
                 continue
@@ -779,12 +907,22 @@ def extract_rest(
         if (
             source is None
             or sites[call.file, call.line] != 1
-            or call.receiver is not HttpReceiverKind.SUPPORTED
-            or call.name not in {"getForObject", "exchange"}
+            or call.receiver not in {HttpReceiverKind.SUPPORTED, HttpReceiverKind.WEBCLIENT}
+            or call.name
+            not in {"getForObject", "exchange", "retrieve", "exchangeToMono", "exchangeToFlux"}
             or not call.arguments
+            and not call.name.startswith(("retrieve", "exchangeTo"))
         ):
             continue
-        value = call.destination or literal_destination(call.arguments[0])
+        value = call.destination or (
+            literal_destination(call.arguments[0]) if call.arguments else None
+        )
+        if (
+            value is not None
+            and ("${" in value or "#{" in value)
+            and call.name in {"retrieve", "exchangeToMono", "exchangeToFlux"}
+        ):
+            value = None
         destination = resolver.resolve(source, value) if value is not None else None
         if destination is not None and value is not None:
             witnesses.append(
@@ -810,6 +948,16 @@ def extract_rest(
 def verify_destinations(
     target: Path, services: tuple[Service, ...], rest: RestExtraction, *, cache: ExtractionCache
 ) -> None:
+    reactive = {
+        (b.source, b.file, b.line, b.column, b.check_id.removeprefix("webclient-"), b.destination)
+        for b in rest.clients
+        if b.check_id.startswith("webclient-") and b.destination is not None
+    }
+    if reactive - {
+        (w.source, w.file, w.line, w.column, w.name, w.destination)
+        for w in rest.destination_witnesses
+    }:
+        raise ValueError("Prepared WebClient binding lacks a source destination witness")
     if not rest.destination_witnesses:
         return
     from orchestrator.core.java.extraction import source_witness_facts
@@ -820,19 +968,29 @@ def verify_destinations(
     )
     resolver = ServiceResolver(
         {s.name: read_config(target / s.root, cache=cache) for s in services},
-        aliases=service_aliases(target, services),
-        blocked_aliases=frozenset(s.name for s in read_compose(target).services if s.root is None),
+        aliases=service_aliases(target, services, cache=cache),
+        blocked_aliases=frozenset(
+            s.name for s in read_compose(target, cache=cache).services if s.root is None
+        ),
         cache=cache,
     )
-    qualified = {
-        (op.source, op.file, op.line, op.column, op.call_name)
-        for op in rest.operations
-        if op.receiver is HttpReceiverKind.SUPPORTED
-    } | {
-        (b.source, b.file, b.line, b.column, "exchange")
-        for b in rest.clients
-        if b.check_id == "rest-exchange" and b.receiver is HttpReceiverKind.SUPPORTED
-    }
+    qualified = (
+        {
+            (op.source, op.file, op.line, op.column, op.call_name)
+            for op in rest.operations
+            if op.receiver is HttpReceiverKind.SUPPORTED
+        }
+        | {
+            (b.source, b.file, b.line, b.column, "exchange")
+            for b in rest.clients
+            if b.check_id == "rest-exchange" and b.receiver is HttpReceiverKind.SUPPORTED
+        }
+        | {
+            (b.source, b.file, b.line, b.column, b.check_id.removeprefix("webclient-"))
+            for b in rest.clients
+            if b.check_id.startswith("webclient-") and b.receiver is HttpReceiverKind.WEBCLIENT
+        }
+    )
     for witness in rest.destination_witnesses:
         if (
             witness.source,
@@ -862,7 +1020,9 @@ def verify_destinations(
         if (
             len(
                 re.findall(
-                    r"\b(?:getForObject|getForEntity|postForObject|postForEntity|put|delete|headForHeaders|optionsForAllow|exchange|execute|patchForObject|retrieve|bodyToMono|bodyToFlux)\s*\(",
+                    r"\b(?:retrieve|exchangeToMono|exchangeToFlux)\s*\("
+                    if witness.name in {"retrieve", "exchangeToMono", "exchangeToFlux"}
+                    else r"\b(?:getForObject|getForEntity|postForObject|postForEntity|put|delete|headForHeaders|optionsForAllow|exchange|execute|patchForObject|retrieve|bodyToMono|bodyToFlux)\s*\(",
                     source_line,
                 )
             )
@@ -878,12 +1038,14 @@ def verify_destinations(
             == (witness.file, witness.line, witness.column, witness.name)
         ]
         value = (
-            (matching[0].destination or literal_destination(args[0].strip()))
-            if len(matching) == 1 and args
+            (matching[0].destination or (literal_destination(args[0].strip()) if args else None))
+            if len(matching) == 1
+            and (args or witness.name in {"retrieve", "exchangeToMono", "exchangeToFlux"})
             else None
         )
         if (
-            witness.name not in {"getForObject", "exchange"}
+            witness.name
+            not in {"getForObject", "exchange", "retrieve", "exchangeToMono", "exchangeToFlux"}
             or value is None
             or hashlib.sha256(value.encode()).hexdigest() != witness.argument_sha256
             or resolver.resolve(witness.source, value) != witness.destination
@@ -891,6 +1053,41 @@ def verify_destinations(
             raise ValueError("Prepared destination witness disagrees with source/configuration")
     if source_identity(target) != identity:
         raise ValueError("Prepared destination source changed during verification")
+
+
+def _enrich_payloads(
+    operation: RestOperation, candidates: list[JavaResponse], requests: list[JavaRequest]
+) -> RestOperation:
+    response_type: str | None
+    if operation.response_kind is JavaResponseKind.CALL and operation.response_type is None:
+        candidates = []
+    if candidates:
+        width = min(reference.last - reference.first for reference in candidates)
+        types = {
+            reference.type for reference in candidates if reference.last - reference.first == width
+        }
+        response_type = next(iter(types)) if len(types) == 1 else "?ambiguous"
+    else:
+        response_type = "?" + operation.response_type if operation.response_type else None
+    media_selections = {reference.media for reference in candidates}
+    response_media = next(iter(media_selections)) if len(media_selections) == 1 else None
+    if requests:
+        width = min(r.last - r.first for r in requests)
+        signatures = {(r.type, r.present, r.media) for r in requests if r.last - r.first == width}
+    else:
+        signatures = set()
+    request_type, present, media = (
+        next(iter(signatures)) if len(signatures) == 1 else (None, None, None)
+    )
+    return replace(
+        operation,
+        response_type=response_type,
+        request_type=request_type,
+        request_present=present,
+        request_media=media,
+        response_media=response_media,
+        request_body_known=present is not None,
+    )
 
 
 def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
@@ -963,45 +1160,22 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
                 )
                 operation = replace(operation, destination=None, path=None)
 
-        response_type: str | None
         identity = (operation.file, operation.line, operation.column, operation.response_kind)
-        candidates = response_index.get(identity, [])
-        if operation.response_kind is JavaResponseKind.CALL and operation.response_type is None:
-            candidates = []
-        if candidates:
-            width = min(reference.last - reference.first for reference in candidates)
-            types = {
-                reference.type
-                for reference in candidates
-                if reference.last - reference.first == width
-            }
-            response_type = next(iter(types)) if len(types) == 1 else "?ambiguous"
-        else:
-            response_type = "?" + operation.response_type if operation.response_type else None
-        media_selections = {reference.media for reference in candidates}
-        response_media = next(iter(media_selections)) if len(media_selections) == 1 else None
-        requests = request_index.get(identity, [])
-        if requests:
-            width = min(r.last - r.first for r in requests)
-            signatures = {
-                (r.type, r.present, r.media) for r in requests if r.last - r.first == width
-            }
-        else:
-            signatures = set()
-        request_type, present, media = (
-            next(iter(signatures)) if len(signatures) == 1 else (None, None, None)
+        enriched = _enrich_payloads(
+            operation, response_index.get(identity, []), request_index.get(identity, [])
         )
-        operations.append(
-            replace(
-                operation,
-                response_type=response_type,
-                request_type=request_type,
-                request_present=present,
-                request_media=media,
-                response_media=response_media,
-                request_body_known=present is not None,
+        if operation.response_kind is JavaResponseKind.DECLARATION and (
+            enriched.response_type is None or enriched.response_type.startswith("?")
+        ):
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNKNOWN_SCHEMA,
+                    operation.file,
+                    operation.line,
+                    "Configured client declaration retains destination evidence; response type or reactive payload semantics remain unresolved.",
+                )
             )
-        )
+        operations.append(enriched)
     extracted_declarations = {
         (op.file, op.line, op.column)
         for op in operations
@@ -1021,7 +1195,7 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
             )
     return replace(
         rest,
-        operations=tuple(operations),
+        operations=tuple(dict.fromkeys(operations)),
         coverage=tuple(dict.fromkeys((*coverage, *java.coverage))),
         clients=tuple(clients),
         dtos=java.dtos,

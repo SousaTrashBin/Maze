@@ -10,6 +10,7 @@ from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.config import environment_spellings, read_config
 from orchestrator.core.discovery.deployment import DeploymentContext, current_context
+from orchestrator.core.discovery.property_resolution import configuration_barrier
 from orchestrator.core.discovery.resolution import expand
 from orchestrator.core.discovery.services import Service, owner
 from orchestrator.core.persistence.sqlite import sqlite_references
@@ -126,7 +127,7 @@ def _selected_databases(
                 continue
             database = (
                 normalize_database(expand(config, raw))
-                if "maze.unsupported-config" not in config
+                if not configuration_barrier(config)
                 else None
             )
             if database is None:
@@ -200,7 +201,7 @@ async def extract_databases(
                 ),
             )
         )
-    references, sqlite_coverage = sqlite_references(target, services)
+    references, sqlite_coverage = sqlite_references(target, services, cache=cache)
     selected_inputs = {i.path for i in context.inputs} if context else None
     for reference in references:
         if selected_inputs is not None and reference.file not in selected_inputs:

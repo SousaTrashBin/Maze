@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "label_provenance": "Hand-authored labels from explicit Java annotation and specification mutations before running MAZE. Source fragments only; no dynamic ground truth.",
+  "label_provenance": "Hand-authored labels from explicit Java annotation and specification mutations before running MAZE. Source fragments only; no dynamic ground truth. Source-selection migration: bounded AutoOAS coverage is attributed to the inferred root selection (.), not the unused generation.json; finding predicates are unchanged. Quarkus wire subjects now explicitly declare their source framework dependency.",
   "cases": [
     {
       "id": "spring-agreement",
@@ -10,13 +10,12 @@
         "spring"
       ],
       "rationale": "Direct source and documentation operations agree.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         }
       ]
     },
@@ -28,7 +27,6 @@
         "spring"
       ],
       "rationale": "Literal GET /api/items missing from empty documentation.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -40,7 +38,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         }
       ]
     },
@@ -52,7 +50,6 @@
         "spring"
       ],
       "rationale": "Source GET differs from documented POST; bounded generation cannot prove POST absent.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -64,7 +61,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNSUPPORTED",
@@ -80,7 +77,6 @@
         "spring"
       ],
       "rationale": "Source /api/items differs from documented /items; no prefix correction.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -92,7 +88,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNSUPPORTED",
@@ -108,13 +104,12 @@
         "spring"
       ],
       "rationale": "Parameter names id/key have the same path shape.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         }
       ]
     },
@@ -126,13 +121,12 @@
         "spring"
       ],
       "rationale": "Constrained route templates are outside the literal-template model; generation cannot establish operation agreement or endpoint absence.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNSUPPORTED",
@@ -152,13 +146,12 @@
         "quarkus"
       ],
       "rationale": "Direct source and documentation operations agree.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         }
       ]
     },
@@ -170,7 +163,6 @@
         "quarkus"
       ],
       "rationale": "Literal GET /api/items missing from empty documentation.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -182,7 +174,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         }
       ]
     },
@@ -194,7 +186,6 @@
         "quarkus"
       ],
       "rationale": "Source GET differs from documented POST; bounded generation cannot prove POST absent.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -206,7 +197,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNSUPPORTED",
@@ -222,7 +213,6 @@
         "quarkus"
       ],
       "rationale": "Source /api/items differs from documented /items; no prefix correction.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -234,7 +224,7 @@
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNSUPPORTED",
@@ -250,13 +240,12 @@
         "quarkus"
       ],
       "rationale": "Parameter names id/key have the same path shape.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         }
       ]
     },
@@ -268,13 +257,12 @@
         "quarkus"
       ],
       "rationale": "Constrained route templates are outside the literal-template model; generation cannot establish operation agreement or endpoint absence.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": [
         {
           "reason": "UNSUPPORTED",
-          "file": "generation.json"
+          "file": "."
         },
         {
           "reason": "UNSUPPORTED",

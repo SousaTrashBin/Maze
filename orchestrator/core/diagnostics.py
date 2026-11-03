@@ -1,6 +1,18 @@
 """Consistent diagnostic text at external tool and domain boundaries."""
 
 import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class DiagnosticNotice:
+    """Presentation metadata; never supplies analysis outcomes or policy inputs."""
+
+    code: str
+    message: str
+    scopes: tuple[str, ...] = ()
+    help: str = ""
+    debug_only: bool = False
 
 
 def normalize_message(value: str) -> str:

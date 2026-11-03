@@ -7,7 +7,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.applications import code2dfd_subject as subject
 from tests.support.environment import tool_environment
 from tests.support.paths import PROJECT_ROOT
@@ -95,7 +94,6 @@ class ExternalContractCliTests(unittest.TestCase):
                 str(target),
                 "--deployment-context",
                 str(context),
-                "--code2dfd",
                 "--output",
                 str(output),
             ]
@@ -108,7 +106,11 @@ class ExternalContractCliTests(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            report = json.loads((output / "logical/report.json").read_text())
+            report = next(
+                report
+                for report in json.loads((output / "report.json").read_text())["reports"]
+                if report["pillar"] == "logical"
+            )
             rest = next(
                 r for r in report["results"] if r["check_id"] == "contract.rest_compatibility"
             )
@@ -117,18 +119,8 @@ class ExternalContractCliTests(unittest.TestCase):
                 "/getFilledPlayer/api/v1/riot/playe/{server}", rest["violations"][0]["issue"]
             )
             self.assertIn("function-api.json", str(rest["violations"][0]))
-            http = json.loads((output / "prepared/http.json").read_text())
-            consumer = [op for op in http["rest_operations"] if op["source"] == "consumer"]
-            self.assertTrue(all(op["destination"] is None for op in consumer))
-            self.assertTrue(
-                all(op["contract_owner"] == "external:function-api.json" for op in consumer)
-            )
-            self.assertNotIn("http://gateway", json.dumps(http))
-            loaded = PreparedAnalysis.load(output / "prepared", target)
-            self.assertIn("external:function-api.json", {c.service for c in loaded.model.contracts})
-            contract.write_text(contract.read_text().replace("/player/", "/changed/"))
-            with self.assertRaisesRegex(ValueError, "deployment context changed"):
-                PreparedAnalysis.load(output / "prepared", target)
+            self.assertFalse((output / "prepared").exists())
+            self.assertNotIn("maze-captured-", json.dumps(report))
             unbound_context = json.loads(context.read_text())
             del unbound_context["routes"][0]["contract"]
             context.write_text(json.dumps(unbound_context))
@@ -143,7 +135,11 @@ class ExternalContractCliTests(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            report = json.loads((unbound_output / "logical/report.json").read_text())
+            report = next(
+                report
+                for report in json.loads((unbound_output / "report.json").read_text())["reports"]
+                if report["pillar"] == "logical"
+            )
             rest = next(
                 r for r in report["results"] if r["check_id"] == "contract.rest_compatibility"
             )

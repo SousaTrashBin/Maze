@@ -1,33 +1,19 @@
-"""Concurrent orchestration independent of CLI argument parsing and rendering."""
+"""Run checks over captured application facts, preserving failure and cancellation."""
 
 import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path
 
-from orchestrator.core.analysis.base_validator import BaseValidator, TargetPath
-from orchestrator.core.analysis.cache import extraction_scope
-from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.analysis.context_validator import ContextValidator
+from orchestrator.core.analysis.base_validator import BaseValidator
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.results import AnalysisReport, ValidationResult
-from orchestrator.core.tooling.execution import execution_scope, timed, verify_timing_location
+from orchestrator.core.tooling.execution import timed
 
 
-async def _run_validator(
-    validator: BaseValidator, target_dir: TargetPath, context: AnalysisContext
-) -> ValidationResult:
+async def _run_validator(validator: BaseValidator, model: ApplicationModel) -> ValidationResult:
     try:
-        if Path(target_dir).resolve() != context.target:
-            raise ValueError("Analysis context belongs to a different target")
-        if (
-            isinstance(validator, ContextValidator)
-            and getattr(validator.validate, "__func__", None) is ContextValidator.validate
-        ):
-            with timed(f"validator.{validator.check_id or validator.name}"):
-                result = await validator.validate_context(context)
-        else:
-            with extraction_scope(context.legacy_cache()):
-                result = await validator.validate(target_dir)
+        with timed(f"validator.{validator.check_id or validator.name}"):
+            result = await validator.validate(model)
         if not isinstance(result, ValidationResult):
             raise TypeError("Validator must return ValidationResult")
         if validator.check_id is not None:
@@ -36,7 +22,7 @@ async def _run_validator(
             result = replace(result, check_id=validator.check_id)
         return result
     except Exception as exc:
-        # Cancellation/interrupts inherit BaseException and must propagate.
+        # Cancellation and interrupts inherit BaseException and must propagate.
         return ValidationResult(
             validator_name=validator.name,
             check_id=validator.check_id,
@@ -45,15 +31,8 @@ async def _run_validator(
 
 
 async def run_validators(
-    validators: Sequence[BaseValidator],
-    target_dir: TargetPath,
-    *,
-    context: AnalysisContext | None = None,
+    validators: Sequence[BaseValidator], model: ApplicationModel
 ) -> AnalysisReport:
-    context = context if context is not None else AnalysisContext.for_target(target_dir)
-    verify_timing_location(context.target)
-    with execution_scope(context.cache.execution):
-        results = await asyncio.gather(
-            *(_run_validator(validator, target_dir, context) for validator in validators)
-        )
-    return AnalysisReport(tuple(results))
+    return AnalysisReport(
+        tuple(await asyncio.gather(*(_run_validator(v, model) for v in validators)))
+    )

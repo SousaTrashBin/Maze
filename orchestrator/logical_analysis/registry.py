@@ -1,7 +1,6 @@
 """Logical validator registry, independent of command-line and pipeline APIs."""
 
 from enum import StrEnum
-from pathlib import Path
 
 from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
@@ -45,7 +44,6 @@ class AnalysisGroup(StrEnum):
 def build_validators(
     *,
     groups: frozenset[AnalysisGroup] = frozenset(AnalysisGroup),
-    baseline: Path | None = None,
     chain_length: int = 4,
     hub_degree: int = 5,
     include_supporting_checks: bool = False,
@@ -67,8 +65,8 @@ def build_validators(
         validators.extend(
             (
                 ApiVersioningValidator(),
-                BufCompatibilityValidator(baseline),
-                OpenApiDiffValidator(baseline),
+                BufCompatibilityValidator(),
+                OpenApiDiffValidator(),
                 ProviderSpecDriftValidator(),
                 RestCompatibilityValidator(),
             )

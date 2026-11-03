@@ -1,8 +1,5 @@
-from pathlib import Path
-
-from orchestrator.core.analysis.base_validator import ValidationScope
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
@@ -12,8 +9,6 @@ from orchestrator.logical_analysis.contracts.base import ContractAnalysisValidat
 class OpenApiSchemaValidator(ContractAnalysisValidator):
     check_id = LogicalCheckId.OPENAPI_TOOLING
 
-    scope = ValidationScope.SERVICE
-
     @property
     def specificity_name(self) -> str:
         return "OpenAPI Tooling Declaration"
@@ -22,10 +17,9 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Checks web modules for OpenAPI tooling, including local parent inheritance."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        target_dir = context.target
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
         violations = []
-        for path, project in context.modules():
+        for project in model.modules:
             if project.packaging == "pom":
                 continue
             artifacts = [d.artifact_id for d in project.dependencies if d.scope != "test"]
@@ -50,12 +44,12 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
                     Violation(
                         rule_id=RuleId.OPENAPI_TOOLING,
                         severity=Severity.WARNING,
-                        file=str(path),
+                        file=project.path,
                         line_number=0,
                         line_content=project.artifact_id,
                         presentation=FindingPresentation(
                             identity=(
-                                path.relative_to(Path(target_dir).resolve()).as_posix(),
+                                project.path,
                                 project.group_id,
                                 project.artifact_id,
                             ),
@@ -65,7 +59,7 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
                                 ReportEntity("Module", f"{project.group_id}:{project.artifact_id}"),
                                 ReportEntity(
                                     "Manifest",
-                                    path.relative_to(Path(target_dir).resolve()).as_posix(),
+                                    project.path,
                                 ),
                             ),
                         ),

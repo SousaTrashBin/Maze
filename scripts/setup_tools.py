@@ -150,7 +150,7 @@ def install_autooas(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("full", "runtime"), default="full")
+    parser.add_argument("--profile", choices=("runtime",), default="runtime")
     parser.add_argument(
         "--download-cache", type=Path, default=os.environ.get("MAZE_DOWNLOAD_CACHE") or None
     )
@@ -182,11 +182,7 @@ def main() -> None:
         destination = TOOLS / "bin" / name
         destination.write_bytes(data)
         destination.chmod(0o755)
-    for entry in [
-        *lock["javaparser"]["jars"],
-        *lock["smallrye"]["jars"],
-        *(lock["smallrye"]["fixture_jars"] if args.profile == "full" else []),
-    ]:
+    for entry in lock["javaparser"]["jars"]:
         destination = TOOLS / "lib" / entry["name"]
         if (
             not destination.exists()
@@ -242,8 +238,7 @@ def main() -> None:
             build_cache.store(args.build_cache, key, classes)
         installation[helper.source_key] = source
         identities[helper.identity_key] = helper.class_fingerprint(TOOLS)
-    engines = ("code2dfd", "microfreshener") if args.profile == "full" else ("code2dfd",)
-    for name in engines:
+    for name in ("code2dfd",):
         destination = install_source_archive(name, lock[name], args.download_cache)
         subprocess.run(
             ["uv", "sync", "--locked", "--no-dev", "--directory", str(destination)],
@@ -255,7 +250,7 @@ def main() -> None:
         lock["autooas"], java, args.download_cache, args.build_cache, context
     )
     (TOOLS / "installation.json").write_text(json.dumps(installation, indent=2) + "\n")
-    names = ("oasdiff", "buf", "javaparser", "smallrye", "autooas", *engines)
+    names = ("oasdiff", "buf", "javaparser", "autooas", "code2dfd")
     print("Installed " + ", ".join(f"{name} {lock[name]['version']}" for name in names))
 
 

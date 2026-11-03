@@ -1,14 +1,12 @@
-"""Isolated application fixtures; compilation prepares static inputs only."""
+"""Isolated source application fixtures; no target compilation or execution."""
 
 import json
 import shutil
-import subprocess
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from orchestrator.core.tooling.toolchain import TOOLS, tool_command
 from tests.support.paths import FIXTURES
 
 
@@ -29,10 +27,21 @@ def autooas_subject(root):
         resources.mkdir(parents=True)
         (directory / "pom.xml").write_text(
             '<project xmlns="http://maven.apache.org/POM/4.0.0">'
-            f"<modelVersion>4.0.0</modelVersion><artifactId>{name}</artifactId></project>"
+            f"<modelVersion>4.0.0</modelVersion><artifactId>{name}</artifactId>"
+            "<dependencies><dependency>"
+            f"<groupId>{'io.quarkus' if name == 'quarkus' else 'org.springframework.boot'}</groupId>"
+            f"<artifactId>{'quarkus-rest-jackson' if name == 'quarkus' else 'spring-boot-starter-web'}</artifactId>"
+            "<version>3.4.0</version></dependency></dependencies></project>"
         )
         (resources / "application.properties").write_text(
             f"{'quarkus' if name == 'quarkus' else 'spring'}.application.name={name}\n"
+            + (
+                "quarkus.http.root-path=/edge\n"
+                if name == "quarkus"
+                else "server.servlet.context-path=/edge\n"
+                if name == "spring"
+                else ""
+            )
         )
         (directory / "gradlew").write_text("#!/bin/sh\nexit 71\n")
         if name == "consumer":
@@ -142,57 +151,3 @@ def code2dfd_subject(root):
             )
         (java / "Peer.java").write_text(source)
     (root / "start.py").write_text("raise RuntimeError('Target application executed')\n")
-
-
-def compile_provider(target: Path, framework: str) -> Path:
-    java = Path(tool_command("smallrye")[0])
-    if framework == "spring":
-        jar = "spring-web-6.2.11.jar"
-        annotations = (
-            "import org.springframework.web.bind.annotation.*; "
-            '@RestController @RequestMapping("/actual")'
-        )
-        method = '@GetMapping(produces="application/json")'
-    else:
-        jar = "jakarta.ws.rs-api-3.1.0.jar"
-        annotations = 'import jakarta.ws.rs.*; @Path("/actual")'
-        method = '@GET @Produces("application/json")'
-    source = target / "payments/src/main/java/Provider.java"
-    # Loading this class would fail; indexing it must still produce a schema.
-    source.write_text(
-        annotations + " public class Provider { "
-        'static { if (System.nanoTime() != 0) throw new AssertionError("target initialized"); } '
-        + method
-        + ' public Integer price() { throw new AssertionError("target invoked"); } }'
-    )
-    classes = target / "payments/target/classes"
-    command = [
-        str(java.with_name("javac")),
-        "--release",
-        "17",
-        "-proc:none",
-        "-cp",
-        str(TOOLS / "lib" / jar),
-        "-d",
-        str(classes),
-        str(source),
-    ]
-    subprocess.run(command, check=True, capture_output=True, text=True, timeout=30)
-    manifest = target / "maze-generation.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "services": {
-                    "payments": {
-                        "framework": framework,
-                        "classes": ["payments/target/classes"],
-                        "dependencies": [],
-                        "context_path": "/",
-                        "preparation": "javac --release 17 -proc:none Provider.java (isolated test fixture)",
-                    }
-                },
-            }
-        )
-    )
-    return manifest

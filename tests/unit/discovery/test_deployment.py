@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.communication.http import _client_url
 from orchestrator.core.discovery.config import read_config
 from orchestrator.core.discovery.deployment import DestinationKind, GatewayRoute, load_context
@@ -18,6 +18,56 @@ from tests.support.deployment import manifest
 
 
 class DeploymentContextTests(unittest.TestCase):
+    def test_deployment_relationships_cannot_claim_application_call_kind(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            path, data = manifest(root)
+            data.update(
+                {
+                    "schema_version": 6,
+                    "compose_files": None,
+                    "compose_profiles": None,
+                    "aliases": [],
+                    "relationships": [
+                        {
+                            "kind": "application_call",
+                            "source": "consumer",
+                            "destination": None,
+                            "file": data["services"][0]["config_files"][0],
+                            "status": "established",
+                            "resource": None,
+                            "reason": None,
+                        }
+                    ],
+                }
+            )
+            path.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                load_context(root, path)
+
+    def test_controller_matching_and_constant_rewrite_are_bounded(self):
+        from orchestrator.core.discovery.deployment import DeploymentContext, PathRewrite
+
+        exact = GatewayRoute("http://public/api", "api", match="exact")
+        capture = GatewayRoute(
+            "http://public/api",
+            "api",
+            rewrites=(PathRewrite("strip_prefix_ci", "/api"),),
+            match="insensitive_prefix",
+        )
+        constant = GatewayRoute(
+            "http://public/api",
+            "api",
+            rewrites=(PathRewrite("replace_path", "/internal"),),
+            match="insensitive_startswith",
+        )
+        context = DeploymentContext(Path("/"), "test", "", (), (), (exact, capture, constant))
+        self.assertEqual(context.matching_routes("http://public/API/items"), (capture, constant))
+        self.assertEqual(context.matching_routes("http://public/apix"), (constant,))
+        self.assertEqual(capture.forward_path("/API"), ("/", None))
+        self.assertIsNone(capture.forward_path("/apix")[0])
+        self.assertEqual(constant.forward_path("/API/items"), ("/internal", None))
+
     def test_external_contracts_and_ordered_rewrites(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -49,8 +99,7 @@ class DeploymentContextTests(unittest.TestCase):
             self.assertIsNone(route.forward_path("/other")[0])
             self.assertIn("function.json", {i.path for i in context.inputs})
             (root / "function.json").write_text('{"openapi":"3.0.3","paths":{"/changed":{}}}')
-            with self.assertRaises(ValueError):
-                context.verify()
+            self.assertNotEqual(load_context(root, path).fingerprint, context.fingerprint)
             for contract in ({"service": "provider"}, {"file": "function.json"}):
                 data["routes"][0]["contract"] = contract
                 path.write_text(json.dumps(data))
@@ -72,18 +121,15 @@ class DeploymentContextTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             for environment, expected in (
-                ({}, "${PEER_URL:http://provider:8080/api}"),
+                ({}, "${MAZE_UNRESOLVED}"),
                 ({"PEER_URL": None}, "http://provider:8080/api"),
                 ({"PEER_URL": "http://provider:9090/v2"}, "http://provider:9090/v2"),
             ):
                 with self.subTest(environment=environment):
                     path, _ = manifest(root, environment=environment)
                     cache = ExtractionCache(root, deployment_context=load_context(root, path))
-                    with (
-                        extraction_scope(cache),
-                        patch.dict(os.environ, {"PEER_URL": "http://wrong"}),
-                    ):
-                        config = read_config(root / "consumer")
+                    with patch.dict(os.environ, {"PEER_URL": "http://wrong"}):
+                        config = read_config(root / "consumer", cache=cache)
                         self.assertEqual(
                             _client_url('configKey="peer"', "RegisterRestClient", config)[0],
                             expected,
@@ -91,7 +137,9 @@ class DeploymentContextTests(unittest.TestCase):
                         self.assertEqual(
                             expand(config, "${INLINE:http://provider}"), "${INLINE:http://provider}"
                         )
-                        self.assertEqual(read_config(root / "consumer/src/main/resources"), config)
+                        self.assertEqual(
+                            read_config(root / "consumer/src/main/resources", cache=cache), config
+                        )
             self.assertNotIn("maze.selected-context", read_config(root / "consumer"))
 
     def test_quarkus_profile_precedence_conflicts_and_cycles(self):
@@ -111,30 +159,30 @@ class DeploymentContextTests(unittest.TestCase):
             data["services"][0]["config_files"].append(profile.relative_to(root).as_posix())
             path.write_text(json.dumps(data))
             cache = ExtractionCache(root, deployment_context=load_context(root, path))
-            with extraction_scope(cache):
-                selected = read_config(root / "consumer")
-                self.assertEqual(expand(selected, selected["peer/mp-rest/url"]), "http://file")
-                self.assertIn("${", expand(selected, selected["loop"]))
-                self.assertIn("${", expand(selected, selected["conflict"]))
+            selected = read_config(root / "consumer", cache=cache)
+            self.assertEqual(expand(selected, selected["peer/mp-rest/url"]), "http://file")
+            self.assertIn("${", expand(selected, selected["loop"]))
+            self.assertIn("${", expand(selected, selected["conflict"]))
             data["services"][0]["environment"] = {
                 "PEER_MP_REST_URL": "http://environment",
                 "QUARKUS_REST_CLIENT__EXAMPLE_PEER__URL": "http://fqn-environment",
             }
             path.write_text(json.dumps(data))
             cache.deployment_context = load_context(root, path)
-            with extraction_scope(cache):
-                self.assertEqual(
-                    read_config(root / "consumer")["peer/mp-rest/url"], "http://environment"
-                )
-                self.assertEqual(
-                    read_config(root / "consumer")["quarkus.rest-client.example.Peer.url"],
-                    "http://fqn-environment",
-                )
+            self.assertEqual(
+                read_config(root / "consumer", cache=cache)["peer/mp-rest/url"],
+                "http://environment",
+            )
+            self.assertEqual(
+                read_config(root / "consumer", cache=cache)["quarkus.rest-client.example.Peer.url"],
+                "http://fqn-environment",
+            )
             data["services"][0]["environment"]["QUARKUS_CONFIG_LOCATIONS"] = "remote:unknown"
             path.write_text(json.dumps(data))
             cache.deployment_context = load_context(root, path)
-            with extraction_scope(cache):
-                self.assertEqual(read_config(root / "consumer")["maze.unsupported-config"], "true")
+            self.assertEqual(
+                read_config(root / "consumer", cache=cache)["maze.unsupported-config"], "true"
+            )
 
     def test_spring_profile_yaml_and_unsupported_imports(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -147,21 +195,22 @@ class DeploymentContextTests(unittest.TestCase):
             data["services"][0]["config_files"] = [config.relative_to(root).as_posix()]
             path.write_text(json.dumps(data))
             cache = ExtractionCache(root, deployment_context=load_context(root, path))
-            with extraction_scope(cache):
-                self.assertEqual(read_config(root / "consumer")["peer.url"], "http://provider")
+            self.assertEqual(
+                read_config(root / "consumer", cache=cache)["peer.url"], "http://provider"
+            )
             config.write_text(
                 config.read_text() + "---\nspring:\n  config:\n    import: configserver:remote\n"
             )
             cache.deployment_context = load_context(root, path)
-            with extraction_scope(cache):
-                resolver = ServiceResolver(
-                    {"consumer": read_config(root / "consumer"), "provider": {}}
-                )
-                self.assertIsNone(resolver.resolve("consumer", "http://provider"))
+            resolver = ServiceResolver(
+                {"consumer": read_config(root / "consumer", cache=cache), "provider": {}},
+                cache=cache,
+            )
+            self.assertEqual(resolver.resolve("consumer", "http://provider"), "provider")
+            self.assertIsNone(resolver.resolve("consumer", "${peer.url}"))
             config.write_text("peer:\n  url: http://one\n  url: http://two\n")
-            cache.deployment_context = load_context(root, path)
-            with extraction_scope(cache), self.assertRaisesRegex(ValueError, "duplicate keys"):
-                read_config(root / "consumer")
+            with self.assertRaisesRegex(ValueError, "duplicate keys"):
+                load_context(root, path)
 
     def test_routes_aliases_and_external_classification(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -175,39 +224,37 @@ class DeploymentContextTests(unittest.TestCase):
             )
             cache = ExtractionCache(root, deployment_context=load_context(root, path))
             cache.java_services = (Service("consumer", "consumer"), Service("provider", "provider"))
-            with extraction_scope(cache):
-                resolver = ServiceResolver(
-                    {"consumer": read_config(root / "consumer"), "provider": {}}
-                )
-                self.assertEqual(
-                    resolver.resolve("consumer", "http://gateway/api/players"), "provider"
-                )
-                for url in (
-                    "http://gateway/api-other",
-                    "http://gateway:8080/api",
-                    "https://gateway/api",
-                ):
-                    self.assertIsNone(resolver.resolve("consumer", url))
-                self.assertEqual(
-                    resolver.destination_kind("consumer", "https://riot.example/matches", None),
-                    DestinationKind.EXTERNAL,
-                )
-                self.assertIsNone(resolver.resolve("consumer", "https://riot.example/matches"))
+            resolver = ServiceResolver(
+                {"consumer": read_config(root / "consumer", cache=cache), "provider": {}},
+                cache=cache,
+            )
+            self.assertEqual(resolver.resolve("consumer", "http://gateway/api/players"), "provider")
+            for url in (
+                "http://gateway/api-other",
+                "http://gateway:8080/api",
+                "https://gateway/api",
+            ):
+                self.assertIsNone(resolver.resolve("consumer", url))
+            self.assertEqual(
+                resolver.destination_kind("consumer", "https://riot.example/matches", None),
+                DestinationKind.EXTERNAL,
+            )
+            self.assertIsNone(resolver.resolve("consumer", "https://riot.example/matches"))
             data["routes"].append({"prefix": "http://gateway/api", "destination": None})
             path.write_text(json.dumps(data))
             cache.deployment_context = load_context(root, path)
-            with extraction_scope(cache):
-                self.assertIsNone(resolver.resolve("consumer", "http://gateway/api"))
-                self.assertEqual(
-                    resolver.destination_kind("consumer", "http://gateway/api", None),
-                    DestinationKind.UNKNOWN,
-                )
+            self.assertIsNone(resolver.resolve("consumer", "http://gateway/api"))
+            self.assertEqual(
+                resolver.destination_kind("consumer", "http://gateway/api", None),
+                DestinationKind.UNKNOWN,
+            )
             collision = ServiceResolver(
                 {"consumer": {}, "provider": {}, "provider-service": {}},
                 aliases={"provider": {"provider-service"}},
+                cache=cache,
             )
             self.assertIsNone(collision.resolve("consumer", "http://provider"))
-            plain = ServiceResolver({"consumer": {}, "provider": {}})
+            plain = ServiceResolver({"consumer": {}, "provider": {}}, cache=cache)
             self.assertEqual(plain.resolve("consumer", "http://provider/api/{id}"), "provider")
 
     def test_fingerprints_metadata_and_path_validation(self):
@@ -217,10 +264,9 @@ class DeploymentContextTests(unittest.TestCase):
             context = load_context(root, path)
             self.assertEqual(load_context(root, Path(temporary) / path.name), context)
             self.assertNotIn("private-value", json.dumps(context.metadata()))
-            context.verify()
+            load_context(root, path)
             (root / "deployment.yaml").write_text("selected: changed\n")
-            with self.assertRaises(ValueError):
-                context.verify()
+            self.assertNotEqual(load_context(root, path).fingerprint, context.fingerprint)
             for mutation in (
                 lambda d: d["sources"].append("../outside"),
                 lambda d: d["services"][0]["config_files"].append(

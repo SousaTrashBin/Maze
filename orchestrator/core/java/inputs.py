@@ -1,21 +1,12 @@
-"""Portable, service-owned inputs to static Java type resolution; no build invocation."""
+"""Owned Java source and project-local source dependencies; no target bytecode."""
 
 import hashlib
 import json
-import zipfile
 from dataclasses import asdict, dataclass
-from enum import StrEnum
 from pathlib import Path
 
-from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.services import IGNORED, Service
 from orchestrator.core.tooling.toolchain import java_runtime_version, tool_versions
-
-
-class JavaResolutionState(StrEnum):
-    SOURCE_ONLY = "source_only"
-    SUPPLIED = "supplied"
-    PARTIAL = "partial"
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,34 +16,11 @@ class JavaInputIdentity:
 
 
 @dataclass(frozen=True, slots=True)
-class JavaDependencyArtifact:
-    path: str
-    sha256: str
-    coordinate: str
-
-
-@dataclass(frozen=True, slots=True)
-class JavaResolutionContext:
-    state: JavaResolutionState = JavaResolutionState.SOURCE_ONLY
-    scope: str = "compile"
-    profiles: tuple[str, ...] = ()
-    tool: str = "none"
-    tool_version: str = "none"
-    plugin: str = "none"
-    plugin_version: str = "none"
-    preparation: str = "No dependency preparation performed"
-    detail: str = "Target dependencies were not supplied"
-    build_inputs: tuple[JavaInputIdentity, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
 class JavaAnalysisInputs:
     service: str
     source_roots: tuple[str, ...]
     sources: tuple[JavaInputIdentity, ...]
-    dependencies: tuple[JavaDependencyArtifact, ...] = ()
-    resolution: JavaResolutionContext = JavaResolutionContext()
-    manifest: JavaInputIdentity | None = None
+    resolution_sources: tuple[JavaInputIdentity, ...] = ()
     analyzer: str = ""
     java_runtime: str = ""
 
@@ -88,9 +56,17 @@ def input_identity(root: Path, relative: str) -> JavaInputIdentity:
 
 
 def source_inputs(root: Path, services: tuple[Service, ...]) -> tuple[JavaAnalysisInputs, ...]:
+    from orchestrator.core.analysis.cache import ExtractionCache
+    from orchestrator.core.discovery.inventory import ModuleRole, project_inventory
+
+    inventory = {
+        module.root: module
+        for module in project_inventory(root, cache=ExtractionCache(root)).modules
+    }
+    owners = {Path(service.root): service.name for service in reversed(services)}
     result = []
     runtime = ""
-    owners = {Path(service.root): service.name for service in reversed(services)}
+    version = dict(tool_versions())["javaparser"]
 
     def owned(path: Path, name: str) -> bool:
         relative = path.relative_to(root)
@@ -99,115 +75,72 @@ def source_inputs(root: Path, services: tuple[Service, ...]) -> tuple[JavaAnalys
                 return owners[ancestor] == name
         return False
 
-    for service in services:
-        directory = local_path(root, service.root)
-        java_files: list[Path] = []
-        java_roots: list[Path] = []
+    def files_and_roots(directory: Path, service: Service | None) -> tuple[list[Path], list[Path]]:
+        files: list[Path] = []
+        roots: list[Path] = []
         for current, directories, filenames in directory.walk():
             directories[:] = [
                 name
                 for name in directories
                 if name not in IGNORED
                 and not name.startswith(".")
-                and owned(current / name, service.name)
+                and (service is None or owned(current / name, service.name))
             ]
-            if current != directory and current.parts[-3:] == ("src", "main", "java"):
-                java_roots.append(current)
-            java_files.extend(
+            if current.parts[-3:] == ("src", "main", "java"):
+                roots.append(current)
+            files.extend(
                 current / name
                 for name in filenames
                 if name.endswith(".java") and not name.startswith(".")
             )
-        files = tuple(p.relative_to(root).as_posix() for p in sorted(java_files))
-        roots = tuple(p.relative_to(root).as_posix() for p in sorted(java_roots))
+        return files, roots
+
+    for service in services:
+        files, roots = files_and_roots(local_path(root, service.root), service)
+        module = inventory.get(service.root)
+        pending = list(module.project_dependencies) if module else []
+        seen: set[str] = set()
+        resolution: list[Path] = []
+        while pending:
+            dependency = pending.pop()
+            if dependency in seen:
+                continue
+            seen.add(dependency)
+            shared = inventory.get(dependency)
+            if shared is None or shared.role is not ModuleRole.LIBRARY:
+                continue
+            shared_files, shared_roots = files_and_roots(local_path(root, dependency), None)
+            resolution.extend(shared_files)
+            roots.extend(shared_roots)
+            pending.extend(shared.project_dependencies)
         if files and not runtime:
             runtime = java_runtime_version()
         result.append(
             JavaAnalysisInputs(
                 service.name,
-                roots,
-                tuple(input_identity(root, p) for p in files),
-                analyzer=dict(tool_versions())["javaparser"],
-                java_runtime=runtime if files else "",
+                tuple(path.relative_to(root).as_posix() for path in sorted(set(roots))),
+                tuple(
+                    input_identity(root, path.relative_to(root).as_posix())
+                    for path in sorted(files)
+                ),
+                tuple(
+                    input_identity(root, path.relative_to(root).as_posix())
+                    for path in sorted(set(resolution))
+                ),
+                version,
+                runtime if files else "",
             )
         )
     return tuple(result)
 
 
-def validate_dependencies(
-    root: Path, inputs: JavaAnalysisInputs, *, inspect_archives: bool = True
-) -> None:
-    """Reject ambiguous JAR definitions rather than relying on accidental shadowing."""
-    paths: set[str] = set()
-    classes: set[str] = set()
-    for artifact in inputs.dependencies:
-        if artifact.path in paths or not artifact.coordinate.strip():
-            raise ValueError("Duplicate Java dependency path or missing artifact identity")
-        paths.add(artifact.path)
-        if input_identity(root, artifact.path).sha256 != artifact.sha256:
-            raise ValueError(f"Java dependency changed: {artifact.path}; rerun preparation")
-        if Path(artifact.path).suffix != ".jar":
-            raise ValueError("Java dependencies must be JAR files")
-        if not inspect_archives:
-            continue
-        try:
-            with zipfile.ZipFile(root / artifact.path) as jar:
-                names = jar.namelist()
-                if len(names) != len(set(names)) or jar.testzip() is not None:
-                    raise ValueError("Duplicate or damaged JAR entries")
-                for name in names:
-                    if not name.endswith(".class"):
-                        continue
-                    if name.startswith(("META-INF/versions/", "BOOT-INF/", "WEB-INF/")):
-                        raise ValueError(
-                            "Multi-release and executable/embedded class JARs unsupported"
-                        )
-                    if name == "module-info.class":
-                        continue
-                    if name.startswith("/") or ".." in Path(name).parts:
-                        raise ValueError("Invalid JAR class path")
-                    # JavaParser canonicalizes nested class names using dots.
-                    identity = name[:-6].replace("/", ".").replace("$", ".")
-                    if identity in classes:
-                        raise ValueError(f"Ambiguous Java dependency class: {identity}")
-                    classes.add(identity)
-                    if jar.read(name)[:4] != b"\xca\xfe\xba\xbe":
-                        raise ValueError(f"Malformed class entry: {name}")
-        except (zipfile.BadZipFile, RuntimeError, OSError) as exc:
-            raise ValueError(f"Invalid Java dependency JAR: {artifact.path}") from exc
-
-
 def verify_inputs(
     root: Path, inputs: tuple[JavaAnalysisInputs, ...], services: tuple[Service, ...]
 ) -> None:
-    expected = source_inputs(root, services)
-    if tuple(i.service for i in inputs) != tuple(i.service for i in expected):
-        raise ValueError("Java analysis input service inventory is inconsistent")
-    for actual, source in zip(inputs, expected, strict=True):
-        if (
-            actual.source_roots != source.source_roots
-            or actual.sources != source.sources
-            or actual.analyzer != source.analyzer
-            or actual.java_runtime != source.java_runtime
-        ):
-            raise ValueError("Java source/analyzer inputs changed; rerun preparation")
-        validate_dependencies(root, actual, inspect_archives=False)
-        for identity in (
-            *actual.resolution.build_inputs,
-            *((actual.manifest,) if actual.manifest else ()),
-        ):
-            if input_identity(root, identity.path) != identity:
-                raise ValueError("Java resolution inputs changed; rerun preparation")
-
-
-def dependency_coverage(inputs: JavaAnalysisInputs) -> tuple[CoverageIssue, ...]:
-    if inputs.resolution.state is not JavaResolutionState.PARTIAL:
-        return ()
-    return (
-        CoverageIssue(
-            CoverageReason.UNSUPPORTED_SOURCE,
-            inputs.manifest.path if inputs.manifest else inputs.sources[0].path,
-            1,
-            f"{inputs.service}: Dependency preparation is partial: {inputs.resolution.detail}",
-        ),
-    )
+    """Validate ingestion-local inputs; consumers never re-open the captured source."""
+    if tuple(item.service for item in inputs) != tuple(service.name for service in services):
+        raise ValueError("Java source service inventory is inconsistent")
+    for item in inputs:
+        for source in (*item.sources, *item.resolution_sources):
+            if not source.path.endswith(".java") or input_identity(root, source.path) != source:
+                raise ValueError("Java source input changed during ingestion")

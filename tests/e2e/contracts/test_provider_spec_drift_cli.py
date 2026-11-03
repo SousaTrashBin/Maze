@@ -1,4 +1,4 @@
-"""Generated selection cannot conceal current declared documentation in another process."""
+"""Source provider evidence cannot conceal independent declared documentation."""
 
 import json
 import shutil
@@ -8,16 +8,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from orchestrator.pipeline.preparation.identity import fingerprint
+from orchestrator.core.source import source_identity
 from tests.support.environment import tool_environment
 from tests.support.paths import PROJECT_ROOT
 
 
 class ProviderDriftCliTests(unittest.TestCase):
-    def test_both_frameworks_preserve_drift_and_reject_changed_inputs(self):
+    def test_both_frameworks_preserve_drift_and_capture_fresh_inputs(self):
         for framework in ("spring", "quarkus"):
-            with tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary).resolve()
+            with self.subTest(framework=framework), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
                 target = root / "source"
                 shutil.copytree(
                     PROJECT_ROOT
@@ -25,18 +25,21 @@ class ProviderDriftCliTests(unittest.TestCase):
                     / f"{framework}-undocumented",
                     target,
                 )
-                before = fingerprint(target)
+                before = source_identity(target)
 
-                def command(stage, *arguments, target=target):
-                    return subprocess.run(
+                def run(output, target=target):
+                    result = subprocess.run(
                         [
                             sys.executable,
                             "-m",
                             "orchestrator.pipeline",
-                            stage,
+                            "run",
                             "--target",
                             str(target),
-                            *arguments,
+                            "--deployment-context",
+                            str(target / "context.json"),
+                            "--output",
+                            str(output),
                         ],
                         cwd=PROJECT_ROOT,
                         env=tool_environment(),
@@ -44,48 +47,23 @@ class ProviderDriftCliTests(unittest.TestCase):
                         text=True,
                         timeout=90,
                     )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    data = json.loads((output / "report.json").read_text())
+                    report = next(item for item in data["reports"] if item["pillar"] == "logical")
+                    drift = next(
+                        check
+                        for check in report["results"]
+                        if check["check_id"] == "contract.provider_spec_drift"
+                    )
+                    self.assertEqual(drift["status"], "WARNINGS")
+                    self.assertEqual(len(drift["violations"]), 1)
+                    self.assertFalse(report["coverage_complete"])
+                    self.assertFalse((output / "prepared").exists())
+                    return report
 
-                prepared = root / "prepared"
-                result = command(
-                    "prepare",
-                    "--generate-openapi",
-                    str(target / "generation.json"),
-                    "--deployment-context",
-                    str(target / "context.json"),
-                    "--contract-source",
-                    "generated",
-                    "--output",
-                    str(prepared),
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                result = command(
-                    "analyze",
-                    "--prepared",
-                    str(prepared),
-                    "--pillar",
-                    "logical",
-                    "--output",
-                    str(root / "logical"),
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                report = json.loads((root / "logical/report.json").read_text())
-                drift = next(
-                    r for r in report["results"] if r["check_id"] == "contract.provider_spec_drift"
-                )
-                self.assertEqual(drift["status"], "WARNINGS")
-                self.assertEqual(len(drift["violations"]), 1)
-                self.assertFalse(report["coverage_complete"])
-                self.assertEqual(fingerprint(target), before)
+                first = run(root / "first")
+                self.assertEqual(source_identity(target), before)
                 spec = target / "producer/openapi.json"
                 spec.write_text(spec.read_text() + " ")
-                result = command(
-                    "analyze",
-                    "--prepared",
-                    str(prepared),
-                    "--pillar",
-                    "logical",
-                    "--output",
-                    str(root / "stale"),
-                )
-                self.assertEqual(result.returncode, 1)
-                self.assertFalse((root / "stale").exists())
+                second = run(root / "second")
+                self.assertNotEqual(first["source_fingerprint"], second["source_fingerprint"])

@@ -1,0 +1,3 @@
+plugins { id 'java' }
+java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+dependencies { implementation project(':shared'); implementation 'io.quarkus:quarkus-rest-jackson:3.32.2' }

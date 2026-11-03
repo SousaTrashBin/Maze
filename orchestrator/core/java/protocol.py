@@ -30,35 +30,37 @@ from orchestrator.core.java.serialization import SerializerKind
 from orchestrator.core.tooling.errors import ScanError
 
 
-def decode_java(
-    data: Any,
+def _decode_annotations(rows: Any) -> tuple[JavaAnnotation, ...]:
+    if not isinstance(rows, list) or not all(
+        isinstance(a, dict)
+        and isinstance(a.get("name"), str)
+        and isinstance(a.get("arguments"), str)
+        for a in rows
+    ):
+        raise ScanError("JavaParser returned invalid annotation facts")
+    if not all(
+        isinstance(a.get("qualified_name"), str)
+        and type(a.get("line")) is int
+        and a["line"] > 0
+        and type(a.get("end_line")) is int
+        and a["end_line"] >= a["line"]
+        for a in rows
+    ):
+        raise ScanError("JavaParser returned invalid annotation provenance")
+    return tuple(
+        JavaAnnotation(a["name"], a["arguments"], a["qualified_name"], a["line"], a["end_line"])
+        for a in rows
+    )
+
+
+def _decode_source_methods(
+    data: dict[str, Any],
     target: Path,
     directory: Path,
     service: Service,
     services: tuple[Service, ...],
-    serializer: SerializerKind,
-    serializer_evidence: tuple[str, ...],
-) -> JavaFacts:
-    dtos = []
-    responses = []
-    requests = []
-    http_calls = []
-    client_methods = []
-    clients = []
-    customizations: list[CoverageIssue] = []
-    coverage: list[CoverageIssue] = []
-    controllers: list[JavaController] = []
-    endpoints: list[JavaEndpoint] = []
-    loops: list[JavaLoopCall] = []
-    messages: list[JavaMessage] = []
-    payloads: list[JavaPayload] = []
-    if (
-        not isinstance(data, dict)
-        or not isinstance(data.get("dtos"), list)
-        or not isinstance(data.get("responses"), list)
-    ):
-        raise ScanError("JavaParser returned invalid facts")
-    source_methods = []
+) -> tuple[JavaSourceMethod, ...]:
+    source_methods: list[JavaSourceMethod] = []
     if not isinstance(data.get("source_methods"), list):
         raise ScanError("JavaParser returned invalid source method witnesses")
     for row in data["source_methods"]:
@@ -71,6 +73,17 @@ def decode_java(
             from dataclasses import replace
 
             source_methods.append(replace(method, file=relative))
+    return tuple(source_methods)
+
+
+def _decode_http_calls(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[JavaHttpCall, ...]:
+    http_calls: list[JavaHttpCall] = []
     if not isinstance(data.get("http_calls"), list):
         raise ScanError("JavaParser returned invalid HTTP receiver facts")
     for row in data["http_calls"]:
@@ -85,6 +98,8 @@ def decode_java(
             or not isinstance(row.get("arguments"), list)
             or not all(isinstance(a, str) for a in row["arguments"])
             or row.get("receiver") not in {kind.value for kind in HttpReceiverKind}
+            or row.get("receiver") == HttpReceiverKind.WEBCLIENT.value
+            and row.get("name") not in {"retrieve", "exchangeToMono", "exchangeToFlux"}
             or (row.get("destination") is not None and not isinstance(row["destination"], str))
             or "method" not in row
             or row["method"] is not None
@@ -115,28 +130,25 @@ def decode_java(
                 )
             )
 
-    def annotations(rows: Any) -> tuple[JavaAnnotation, ...]:
-        if not isinstance(rows, list) or not all(
-            isinstance(a, dict)
-            and isinstance(a.get("name"), str)
-            and isinstance(a.get("arguments"), str)
-            for a in rows
-        ):
-            raise ScanError("JavaParser returned invalid annotation facts")
-        if not all(
-            isinstance(a.get("qualified_name"), str)
-            and type(a.get("line")) is int
-            and a["line"] > 0
-            and type(a.get("end_line")) is int
-            and a["end_line"] >= a["line"]
-            for a in rows
-        ):
-            raise ScanError("JavaParser returned invalid annotation provenance")
-        return tuple(
-            JavaAnnotation(a["name"], a["arguments"], a["qualified_name"], a["line"], a["end_line"])
-            for a in rows
-        )
+    return tuple(http_calls)
 
+
+def _decode_capabilities(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[
+    tuple[JavaClient, ...],
+    tuple[JavaClientMethod, ...],
+    tuple[CoverageIssue, ...],
+    tuple[CoverageIssue, ...],
+]:
+    clients: list[JavaClient] = []
+    client_methods: list[JavaClientMethod] = []
+    coverage: list[CoverageIssue] = []
+    customizations: list[CoverageIssue] = []
     for key in ("clients", "coverage", "customizations"):
         if not isinstance(data.get(key), list):
             raise ScanError("JavaParser returned invalid capability facts")
@@ -182,18 +194,32 @@ def decode_java(
                         or method["column"] < 1
                         or not all(
                             isinstance(method.get(k), str)
-                            for k in ("name", "parameters", "return_type")
+                            for k in ("file", "name", "parameters", "return_type")
                         )
                     ):
                         raise ScanError("JavaParser returned invalid client method identity")
+                    method_file = (directory / method["file"]).resolve()
+                    if not method_file.is_relative_to(target) or not method_file.is_file():
+                        raise ScanError("JavaParser client method file escapes source")
+                    method_relative = method_file.relative_to(target).as_posix()
+                    if owner(method_relative, services) != service.name:
+                        coverage.append(
+                            CoverageIssue(
+                                CoverageReason.UNSUPPORTED_SOURCE,
+                                relative,
+                                row["line"],
+                                "Inherited client method is outside its service-owned source inputs; its contract remains unknown.",
+                            )
+                        )
+                        continue
                     methods.append(
                         JavaClientMethod(
-                            relative,
+                            method_relative,
                             method["first"],
                             method["last"],
                             method["column"],
                             method["name"],
-                            annotations(method.get("annotations")),
+                            _decode_annotations(method.get("annotations")),
                             method["parameters"],
                             method["return_type"],
                         )
@@ -203,12 +229,32 @@ def decode_java(
                     JavaClient(
                         relative,
                         row["line"],
-                        annotations(row.get("annotations")),
+                        _decode_annotations(row.get("annotations")),
                         tuple(methods),
                         row["qualified_name"],
                         row["inherited"],
                     )
                 )
+    return tuple(clients), tuple(client_methods), tuple(coverage), tuple(customizations)
+
+
+def _decode_structure(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+    serializer: SerializerKind,
+) -> tuple[
+    tuple[JavaController, ...],
+    tuple[JavaEndpoint, ...],
+    tuple[JavaLoopCall, ...],
+    tuple[JavaPayload, ...],
+]:
+    controllers: list[JavaController] = []
+    endpoints: list[JavaEndpoint] = []
+    loops: list[JavaLoopCall] = []
+    payloads: list[JavaPayload] = []
     for key in ("controllers", "endpoints", "loops", "payloads"):
         if not isinstance(data.get(key), list):
             raise ScanError("JavaParser returned invalid structural facts")
@@ -240,8 +286,38 @@ def decode_java(
                 )
             elif key == "endpoints":
                 try:
+                    from orchestrator.core.evidence import EvidenceWitness
+
+                    witnesses = []
+                    for item in row.get("witnesses", ()):
+                        witness = EvidenceWitness.parse(item)
+                        location = (directory / witness.file).resolve()
+                        if (
+                            not location.is_relative_to(target)
+                            or not location.is_file()
+                            or owner(location.relative_to(target).as_posix(), services)
+                            != service.name
+                            or witness.line > len(location.read_text().splitlines())
+                        ):
+                            raise ValueError("Provider witness escapes source")
+                        witnesses.append(
+                            {
+                                "file": location.relative_to(target).as_posix(),
+                                "line": witness.line,
+                                "reason": witness.reason,
+                            }
+                        )
                     endpoint = JavaEndpoint.parse(
-                        {**row, "file": relative, "service": service.name}
+                        {
+                            **row,
+                            "file": relative,
+                            "service": service.name,
+                            "witnesses": witnesses,
+                            "conditions": [
+                                {**condition, "application": service.name}
+                                for condition in row.get("conditions", ())
+                            ],
+                        }
                     )
                     if serializer is not SerializerKind.JACKSON:
                         from dataclasses import replace
@@ -281,6 +357,17 @@ def decode_java(
                         row["json"],
                     )
                 )
+    return tuple(controllers), tuple(endpoints), tuple(loops), tuple(payloads)
+
+
+def _decode_messages(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[JavaMessage, ...]:
+    messages: list[JavaMessage] = []
     if not isinstance(data.get("messages"), list):
         raise ScanError("JavaParser returned invalid messaging facts")
     for row in data["messages"]:
@@ -317,6 +404,17 @@ def decode_java(
                     tuple(row["limits"]),
                 )
             )
+    return tuple(messages)
+
+
+def _decode_requests(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[JavaRequest, ...]:
+    requests: list[JavaRequest] = []
     if not isinstance(data.get("requests"), list):
         raise ScanError("JavaParser returned invalid request facts")
     for row in data["requests"]:
@@ -358,6 +456,17 @@ def decode_java(
                     row["column"],
                 )
             )
+    return tuple(requests)
+
+
+def _decode_responses(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[JavaResponse, ...]:
+    responses: list[JavaResponse] = []
     for row in data["responses"]:
         if not isinstance(row, dict) or row.get("kind") not in {"declaration", "call"}:
             raise ScanError("JavaParser returned invalid response provenance")
@@ -395,6 +504,20 @@ def decode_java(
                     tuple(row["media"]) if row["media"] is not None else None,
                 )
             )
+    return tuple(responses)
+
+
+def _decode_dtos(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+    serializer: SerializerKind,
+    serializer_evidence: tuple[str, ...],
+) -> tuple[tuple[JavaDto, ...], tuple[CoverageIssue, ...]]:
+    dtos: list[JavaDto] = []
+    coverage: list[CoverageIssue] = []
     for row in data["dtos"]:
         if not isinstance(row, dict) or not isinstance(row.get("file"), str):
             raise ScanError("JavaParser returned malformed file provenance")
@@ -435,19 +558,51 @@ def decode_java(
                 row["ignores_unknown"],
             )
         )
+    return tuple(dtos), tuple(coverage)
+
+
+def decode_java(
+    data: Any,
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+    serializer: SerializerKind,
+    serializer_evidence: tuple[str, ...],
+) -> JavaFacts:
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("dtos"), list)
+        or not isinstance(data.get("responses"), list)
+    ):
+        raise ScanError("JavaParser returned invalid facts")
+    source_methods = _decode_source_methods(data, target, directory, service, services)
+    http_calls = _decode_http_calls(data, target, directory, service, services)
+    clients, client_methods, coverage, customizations = _decode_capabilities(
+        data, target, directory, service, services
+    )
+    controllers, endpoints, loops, payloads = _decode_structure(
+        data, target, directory, service, services, serializer
+    )
+    messages = _decode_messages(data, target, directory, service, services)
+    requests = _decode_requests(data, target, directory, service, services)
+    responses = _decode_responses(data, target, directory, service, services)
+    dtos, dto_coverage = _decode_dtos(
+        data, target, directory, service, services, serializer, serializer_evidence
+    )
     return JavaFacts(
-        tuple(dtos),
-        tuple(responses),
-        tuple(coverage),
-        tuple(controllers),
-        tuple(endpoints),
-        tuple(loops),
-        tuple(messages),
-        tuple(payloads),
-        tuple(requests),
-        tuple(http_calls),
-        tuple(client_methods),
-        tuple(clients),
-        tuple(customizations),
-        tuple(source_methods),
+        dtos,
+        responses,
+        coverage + dto_coverage,
+        controllers,
+        endpoints,
+        loops,
+        messages,
+        payloads,
+        requests,
+        http_calls,
+        client_methods,
+        clients,
+        customizations,
+        source_methods,
     )

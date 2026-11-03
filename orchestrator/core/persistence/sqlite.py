@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.services import Service, owner
@@ -18,11 +19,11 @@ class SQLiteReference:
 
 
 def sqlite_references(
-    target: Path, inventory: tuple[Service, ...]
+    target: Path, inventory: tuple[Service, ...], *, cache: ExtractionCache | None = None
 ) -> tuple[tuple[SQLiteReference, ...], tuple[CoverageIssue, ...]]:
     references = []
     coverage = []
-    for service in read_compose(target).services:
+    for service in read_compose(target, cache=cache).services:
         if service.root is None:
             continue
         name = owner(service.root, inventory)

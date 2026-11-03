@@ -10,15 +10,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.contracts.openapi_schema import SchemaDirection
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.serialization import SerializerKind
 from orchestrator.logical_analysis.contracts.wire_compatibility import compare_wire
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
+from orchestrator.pipeline.ingestion import build_application_model
 from tests.support.environment import tool_environment
 
 
@@ -140,7 +138,7 @@ class Asymmetric {
             for dto in facts.dtos:
                 self.assertTrue(dto.limits or any(f.limits for f in dto.fields))
 
-    async def test_accessor_facts_survive_prepared_reload_and_relocation(self):
+    async def test_accessor_facts_survive_source_removal(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             root = Path(directory).resolve()
             source = root / "source"
@@ -153,19 +151,12 @@ class Asymmetric {
 }
 """,
             )
-            prepared = await prepare(
-                source, extraction_mode=ExtractionMode.NATIVE, generate_providers=False
-            )
-            dto = next(d for d in prepared.model.rest.dtos if d.name == "example.Payload")
+            model = await build_application_model(source)
+            shutil.rmtree(source)
+            dto = next(d for d in model.rest.dtos if d.name == "example.Payload")
             self.assertFalse(dto.limits)
-            self.assertEqual([f.property_name for f in dto.fields], ["value"])
+            self.assertEqual([field.property_name for field in dto.fields], ["value"])
             self.assertEqual(dto.fields[0].aliases, ("legacy",))
-            artifact = root / "prepared.json"
-            prepared.save(artifact)
-            relocated = root / "relocated"
-            shutil.copytree(source, relocated)
-            loaded = PreparedAnalysis.load(artifact, relocated)
-            self.assertEqual(loaded.model.rest.dtos, prepared.model.rest.dtos)
 
     async def test_private_annotated_members_and_getter_collections_are_never_silently_lost(self):
         with tempfile.TemporaryDirectory() as directory:

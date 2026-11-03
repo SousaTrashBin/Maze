@@ -10,7 +10,6 @@
         "spring"
       ],
       "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": []
@@ -23,7 +22,6 @@
         "spring"
       ],
       "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -42,7 +40,6 @@
         "spring"
       ],
       "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": []
@@ -55,7 +52,6 @@
         "spring"
       ],
       "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -74,7 +70,6 @@
         "spring"
       ],
       "rationale": "Both source-owned clients form a directed cycle; removing the producer client is the acyclic control.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": []
@@ -87,7 +82,6 @@
         "spring"
       ],
       "rationale": "Both source-owned clients form a directed cycle; removing the producer client is the acyclic control.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -106,7 +100,6 @@
         "quarkus"
       ],
       "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": []
@@ -119,7 +112,6 @@
         "quarkus"
       ],
       "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -138,7 +130,6 @@
         "quarkus"
       ],
       "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": []
@@ -151,7 +142,6 @@
         "quarkus"
       ],
       "rationale": "Source provider declares only GET /api/items. Consumer route is the mutation; stale-clean removes items only from supplied metadata, stale-broken adds removed only to supplied metadata. Labels refer to source declarations, not deployed behavior.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {
@@ -170,7 +160,6 @@
         "quarkus"
       ],
       "rationale": "Both source-owned clients form a directed cycle; removing the producer client is the acyclic control.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [],
       "expected_coverage": []
@@ -183,7 +172,6 @@
         "quarkus"
       ],
       "rationale": "Both source-owned clients form a directed cycle; removing the producer client is the acyclic control.",
-      "generation_manifest": "generation.json",
       "deployment_context": "context.json",
       "expected_findings": [
         {

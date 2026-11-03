@@ -5,6 +5,7 @@ from typing import Any
 
 import networkx as nx
 
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.communication.topology import CallOrigin
 from orchestrator.core.discovery.deployment import DestinationKind
 from orchestrator.core.integrations.code2dfd import FlowKind
@@ -14,9 +15,7 @@ from orchestrator.evaluation.static.manifest import (
     ExpectedUnresolved,
     LabeledCase,
 )
-from orchestrator.evaluation.static.results import relative_location
 from orchestrator.logical_analysis.graph.cyclic_dependency import cyclic_groups
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,25 +120,23 @@ class TopologyEvaluation:
 
 
 def evaluate_topology(
-    prepared: PreparedAnalysis, case: LabeledCase | None, result: ValidationResult
+    model: ApplicationModel, case: LabeledCase | None, result: ValidationResult
 ) -> TopologyEvaluation:
-    """Use existing prepared facts; no secondary extraction or configuration parser."""
-    binding_status = {
-        (b.source, b.file, b.line): b.destination_kind for b in prepared.model.rest.clients
-    }
+    """Use captured model facts; no source reads or secondary extraction."""
+    binding_status = {(b.source, b.file, b.line): b.destination_kind for b in model.rest.clients}
     flow_status = (
         {
             (f.source, f.destination, location.file, location.line): f.destination_kind
-            for f in prepared.model.architecture.flows
+            for f in model.architecture.flows
             for location in f.locations
             if f.kind is FlowKind.HTTP
         }
-        if prepared.model.architecture
+        if model.architecture
         else {}
     )
     evidence = []
-    for call in prepared.model.calls:
-        file = relative_location(call.file.as_posix(), prepared.cache.target)
+    for call in model.calls:
+        file = call.file.as_posix()
         origin = call.origin
         status = (
             DestinationKind.INTERNAL
@@ -204,10 +201,10 @@ def evaluate_topology(
                 f.origin.value,
                 f.metadata_scope.value,
             )
-            for f in prepared.model.architecture.flows
+            for f in model.architecture.flows
             for location in f.locations or (None,)
         )
-        if prepared.model.architecture
+        if model.architecture
         else ()
     )
     graph: nx.DiGraph = nx.DiGraph()
@@ -240,29 +237,5 @@ def evaluate_topology(
             unresolved,
             incomplete=result.failure_reason is not None or result.skipped_reason is not None,
         ),
-        bool(prepared.model.coverage or result.coverage),
+        bool(model.coverage or result.coverage),
     )
-
-
-def changes_from_native(
-    current: TopologyEvaluation, native: TopologyEvaluation | None
-) -> dict[str, Any] | None:
-    if native is None or native.counts.incomplete_cases or current.counts.incomplete_cases:
-        return None
-    before, after = set(native.edges), set(current.edges)
-    native_cycles = {c.services for c in native.cycles}
-    current_cycles = {c.services for c in current.cycles}
-    return {
-        "added_edges": [asdict(e) for e in sorted(after - before)],
-        "removed_edges": [asdict(e) for e in sorted(before - after)],
-        "added_cycles": [
-            {
-                "services": c.services,
-                "witness": [asdict(e) | {"present_in_native": e in before} for e in c.witness],
-            }
-            for c in current.cycles
-            if c.services not in native_cycles
-        ],
-        "removed_cycles": [c for c in sorted(native_cycles - current_cycles)],
-        "claim": "Finding changes are associated with dependency witnesses, not proof of runtime failures or independently recovered supplied bindings.",
-    }

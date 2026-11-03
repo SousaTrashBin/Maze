@@ -2,19 +2,15 @@
 
 import json
 import os
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.contracts.generation import ContractSource
-from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.source import source_identity as fingerprint
 from orchestrator.logical_analysis.contracts.provider_spec_drift import ProviderSpecDriftValidator
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.identity import fingerprint
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.environment import tool_environment
+from tests.support.ingestion import captured_model
 
 
 class ProviderScalarDriftTests(unittest.IsolatedAsyncioTestCase):
@@ -27,7 +23,7 @@ class ProviderScalarDriftTests(unittest.IsolatedAsyncioTestCase):
                 patch.dict(os.environ, tool_environment()),
             ):
                 target = Path(directory).resolve() / "source"
-                manifest = self.subject(target)
+                self.subject(target)
                 file = target / "producer/src/main/java/example/Resource.java"
                 code = file.read_text()
                 if variant == "no-media":
@@ -51,42 +47,20 @@ class ProviderScalarDriftTests(unittest.IsolatedAsyncioTestCase):
                 spec_file.write_text(json.dumps(doc))
                 if variant == "nonliteral-media":
                     # The real generator cannot interpret this expression; fail closed.
-                    with self.assertRaises(ScanError):
-                        await prepare(target, generation_manifest=manifest)
+                    model = await captured_model(target)
+                    self.assertTrue(model.ingestion_failures)
                     continue
-                prepared = await prepare(target, generation_manifest=manifest)
-                result = await ProviderSpecDriftValidator().validate_context(
-                    prepared.analysis_context()
-                )
+                prepared = await captured_model(target)
+                result = await ProviderSpecDriftValidator().validate(prepared)
                 self.assertEqual(
                     [v.rule_id for v in result.violations],
                     ["maze:provider-contract-matches-source"],
                 )
 
-    async def test_preparation_rejects_old_schema_and_stale_identity(self):
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
-            root = Path(directory).resolve()
-            target = root / "source"
-            manifest = self.subject(target)
-            prepared = await prepare(target, generation_manifest=manifest)
-            export = root / "prepared.json"
-            prepared.save(export)
-            data = json.loads(export.read_text())
-            self.assertEqual(data["schema_version"], 29)
-            for field, value in (
-                ("schema_version", 23),
-                ("schema_version", 27),
-                ("rule_fingerprint", "0" * 64),
-                ("source_fingerprint", "0" * 64),
-            ):
-                export.write_text(json.dumps(data | {field: value}))
-                with self.subTest(field=field), self.assertRaises(ValueError):
-                    PreparedAnalysis.load(export, target)
-
     async def test_quarkus_scalar_with_real_generation(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             target = Path(directory).resolve() / "source"
-            manifest = self.subject(target)
+            self.subject(target)
             file = target / "producer/src/main/java/example/Resource.java"
             file.write_text(
                 file.read_text()
@@ -107,13 +81,8 @@ class ProviderScalarDriftTests(unittest.IsolatedAsyncioTestCase):
             )
             config = target / "producer/src/main/resources/application.properties"
             config.write_text("quarkus.application.name=producer\n")
-            doc = json.loads(manifest.read_text())
-            doc["services"]["producer"]["framework"] = "quarkus"
-            manifest.write_text(json.dumps(doc))
-            prepared = await prepare(target, generation_manifest=manifest)
-            result = await ProviderSpecDriftValidator().validate_context(
-                prepared.analysis_context()
-            )
+            prepared = await captured_model(target)
+            result = await ProviderSpecDriftValidator().validate(prepared)
             self.assertEqual(len(result.violations), 1, result.coverage)
             self.assertEqual(
                 result.violations[0].rule_id, "maze:provider-response-declaration-documented"
@@ -122,64 +91,39 @@ class ProviderScalarDriftTests(unittest.IsolatedAsyncioTestCase):
     async def test_same_line_distinct_declarations_remain_ambiguous(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             target = Path(directory).resolve() / "source"
-            manifest = self.subject(target)
+            self.subject(target)
             file = target / "producer/src/main/java/example/Resource.java"
             file.write_text("""package example;
 @org.springframework.web.bind.annotation.RestController public class Resource {
 @org.springframework.web.bind.annotation.GetMapping(value="/items", produces="application/json") public String one() {return "one";} @org.springframework.web.bind.annotation.GetMapping(value="/items", produces="application/json") public String two() {return "two";}
 }""")
-            prepared = await prepare(target, generation_manifest=manifest)
-            result = await ProviderSpecDriftValidator().validate_context(
-                prepared.analysis_context()
-            )
+            prepared = await captured_model(target)
+            result = await ProviderSpecDriftValidator().validate(prepared)
             self.assertFalse(result.violations)
             self.assertTrue(any("unique" in c.detail for c in result.coverage))
 
     async def test_custom_mapper_abstains_without_losing_operation_inventory(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             target = Path(directory).resolve() / "source"
-            manifest = self.subject(target)
+            self.subject(target)
             (target / "producer/src/main/java/example/Mapper.java").write_text(
                 "package example; class Mapper { com.fasterxml.jackson.databind.ObjectMapper mapper; }"
             )
-            prepared = await prepare(target, generation_manifest=manifest)
-            result = await ProviderSpecDriftValidator().validate_context(
-                prepared.analysis_context()
-            )
+            prepared = await captured_model(target)
+            result = await ProviderSpecDriftValidator().validate(prepared)
             self.assertFalse(result.violations)
             self.assertTrue(result.coverage)
-            self.assertEqual(prepared.model.rest.endpoints[0].methods, ("GET",))
+            self.assertEqual(prepared.rest.endpoints[0].methods, ("GET",))
 
     async def test_wildcard_mapper_abstains(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             target = Path(directory).resolve() / "source"
-            manifest = self.subject(target)
+            self.subject(target)
             (target / "producer/src/main/java/example/Mapper.java").write_text(
                 "package example; import com.fasterxml.jackson.databind.*; class Mapper { ObjectMapper mapper; }"
             )
-            prepared = await prepare(target, generation_manifest=manifest)
-            self.assertIsNone(prepared.model.rest.endpoints[0].response_type)
-
-    async def test_prepared_scalar_selection_is_revalidated(self):
-        from dataclasses import replace
-
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
-            target = Path(directory).resolve() / "source"
-            manifest = self.subject(target)
-            (target / "producer/src/main/java/example/Mapper.java").write_text(
-                "package example; class Mapper { com.fasterxml.jackson.databind.ObjectMapper mapper; }"
-            )
-            prepared = await prepare(target, generation_manifest=manifest)
-            endpoint = replace(
-                prepared.model.rest.endpoints[0],
-                response_type="java.lang.String",
-                response_media=("application/json",),
-            )
-            prepared.model = replace(
-                prepared.model, rest=replace(prepared.model.rest, endpoints=(endpoint,))
-            )
-            with self.assertRaisesRegex(ValueError, "serializer"):
-                prepared.verify()
+            prepared = await captured_model(target)
+            self.assertIsNone(prepared.rest.endpoints[0].response_type)
 
     def subject(self, target):
         source = target / "producer/src/main/java/example"
@@ -223,38 +167,15 @@ public class Resource {
                 }
             )
         )
-        manifest = target / "generation.json"
-        manifest.write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "services": {
-                        "producer": {
-                            "generator": "autooas",
-                            "framework": "spring",
-                            "sources": ["producer/src/main/java"],
-                            "preparation": "Owned source only; no target build/startup",
-                            "context_path": "/",
-                            "profile": "default",
-                        }
-                    },
-                }
-            )
-        )
-        return manifest
 
     async def test_qualified_real_generator_reports_scalar_documentation_drift(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             root = Path(directory).resolve()
             target = root / "source"
-            manifest = self.subject(target)
+            self.subject(target)
             before = fingerprint(target)
-            prepared = await prepare(
-                target, generation_manifest=manifest, contract_source=ContractSource.GENERATED
-            )
-            result = await ProviderSpecDriftValidator().validate_context(
-                prepared.analysis_context()
-            )
+            prepared = await captured_model(target)
+            result = await ProviderSpecDriftValidator().validate(prepared)
             drift = [
                 v
                 for v in result.violations
@@ -270,14 +191,9 @@ public class Resource {
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             root = Path(directory).resolve()
             target = root / "source"
-            manifest = self.subject(target)
-            prepared = await prepare(
-                target, generation_manifest=manifest, contract_source=ContractSource.GENERATED
-            )
-            prepared.save(root / "prepared")
-            shutil.copytree(target, root / "relocated")
-            loaded = PreparedAnalysis.load(root / "prepared", root / "relocated")
-            self.assertEqual(loaded.model.rest.endpoints, prepared.model.rest.endpoints)
+            self.subject(target)
+            prepared = await captured_model(target)
+            target.rename(root / "relocated")
             with (
                 patch(
                     "orchestrator.core.contracts.generation.generate_autooas",
@@ -288,9 +204,7 @@ public class Resource {
                     side_effect=AssertionError("Reuse native facts"),
                 ),
             ):
-                result = await ProviderSpecDriftValidator().validate_context(
-                    loaded.analysis_context()
-                )
+                result = await ProviderSpecDriftValidator().validate(prepared)
             self.assertEqual(
                 len(
                     [

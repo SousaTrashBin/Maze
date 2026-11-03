@@ -52,13 +52,14 @@ class HumanReportTests(unittest.TestCase):
         out = StringIO()
         TextReporter(width=100).render(report, stream=out)
         text = out.getvalue()
-        self.assertEqual(text.count("╭─"), 2)
-        self.assertEqual(text.count("Distinct mismatch"), 3)
-        self.assertIn("2 more distinct observations", text)
-        self.assertIn("6 more source frames", text)
+        self.assertEqual(text.count("╭─"), 0)
+        self.assertEqual(text.count("Distinct mismatch"), 1)
+        self.assertIn("4 more observations", text)
+        self.assertIn("(+7 more", text)
+        self.assertIn("locations)", text)
         self.assertIn("8 findings", text)
-        self.assertIn("should", text)
-        self.assertIn("Help:", text)
+        self.assertIn("maze:rest-response-compatible", text)
+        self.assertNotIn("Help:", text)
         self.assertNotIn("extra:", text)
         detail = StringIO()
         TextReporter(view=ReportView.DETAILED).render(report, stream=detail)
@@ -140,7 +141,7 @@ class HumanReportTests(unittest.TestCase):
                 )
             )
             output = StringIO()
-            TextReporter(source_root=root).render(report, stream=output)
+            TextReporter(source_root=root, view=ReportView.DETAILED).render(report, stream=output)
             self.assertIn("call();", output.getvalue())
             self.assertNotIn("changed", output.getvalue())
 
@@ -168,7 +169,9 @@ class HumanReportTests(unittest.TestCase):
 
         out = DumbTerminal()
         with patch.dict("os.environ", {"TERM": "dumb", "NO_COLOR": "1"}):
-            TextReporter(use_color=True, width=48).render(report, stream=out)
+            TextReporter(use_color=True, width=48, view=ReportView.DETAILED).render(
+                report, stream=out
+            )
         self.assertNotIn("\033[", out.getvalue())
         self.assertNotIn("│", out.getvalue())
         self.assertNotIn("╭", out.getvalue())
@@ -203,8 +206,11 @@ class HumanReportTests(unittest.TestCase):
         report = AnalysisReport((ValidationResult(validator_name="REST", violations=(finding,)),))
         out = StringIO()
         TextReporter().render(report, stream=out)
-        self.assertIn("7 more source lines", out.getvalue())
-        self.assertIn("line11", out.getvalue())
+        self.assertNotIn("line11", out.getvalue())
+        self.assertIn("Client.java:11", out.getvalue())
+        full = StringIO()
+        TextReporter(view=ReportView.DETAILED).render(report, stream=full)
+        self.assertIn("line11", full.getvalue())
         detailed = MarkdownReporter().render(report, ReportView.DETAILED)
         for i in range(1, 14):
             self.assertIn(f"{i} | line{i}", detailed)
@@ -234,7 +240,11 @@ class HumanReportTests(unittest.TestCase):
         output = AsciiStream()
         TextReporter().render(report, stream=output)
         output.getvalue().encode("ascii")
-        self.assertIn("call()", output.getvalue())
+        self.assertIn("a.py:1", output.getvalue())
+        detail = AsciiStream()
+        TextReporter(view=ReportView.DETAILED).render(report, stream=detail)
+        detail.getvalue().encode("ascii")
+        self.assertIn("call()", detail.getvalue())
         self.assertNotIn("│", output.getvalue())
 
     def test_matching_context_orders_highlighted_lines_deterministically(self) -> None:

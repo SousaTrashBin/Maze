@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "label_provenance": "Hand-authored synthetic Spring/Quarkus source and configuration fragments. Labels follow explicit contract/dependency mutations documented per case; not expert-reviewed deployment labels or dynamic ground truth.",
+  "label_provenance": "Hand-authored synthetic Spring/Quarkus source and configuration fragments. Labels follow explicit contract/dependency mutations documented per case; not expert-reviewed deployment labels or dynamic ground truth. Fixed-stack migration: the four topology fragments retain bounded Code2DFD/unrecognized-component coverage; the HTTP-cycle producer client lacks an upstream recovered root. Finding and edge predicates are unchanged; no detector misses are relabeled.",
   "cases": [
     {
       "id": "spring-rest-clean",
@@ -66,9 +66,18 @@
         "spring",
         "quarkus"
       ],
-      "rationale": "One resolved HTTP edge is acyclic; adding a Quarkus client returning to the Spring consumer forms one directed dependency cycle, without proving runtime deadlock.",
+      "rationale": "One resolved HTTP edge is acyclic; adding a Quarkus client returning to the Spring consumer forms one directed dependency cycle, without proving runtime deadlock. Fixed-stack qualification: native source edges remain the oracle, but Code2DFD has bounded heuristic coverage and no recognized application components in these fragment-only subjects; this does not establish full graph completeness.",
       "expected_findings": [],
-      "expected_coverage": []
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "."
+        },
+        {
+          "reason": "UNSUPPORTED_SOURCE",
+          "file": "."
+        }
+      ]
     },
     {
       "id": "http-topology-cycle",
@@ -78,7 +87,7 @@
         "spring",
         "quarkus"
       ],
-      "rationale": "One resolved HTTP edge is acyclic; adding a Quarkus client returning to the Spring consumer forms one directed dependency cycle, without proving runtime deadlock.",
+      "rationale": "One resolved HTTP edge is acyclic; adding a Quarkus client returning to the Spring consumer forms one directed dependency cycle, without proving runtime deadlock. Fixed-stack qualification: native source edges remain the oracle, but Code2DFD has bounded heuristic coverage and no recognized application components in these fragment-only subjects; this does not establish full graph completeness.",
       "expected_findings": [
         {
           "severity": "WARNING",
@@ -86,7 +95,20 @@
           "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock."
         }
       ],
-      "expected_coverage": []
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "."
+        },
+        {
+          "reason": "UNSUPPORTED_SOURCE",
+          "file": "."
+        },
+        {
+          "reason": "UNSUPPORTED",
+          "file": "producer/src/main/java/Client.java"
+        }
+      ]
     },
     {
       "id": "database-isolated",
@@ -126,9 +148,18 @@
         "spring",
         "quarkus"
       ],
-      "rationale": "An explicitly matched Kafka topic creates one edge; adding a matched reply topic creates one possible cycle. No broker or delivery behavior is exercised.",
+      "rationale": "An explicitly matched Kafka topic creates one edge; adding a matched reply topic creates one possible cycle. No broker or delivery behavior is exercised. Fixed-stack qualification: native source edges remain the oracle, but Code2DFD has bounded heuristic coverage and no recognized application components in these fragment-only subjects; this does not establish full graph completeness.",
       "expected_findings": [],
-      "expected_coverage": []
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "."
+        },
+        {
+          "reason": "UNSUPPORTED_SOURCE",
+          "file": "."
+        }
+      ]
     },
     {
       "id": "kafka-topology-cycle",
@@ -138,7 +169,7 @@
         "spring",
         "quarkus"
       ],
-      "rationale": "An explicitly matched Kafka topic creates one edge; adding a matched reply topic creates one possible cycle. No broker or delivery behavior is exercised.",
+      "rationale": "An explicitly matched Kafka topic creates one edge; adding a matched reply topic creates one possible cycle. No broker or delivery behavior is exercised. Fixed-stack qualification: native source edges remain the oracle, but Code2DFD has bounded heuristic coverage and no recognized application components in these fragment-only subjects; this does not establish full graph completeness.",
       "expected_findings": [
         {
           "severity": "WARNING",
@@ -146,7 +177,16 @@
           "issue": "Cyclic service dependency detected; this does not prove a runtime deadlock."
         }
       ],
-      "expected_coverage": []
+      "expected_coverage": [
+        {
+          "reason": "UNSUPPORTED",
+          "file": "."
+        },
+        {
+          "reason": "UNSUPPORTED_SOURCE",
+          "file": "."
+        }
+      ]
     },
     {
       "id": "rest-unresolved-destination",

@@ -1,0 +1,1 @@
+allprojects { group = 'example'; version = '1'; repositories { mavenCentral() } }

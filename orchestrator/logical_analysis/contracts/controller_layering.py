@@ -1,6 +1,5 @@
-from orchestrator.core.analysis.base_validator import ValidationScope
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
@@ -14,8 +13,6 @@ class ControllerLayeringValidator(ContractAnalysisValidator):
 
     """Declaration-level controller layering candidates."""
 
-    scope = ValidationScope.SERVICE
-
     @property
     def specificity_name(self) -> str:
         return "Controller Layering Candidates"
@@ -24,9 +21,8 @@ class ControllerLayeringValidator(ContractAnalysisValidator):
     def description(self) -> str:
         return "Detects controller repository fields without a detected service/use-case field."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        target = context.target
-        facts = await context.rest()
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        facts = model.rest
         violations = []
         for controller in facts.controllers:
             has_repository = any(
@@ -47,7 +43,10 @@ class ControllerLayeringValidator(ContractAnalysisValidator):
                         line_content="",
                         presentation=FindingPresentation(
                             sources=source_excerpt(
-                                target, controller.file, controller.line, controller.service
+                                model.source_files,
+                                controller.file,
+                                controller.line,
+                                controller.service,
                             ),
                             identity=(
                                 controller.service,

@@ -2,7 +2,8 @@
 
 import asyncio
 
-from orchestrator.core.analysis.base_validator import BaseValidator, TargetPath
+from orchestrator.core.analysis.base_validator import BaseValidator
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.results import ValidationResult
 
 
@@ -18,7 +19,7 @@ class StubValidator(BaseValidator):
     def description(self) -> str:
         return "Test orchestration without an external process."
 
-    async def validate(self, target_dir: TargetPath) -> ValidationResult:
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
         await asyncio.sleep(0)
         if isinstance(self.outcome, BaseException):
             raise self.outcome

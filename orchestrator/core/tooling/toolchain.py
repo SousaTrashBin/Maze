@@ -1,6 +1,6 @@
 """Pinned local analyzer processes with fail-closed output and cancellation handling."""
 
-import asyncio
+import asyncio as asyncio
 import hashlib
 import json
 import os
@@ -10,6 +10,7 @@ from pathlib import Path
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.execution import analyzer_slot
 from orchestrator.core.tooling.java_helpers import java_helper
+from orchestrator.core.tooling.process import capture
 
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / ".tools"
@@ -41,7 +42,7 @@ def tool_command(name: str) -> tuple[str, ...]:
         installation = json.loads((TOOLS / "installation.json").read_text())
         if installation["lock"] != hashlib.sha256(lock_bytes).hexdigest():
             raise ValueError("Tool lock changed")
-        if name in {"javaparser", "smallrye"}:
+        if name == "javaparser":
             lock = json.loads(lock_bytes)
             helper = java_helper(name)
             if installation[helper.source_key] != helper.source_fingerprint(ROOT):
@@ -65,7 +66,7 @@ def tool_command(name: str) -> tuple[str, ...]:
                 ),
                 helper.entry_point,
             )
-        if name in {"code2dfd", "microfreshener"}:
+        if name == "code2dfd":
             directory = TOOLS / name
             executable = directory / ".venv/bin/python"
             if not executable.is_file() or (
@@ -107,35 +108,12 @@ async def run_tool(
     name: str, *args: str, accepted: tuple[int, ...] = (0,), cwd: Path | None = None
 ) -> bytes:
     async with analyzer_slot(name):
-        creation = asyncio.create_task(
-            asyncio.create_subprocess_exec(
-                *tool_command(name),
-                *args,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=cwd,
-            )
+        returncode, stdout = await capture(
+            *tool_command(name), *args, timeout=TIMEOUT_SECONDS, cwd=cwd
         )
-        try:
-            process = await asyncio.shield(creation)
-        except asyncio.CancelledError:
-            process = await creation
-            if process.returncode is None:
-                process.kill()
-            await process.communicate()
-            raise
-        try:
-            stdout, _ = await asyncio.wait_for(process.communicate(), TIMEOUT_SECONDS)
-        except (TimeoutError, asyncio.CancelledError):
-            if process.returncode is None:
-                process.kill()
-            await process.communicate()
-            raise
-        if process.returncode not in accepted:
-            raise ScanError(
-                f"{name} failed with exit code {process.returncode}; analysis is incomplete."
-            )
-        if process.returncode == 100 and not stdout.strip():
+        if returncode not in accepted:
+            raise ScanError(f"{name} failed with exit code {returncode}; analysis is incomplete.")
+        if returncode == 100 and not stdout.strip():
             raise ScanError(
                 f"{name} failed without structured diagnostics; analysis is incomplete."
             )
@@ -151,10 +129,8 @@ def tool_versions() -> tuple[tuple[str, str], ...]:
             "oasdiff",
             "buf",
             "javaparser",
-            "smallrye",
             "code2dfd",
             "autooas",
-            "microfreshener",
         )
     )
 

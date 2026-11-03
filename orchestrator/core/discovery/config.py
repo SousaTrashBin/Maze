@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from orchestrator.core.discovery.deployment import (
     ServiceContext,
     current_context,
 )
+from orchestrator.core.discovery.property_resolution import ResolvedConfiguration
 
 CONFIG_NAMES = frozenset(
     {
@@ -47,6 +49,7 @@ IGNORED_DIRECTORIES = frozenset(
         "ci",
         "pipeline",
         "__pycache__",
+        ".maze-preparation",
     }
 )
 PROPERTY_ASSIGNMENT = re.compile(r"\s*([^:=\s]+)\s*[:=]\s*(.*)")
@@ -88,8 +91,39 @@ def _flatten(data: Any, prefix: str = "") -> Iterator[tuple[str, str]]:
         name = f"{prefix}.{key}" if prefix else str(key)
         if isinstance(value, dict):
             yield from _flatten(value, name)
+        elif isinstance(value, list) and (
+            name in {"spring.config.import", "spring.profiles.active", "spring.profiles.include"}
+            or name.startswith("spring.profiles.group.")
+        ):
+            yield (
+                name,
+                ",".join(value)
+                if all(isinstance(item, str) for item in value)
+                else "${MAZE_UNSUPPORTED_CONFIG}",
+            )
         elif value is not None and not isinstance(value, list):
             yield name, str(value)
+        elif isinstance(value, list) and name.startswith(
+            (
+                "spring.cloud.gateway.routes",
+                "spring.cloud.gateway.default-filters",
+                "spring.cloud.gateway.server.webflux.routes",
+                "spring.cloud.gateway.server.webflux.default-filters",
+            )
+        ):
+            if len(value) > 128:
+                raise ValueError("Gateway configuration list exceeds supported size")
+            for index, item in enumerate(value):
+                indexed = f"{name}[{index}]"
+                if isinstance(item, dict):
+                    yield from _flatten(item, indexed)
+                else:
+                    yield (
+                        indexed,
+                        str(item)
+                        if isinstance(item, (str, int, bool))
+                        else "${MAZE_UNSUPPORTED_CONFIG}",
+                    )
 
 
 def _property_pairs(text: str) -> Iterator[tuple[str, str]]:
@@ -156,82 +190,196 @@ def read_config(directory: TargetPath, *, cache: ExtractionCache | None = None) 
     return {key: next(iter(options)) for key, options in values.items() if len(options) == 1}
 
 
-def selected_config(context: DeploymentContext, service: ServiceContext) -> dict[str, str]:
-    """Resolve the supported local configuration tiers; retain uncertainty as expressions."""
-    values: dict[str, tuple[int, set[str]]] = {}
-    env_spellings: dict[str, set[str]] = {}
+def _selected_documents(
+    path: Path,
+) -> tuple[list[dict[str, str]], list[tuple[str, str]], bool]:
+    """Keep selected-format parsing separate from profile and tier selection."""
+    if path.stat().st_size > 1048576:
+        raise ValueError("Selected configuration exceeds supported size")
+    text = path.read_text()
+    if path.suffix in {".yaml", ".yml"} and any(
+        isinstance(token, (yaml.tokens.AliasToken, yaml.tokens.AnchorToken))
+        for token in yaml.scan(text)
+    ):
+        return [], [], True
+    return configuration_documents(text, path.suffix)
+
+
+def configuration_documents(
+    text: str,
+    suffix: str,
+) -> tuple[list[dict[str, str]], list[tuple[str, str]], bool]:
+    """Parse configuration text without materializing mounted/private inputs on disk."""
     unsupported = False
+    if suffix == ".properties":
+        if any(line.rstrip().endswith("\\") for line in text.splitlines()):
+            unsupported = True
+        documents = [dict(_property_pairs(text))]
+        # Preserve conflicting repeated assignments instead of guessing last-wins.
+        pairs = list(_property_pairs(text))
+    elif suffix in {".yaml", ".yml"}:
+        try:
+            documents = []
+            for document in yaml.load_all(text, Loader=_SelectedLoader):
+                if document is not None and not isinstance(document, dict):
+                    raise ValueError("Runtime YAML configuration must be a mapping")
+                documents.append(dict(_flatten(document)))
+        except yaml.YAMLError as exc:
+            raise ValueError("Malformed selected YAML configuration") from exc
+        pairs = []
+    else:
+        raise ValueError("Unsupported selected configuration format")
+    return documents, pairs, unsupported
+
+
+@dataclass(frozen=True, slots=True)
+class ConfigurationSource:
+    path: str
+    priority: tuple[int, ...] = ()
+    minimum_tier: int = 10
+
+
+def selected_sources(
+    root: Path, service: ServiceContext
+) -> tuple[tuple[ConfigurationSource, ...], bool]:
+    """Resolve literal, source-local Spring imports without reading remote configuration."""
+    from orchestrator.core.discovery.deployment import _local
+
+    sources: list[ConfigurationSource] = []
+    seen: set[str] = set()
+    unsupported = False
+    bootstrap: dict[str, str] = {}
     for relative in service.config_files:
-        path = context.target / relative
-        profiled = path.stem == f"application-{service.profile}"
-        if path.stem not in {"application", f"application-{service.profile}"}:
-            raise ValueError(
-                "Only application and selected-profile configuration files are supported"
-            )
-        if path.suffix == ".properties":
-            if any(line.rstrip().endswith("\\") for line in path.read_text().splitlines()):
-                unsupported = True
-            documents = [dict(_property_pairs(path.read_text()))]
-            # Preserve conflicting repeated assignments instead of guessing last-wins.
-            pairs = list(_property_pairs(path.read_text()))
-        elif path.suffix in {".yaml", ".yml"}:
-            try:
-                documents = []
-                for document in yaml.load_all(path.read_text(), Loader=_SelectedLoader):
-                    if document is not None and not isinstance(document, dict):
-                        raise ValueError("Runtime YAML configuration must be a mapping")
-                    documents.append(dict(_flatten(document)))
-            except yaml.YAMLError as exc:
-                raise ValueError("Malformed selected YAML configuration") from exc
-            pairs = []
-        else:
-            raise ValueError("Unsupported selected configuration format")
+        documents, _, _ = _selected_documents(root / relative)
+        for document in documents:
+            if (
+                document.get("spring.config.activate.on-profile", service.profile)
+                == service.profile
+            ):
+                bootstrap.update(document)
+    environment = dict(service.environment)
+    for key, name in (
+        ("spring.application.name", "SPRING_APPLICATION_NAME"),
+        ("spring.cloud.config.name", "SPRING_CLOUD_CONFIG_NAME"),
+        ("spring.cloud.config.label", "SPRING_CLOUD_CONFIG_LABEL"),
+        ("spring.cloud.config.uri", "SPRING_CLOUD_CONFIG_URI"),
+        ("spring.cloud.config.profile", "SPRING_CLOUD_CONFIG_PROFILE"),
+        ("spring.cloud.config.enabled", "SPRING_CLOUD_CONFIG_ENABLED"),
+        ("spring.cloud.config.discovery.enabled", "SPRING_CLOUD_CONFIG_DISCOVERY_ENABLED"),
+    ):
+        if environment.get(name) is not None:
+            bootstrap[key] = environment[name] or ""
+    from orchestrator.core.discovery.property_resolution import resolve_properties
+
+    bootstrap = resolve_properties(
+        bootstrap
+        | {key: value if value is not None else ABSENT_VALUE for key, value in environment.items()},
+        missing_is_absent=False,
+    ).mapping()
+
+    def visit(relative: str, priority: tuple[int, ...], tier: int, chain: tuple[str, ...]) -> None:
+        nonlocal unsupported
+        if relative in chain or len(chain) >= 32 or len(seen) >= 128:
+            unsupported = True
+            return
+        if relative in seen:
+            return
+        try:
+            path = _local(root, relative)
+        except ValueError:
+            unsupported = True
+            return
+        if not path.is_relative_to(root):
+            unsupported = True
+            return
+        seen.add(relative)
+        sources.append(ConfigurationSource(relative, priority, tier))
+        documents, pairs, limited = _selected_documents(path)
+        unsupported |= limited
+        if service.framework != "spring":
+            return
+        imports = {value for key, value in pairs if key == "spring.config.import"}
+        if len(imports) > 1:
+            unsupported = True
+            return
+        import_index = 0
         for document in documents:
             activation = document.get(
                 "spring.config.activate.on-profile", document.get("spring.profiles")
             )
-            if activation is not None:
-                if not re.fullmatch(r"[\w-]+", activation):
-                    unsupported = True
+            if activation is not None and activation != service.profile:
+                continue
+            parent_tier = max(tier, 20 if activation else 10)
+            for entry in document.get("spring.config.import", "").split(","):
+                if not entry:
                     continue
-                if activation != service.profile:
-                    continue
-            for key, value in pairs if path.suffix == ".properties" else document.items():
-                tier = 30 if profiled else 20 if activation else 10
-                if key.startswith("%"):
-                    profile, separator, key = key[1:].partition(".")
-                    if not separator or not re.fullmatch(r"[\w-]+", profile):
+                entry = entry.strip()
+                optional = entry.startswith("optional:")
+                if optional:
+                    entry = entry.removeprefix("optional:")
+                if entry.startswith("configserver:"):
+                    enabled = bootstrap.get("spring.cloud.config.enabled", "true")
+                    if enabled == "false":
+                        continue
+                    if (
+                        enabled != "true"
+                        or bootstrap.get("spring.cloud.config.discovery.enabled", "false")
+                        != "false"
+                        or bootstrap.get("spring.cloud.config.profile", service.profile)
+                        != service.profile
+                    ):
                         unsupported = True
                         continue
-                    if profile != service.profile:
-                        continue
-                    tier = 30 if profiled else 20
-                spelling = re.sub(r"[^A-Za-z0-9]", "_", key).upper()
-                if service.framework == "quarkus":
-                    key = key.replace('"', "")
-                env_spellings.setdefault(key, set()).add(spelling)
-                if key in {
-                    "spring.config.import",
-                    "spring.config.location",
-                    "spring.config.additional-location",
-                    "quarkus.config.locations",
-                    "quarkus.config.profile.parent",
-                }:
                     unsupported = True
+                    continue
+                if entry.startswith("classpath:"):
+                    base = root / service.root / "src/main/resources"
+                    entry = entry.removeprefix("classpath:").lstrip("/")
+                elif entry.startswith("file:"):
+                    base = root / service.root
+                    entry = entry.removeprefix("file:")
+                else:
+                    base = path.parent
                 if (
-                    key in {"spring.profiles.active", "quarkus.profile"}
-                    and value != service.profile
+                    not entry
+                    or any(c in entry for c in ("$", "*", "?", ":", "\\"))
+                    or Path(entry).is_absolute()
+                    or ".." in Path(entry).parts
                 ):
                     unsupported = True
-                previous = values.get(key)
-                if previous is None or tier > previous[0]:
-                    values[key] = (tier, {value})
-                elif tier == previous[0]:
-                    previous[1].add(value)
-    config = {
-        key: next(iter(options)) if len(options) == 1 else "${MAZE_CONFLICT}"
-        for key, (_, options) in values.items()
-    }
+                    continue
+                imported = base / entry
+                if not imported.is_file():
+                    unsupported |= not optional
+                    continue
+                import_index += 1
+                order = (*priority, import_index)
+                imported_relative = imported.relative_to(root).as_posix()
+                visit(imported_relative, (*order, 0), parent_tier, (*chain, relative))
+                profiled = imported.with_stem(imported.stem + "-" + service.profile)
+                if profiled.is_file():
+                    visit(
+                        profiled.relative_to(root).as_posix(),
+                        (*order, 1),
+                        max(parent_tier, 30),
+                        (*chain, relative),
+                    )
+
+    for relative in service.config_files:
+        path = root / relative
+        if path.stem not in {"application", f"application-{service.profile}"}:
+            raise ValueError(
+                "Only application and selected-profile configuration files are supported"
+            )
+        visit(relative, (), 30 if path.stem != "application" else 10, ())
+    return tuple(sources), unsupported
+
+
+def _apply_selected_environment(
+    config: dict[str, str], env_spellings: dict[str, set[str]], service: ServiceContext
+) -> bool:
+    """Apply only reviewed environment inputs and report unsupported sources."""
+    unsupported = False
     environment = dict(service.environment)
     used_environment: set[str] = set()
     for key in tuple(config):
@@ -264,7 +412,130 @@ def selected_config(context: DeploymentContext, service: ServiceContext) -> dict
             config[key] = selected_value
         elif key not in config:
             config[key] = ABSENT_VALUE
-    config["maze.selected-context"] = "true"
+    return unsupported
+
+
+def selected_properties(
+    context: DeploymentContext, service: ServiceContext
+) -> ResolvedConfiguration:
+    """Resolve the supported local configuration tiers; retain uncertainty as expressions."""
+    values: dict[str, tuple[tuple[int, tuple[int, ...]], set[str]]] = {}
+    env_spellings: dict[str, set[str]] = {}
+    property_origins: dict[str, set[str]] = {}
+    sources, unsupported = selected_sources(context.target, service)
+    for source in sources:
+        path = context.target / source.path
+        profiled = path.stem == f"application-{service.profile}"
+        documents, pairs, file_unsupported = _selected_documents(path)
+        if file_unsupported:
+            unsupported = True
+        for document in documents:
+            activation = document.get(
+                "spring.config.activate.on-profile", document.get("spring.profiles")
+            )
+            if activation is not None:
+                if not re.fullmatch(r"[\w-]+", activation):
+                    unsupported = True
+                    continue
+                if activation != service.profile:
+                    continue
+            for key, value in pairs if path.suffix == ".properties" else document.items():
+                tier = max(source.minimum_tier, 30 if profiled else 20 if activation else 10)
+                if key.startswith("%"):
+                    profile, separator, key = key[1:].partition(".")
+                    if not separator or not re.fullmatch(r"[\w-]+", profile):
+                        unsupported = True
+                        continue
+                    if profile != service.profile:
+                        continue
+                    tier = max(source.minimum_tier, 30 if profiled else 20)
+                spelling = re.sub(r"[^A-Za-z0-9]", "_", key).upper()
+                if service.framework == "quarkus":
+                    key = key.replace('"', "")
+                env_spellings.setdefault(key, set()).add(spelling)
+                if (
+                    key
+                    in {
+                        "spring.config.location",
+                        "spring.config.name",
+                        "spring.config.additional-location",
+                        "spring.profiles.include",
+                        "quarkus.config.locations",
+                        "quarkus.config.profile.parent",
+                    }
+                    or key.startswith("spring.profiles.group.")
+                    or key == "spring.config.import"
+                    and service.framework != "spring"
+                ):
+                    unsupported = True
+                priority = (tier, source.priority)
+                previous = values.get(key)
+                if previous is None or priority > previous[0]:
+                    values[key] = (priority, {value})
+                    property_origins[key] = {source.path}
+                elif priority == previous[0]:
+                    previous[1].add(value)
+                    property_origins[key].add(source.path)
+    config = {
+        key: next(iter(options)) if len(options) == 1 else "${MAZE_CONFLICT}"
+        for key, (_, options) in values.items()
+    }
+    if _apply_selected_environment(config, env_spellings, service):
+        unsupported = True
+    if any(
+        config.get(key, service.profile) != service.profile
+        for key in ("spring.profiles.active", "quarkus.profile")
+    ):
+        unsupported = True
+    from orchestrator.core.discovery.property_resolution import resolve_properties
+
+    environment = dict(service.environment)
+    opaque_runtime = any(
+        environment.get(key) is not None
+        for key in {
+            "JAVA_TOOL_OPTIONS",
+            "JDK_JAVA_OPTIONS",
+            "JAVA_OPTS",
+            "JAVA_OPTIONS",
+            "SPRING_APPLICATION_JSON",
+        }
+    )
+    unsupported |= opaque_runtime
+    known_environment = {
+        key
+        for key in config
+        if not opaque_runtime and (service.framework == "spring" or not unsupported)
+        if any(
+            name in dict(service.environment) and dict(service.environment)[name] is not None
+            for name in environment_spellings(key, service.framework)
+        )
+    }
+    private: dict[str, str | None] = {
+        key: value if not unsupported or key in known_environment else None
+        for key, value in config.items()
+    }
+    origins = {
+        key: tuple(
+            sorted(
+                "environment:" + name
+                for name in environment_spellings(key, service.framework)
+                if environment.get(name) is not None
+            )
+        )
+        if key in known_environment
+        else tuple(sorted(property_origins.get(key, set())))
+        for key in private
+    }
+    return resolve_properties(
+        private, unknown_sources=unsupported, missing_is_absent=False, origins=origins
+    )
+
+
+def selected_config(context: DeploymentContext, service: ServiceContext) -> dict[str, str]:
+    result = selected_properties(context, service)
+    config = result.mapping()
+    # The legacy notice remains readable; consumers use property-local states.
+    unsupported = result.unknown_sources
     if unsupported:
         config["maze.unsupported-config"] = "true"
     return config

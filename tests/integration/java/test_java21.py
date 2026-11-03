@@ -3,80 +3,48 @@
 import json
 import shutil
 import unittest
-from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
-from orchestrator.core.analysis.policy import ExtractionMode
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.models import HttpReceiverKind
-from orchestrator.core.tooling.java_helpers import JavaHelper
-from orchestrator.core.tooling.toolchain import ROOT, run_tool
+from orchestrator.core.tooling.toolchain import run_tool
 from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.ingestion import build_application_model as prepare
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.identity import rules_fingerprint
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.applications import microservices
 from tests.support.environment import require_semgrep
 
 
 def java21_subject(target, framework):
+    if framework == "quarkus":
+        pom = target / "payments/pom.xml"
+        pom.write_text(
+            pom.read_text().replace(
+                "</project>",
+                "<dependencies><dependency><groupId>io.quarkus</groupId><artifactId>quarkus-rest-jackson</artifactId></dependency></dependencies></project>",
+            )
+        )
     for source in target.rglob("*.java"):
         source.unlink()
     sources = {
-        "orders/src/main/java/sample/Payload.java": """package sample;
-public record Payload(String value) {}
-""",
-        "orders/src/main/java/sample/Parent.java": """package sample;
-public class Parent extends org.springframework.web.client.RestTemplate {
-    String label(Object input) {
-        return switch (input) {
-            case Payload(String value) when !value.isEmpty() -> value;
-            default -> "";
-        };
-    }
-}
-""",
-        "orders/src/main/java/sample/Child.java": """package sample;
-public class Child extends Parent {}
-""",
-        "orders/src/main/java/sample/Client.java": """package sample;
-class Client {
-    Child rest;
-    String fetch(Object input) {
-        if (input instanceof Payload(String value)) {
-            for (int i = 0; i < 2; i++) {
-                rest.getForObject("http://payments/api/items", String.class);
-            }
-        }
-        return "";
-    }
-}
-""",
+        "orders/src/main/java/sample/Payload.java": "package sample;\npublic record Payload(String value) {}\n",
+        "orders/src/main/java/sample/Parent.java": 'package sample;\npublic class Parent extends org.springframework.web.client.RestTemplate {\n    String label(Object input) {\n        return switch (input) {\n            case Payload(String value) when !value.isEmpty() -> value;\n            default -> "";\n        };\n    }\n}\n',
+        "orders/src/main/java/sample/Child.java": "package sample;\npublic class Child extends Parent {}\n",
+        "orders/src/main/java/sample/Client.java": 'package sample;\nclass Client {\n    Child rest;\n    String fetch(Object input) {\n        if (input instanceof Payload(String value)) {\n            for (int i = 0; i < 2; i++) {\n                rest.getForObject("http://payments/api/items", String.class);\n            }\n        }\n        return "";\n    }\n}\n',
     }
     annotations, mapping = (
         (
-            "@org.springframework.web.bind.annotation.RestController\n"
-            '@org.springframework.web.bind.annotation.RequestMapping("/api")',
+            '@org.springframework.web.bind.annotation.RestController\n@org.springframework.web.bind.annotation.RequestMapping("/api")',
             '@org.springframework.web.bind.annotation.GetMapping("/items")',
         )
         if framework == "spring"
         else ('@jakarta.ws.rs.Path("/api")', '@jakarta.ws.rs.GET @jakarta.ws.rs.Path("/items")')
     )
-    sources["payments/src/main/java/Provider.java"] = f"""{annotations}
-class Provider {{
-    {mapping}
-    public String read(Object input) {{
-        return switch (input) {{
-            case String value when !value.isEmpty() -> value;
-            case null -> "";
-            default -> "";
-        }};
-    }}
-}}
-"""
+    sources["payments/src/main/java/Provider.java"] = (
+        f'{annotations}\nclass Provider {{\n    {mapping}\n    public String read(Object input) {{\n        return switch (input) {{\n            case String value when !value.isEmpty() -> value;\n            case null -> "";\n            default -> "";\n        }};\n    }}\n}}\n'
+    )
     for relative, text in sources.items():
         path = target / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -132,7 +100,6 @@ class Java21Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((endpoint.service, endpoint.paths), ("payments", ("/api/items",)))
                 self.assertEqual(endpoint.line, 4 if framework == "spring" else 3)
                 self.assertFalse(endpoint.uncertain)
-                # The original single-argument helper boundary uses the same grammar.
                 direct = json.loads(await run_tool("javaparser", str(target / "orders")))
                 self.assertFalse(any("problem" in dto for dto in direct["dtos"]))
                 self.assertEqual(direct["http_calls"][0]["receiver"], "supported")
@@ -155,19 +122,16 @@ class Java21Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(facts.dtos)
                 self.assertFalse(facts.http_calls)
 
-    async def test_java21_preparation_survives_relocation_and_reuses_facts(self):
+    async def test_java21_model_reuses_facts_after_source_removal(self):
         require_semgrep()
         for framework in ("spring", "quarkus"):
             with self.subTest(framework=framework), microservices() as target:
                 java21_subject(target, framework)
-                prepared = await prepare(target, extraction_mode=ExtractionMode.NATIVE)
-                self.assertIn(("orders", "payments"), prepared.model.edges)
-                artifact = target.parent / "java21.json"
-                prepared.save(artifact)
-                relocated = target.parent / "relocated"
-                shutil.copytree(target, relocated)
-                restored = PreparedAnalysis.load(artifact, relocated)
-                self.assertEqual(restored.model, prepared.model)
+                prepared = await prepare(target)
+                self.assertIn(("orders", "payments"), prepared.edges)
+                expected = await analyze(prepared, Pillar.LOGICAL)
+                shutil.rmtree(target)
+                self.assertFalse(target.exists())
                 with (
                     patch(
                         "orchestrator.core.tooling.semgrep._scan",
@@ -178,7 +142,8 @@ class Java21Tests(unittest.IsolatedAsyncioTestCase):
                         new=AsyncMock(side_effect=AssertionError("reran extractor")),
                     ),
                 ):
-                    report = await analyze(restored, Pillar.LOGICAL)
+                    report = await analyze(prepared, Pillar.LOGICAL)
+                self.assertEqual(report.to_dict(), expected.to_dict())
                 rest = next(
                     r
                     for r in report.analysis.results
@@ -187,21 +152,3 @@ class Java21Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(rest.violations)
                 self.assertFalse(rest.failure_reason)
                 self.assertFalse(any("could not parse" in c.detail for c in rest.coverage))
-                old_root = target.parent / "old-extractor"
-                shutil.copytree(ROOT / "tools/java", old_root / "tools/java")
-                factory = old_root / "tools/java/src/main/java/maze/facts/JavaParserFactory.java"
-                factory.write_text(
-                    factory.read_text().replace("LanguageLevel.JAVA_21", "LanguageLevel.JAVA_17")
-                )
-                original_sources = JavaHelper.sources
-                with patch.object(
-                    JavaHelper,
-                    "sources",
-                    lambda helper, root, sources=original_sources, copied_root=old_root: sources(
-                        helper, copied_root
-                    ),
-                ):
-                    old_fingerprint = rules_fingerprint()
-                stale = replace(restored, rule_fingerprint=old_fingerprint)
-                with self.assertRaisesRegex(ValueError, "Prepared rules changed"):
-                    stale.verify()

@@ -6,24 +6,21 @@ import os
 import shutil
 import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 from orchestrator.core.contracts.generation import (
-    ContractSource,
     GenerationEngine,
     generate_contracts,
 )
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.integrations.autooas import generate_autooas
+from orchestrator.core.source import source_identity as fingerprint
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import TOOLS, tool_command
 from orchestrator.pipeline.analysis import analyze
+from orchestrator.pipeline.ingestion import build_application_model
 from orchestrator.pipeline.models import Pillar
-from orchestrator.pipeline.preparation.coordinator import prepare
-from orchestrator.pipeline.preparation.identity import fingerprint
-from orchestrator.pipeline.preparation.models import PreparedAnalysis
 from tests.support.applications import autooas_subject as subject
 from tests.support.environment import tool_environment
 
@@ -67,68 +64,47 @@ class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
             base = Path(temporary).resolve()
             target = base / "source"
-            manifest = subject(target)
+            subject(target)
             before = fingerprint(target)
-            prepared = await prepare(
-                target,
-                generation_manifest=manifest,
-                contract_source=ContractSource.GENERATED,
-                use_code2dfd=True,
-            )
+            model = await build_application_model(target)
             self.assertEqual(fingerprint(target), before)
-            self.assertIsNotNone(prepared.model.architecture)
-            generated = prepared.model.generated_contracts
-            self.assertEqual({c.service for c in generated}, {"spring", "quarkus"})
+            self.assertIsNotNone(model.architecture)
+            generated = model.generated_contracts
+            self.assertEqual({contract.service for contract in generated}, {"spring", "quarkus"})
             for contract in generated:
                 self.assertIs(contract.engine, GenerationEngine.AUTOOAS)
                 self.assertTrue(contract.coverage)
                 schemas = contract.decode()["components"]["schemas"]
                 self.assertIn("items", schemas["Payload"]["properties"])
                 self.assertIn("count", schemas["Item"]["properties"])
-            quarkus = next(c for c in generated if c.service == "quarkus").decode()
+            quarkus = next(
+                contract for contract in generated if contract.service == "quarkus"
+            ).decode()
             self.assertEqual(quarkus["servers"], [{"url": "/edge/v1"}])
-            response = quarkus["paths"]["/items"]["get"]["responses"]["200"]
             self.assertEqual(
-                response["content"]["application/json"]["schema"]["$ref"],
+                quarkus["paths"]["/items"]["get"]["responses"]["200"]["content"][
+                    "application/json"
+                ]["schema"]["$ref"],
                 "#/components/schemas/Payload",
             )
-            self.assertTrue(any(c.service == "spring" for c in prepared.model.contracts))
-            selected = prepared.validator_cache().specs[target]["spring"]["paths"]
-            self.assertIn("/items", selected)
-            self.assertNotIn("/legacy", selected)
-            prepared.save(base / "prepared")
-            shutil.copytree(target, base / "relocated")
-            loaded = PreparedAnalysis.load(base / "prepared", base / "relocated")
-            self.assertEqual(loaded.model.generated_contracts, generated)
-            self.assertEqual(loaded.preparation_fingerprint, prepared.preparation_fingerprint)
+            self.assertTrue(any(contract.service == "spring" for contract in model.contracts))
+            shutil.rmtree(target)
             with patch(
                 "orchestrator.core.contracts.generation.generate_autooas",
-                side_effect=AssertionError("Analysis must reuse prepared evidence"),
+                side_effect=AssertionError("Analysis must use captured evidence"),
             ):
-                report = await analyze(loaded, Pillar.LOGICAL)
+                report = await analyze(model, Pillar.LOGICAL)
             assert report.analysis is not None
             rest = next(
-                r for r in report.analysis.results if r.check_id == "contract.rest_compatibility"
+                result
+                for result in report.analysis.results
+                if result.check_id == "contract.rest_compatibility"
             )
-            issues = " ".join(v.issue for v in rest.violations)
+            issues = " ".join(finding.issue for finding in rest.violations)
             self.assertIn("spring", issues)
             self.assertIn("quarkus", issues)
             self.assertIn("/missing", issues)
-            self.assertTrue(any("AutoOAS" in c.detail for c in rest.coverage))
-            for damaged in (
-                replace(generated[0], generator="wrong"),
-                replace(generated[0], profile="other"),
-                replace(generated[0], coverage=()),
-            ):
-                with self.subTest(damaged=damaged.profile), self.assertRaises(ValueError):
-                    replace(
-                        loaded,
-                        model=replace(loaded.model, generated_contracts=(damaged, *generated[1:])),
-                    ).verify()
-            declared = replace(loaded, contract_source=ContractSource.DECLARED)
-            self.assertIn(
-                "/legacy", declared.validator_cache().specs[base / "relocated"]["spring"]["paths"]
-            )
+            self.assertTrue(any("AutoOAS" in issue.detail for issue in rest.coverage))
 
     async def test_invalid_source_ownership_failure_timeout_and_cancellation(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -16,7 +16,6 @@ from orchestrator.core.rules import is_rule_id
 class Detector(StrEnum):
     HARDCODED_ENDPOINTS = "hardcoded_endpoints"
     PROVIDER_DRIFT = "provider_spec_drift"
-    MICROFRESHENER_WOBBLY = "microfreshener-wobbly"
     REST = "rest"
     GRPC = "grpc"
     CYCLE = "cycle"
@@ -59,7 +58,6 @@ class LabeledCase:
     coverage: tuple[ExpectedCoverage, ...]
     rationale: str
     frameworks: tuple[str, ...]
-    generation_manifest: str | None = None
     deployment_context: str | None = None
     dependencies: tuple[ExpectedDependency, ...] | None = None
     unresolved: tuple[ExpectedUnresolved, ...] | None = None
@@ -162,7 +160,6 @@ def load_manifest(path: Path) -> Dataset:
                 tuple(coverage),
                 rationale,
                 frameworks,
-                _input(target, row.get("generation_manifest")),
                 _input(target, row.get("deployment_context")),
                 dependencies,
                 unresolved,

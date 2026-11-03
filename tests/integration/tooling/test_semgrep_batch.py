@@ -6,12 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.analysis.cache import ExtractionCache, extraction_scope
-from orchestrator.core.analysis.policy import ExtractionMode
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.source import rule_path
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.semgrep import run_semgrep, run_semgrep_many
-from orchestrator.pipeline.preparation.coordinator import prepare
+from orchestrator.pipeline.ingestion import build_application_model as prepare
 from tests.support.applications import autooas_subject, microservices
 from tests.support.environment import tool_environment
 
@@ -35,23 +34,14 @@ class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_parallel_preparation_retains_exact_model_and_artifact_identity(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
             root = Path(directory).resolve() / "source"
-            manifest = autooas_subject(root)
+            autooas_subject(root)
             preparations = []
             for workers in (1, 3):
                 with patch.dict(
                     os.environ, {"MAZE_ANALYZER_WORKERS": str(workers), "MAZE_SEMGREP_JOBS": "1"}
                 ):
-                    preparations.append(
-                        await prepare(
-                            root,
-                            generation_manifest=manifest,
-                            extraction_mode=ExtractionMode.NATIVE,
-                        )
-                    )
-            self.assertEqual(preparations[0].model, preparations[1].model)
-            self.assertEqual(
-                preparations[0].preparation_fingerprint, preparations[1].preparation_fingerprint
-            )
+                    preparations.append(await prepare(root))
+            self.assertEqual(preparations[0], preparations[1])
 
     async def test_batch_matches_individual_scans_and_populates_cache(self):
         rules = tuple(
@@ -61,10 +51,7 @@ class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             separate = {rule.name: await run_semgrep(target, rule) for rule in rules}
             cache = ExtractionCache(target)
-            with extraction_scope(cache):
-                await run_semgrep_many(target, rules, cache=cache)
-                self.assertEqual(cache.scans, separate)
-                for rule in rules:
-                    self.assertIs(
-                        await run_semgrep(target, rule, cache=cache), cache.scans[rule.name]
-                    )
+            await run_semgrep_many(target, rules, cache=cache)
+            self.assertEqual(cache.scans, separate)
+            for rule in rules:
+                self.assertIs(await run_semgrep(target, rule, cache=cache), cache.scans[rule.name])

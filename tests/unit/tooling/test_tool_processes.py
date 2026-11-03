@@ -50,3 +50,34 @@ class ToolProcessTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(asyncio.CancelledError if cancel else TimeoutError):
                     await task
             self.assertIsNotNone(children[0].returncode)
+
+    async def test_cancellation_during_creation_reaps_the_child(self):
+        create = asyncio.create_subprocess_exec
+        children = []
+        created = asyncio.Event()
+        release = asyncio.Event()
+
+        async def spawn(*args, **kwargs):
+            child = await create(*args, **kwargs)
+            children.append(child)
+            created.set()
+            await release.wait()
+            return child
+
+        with (
+            patch(
+                "orchestrator.core.tooling.toolchain.tool_command",
+                return_value=(sys.executable, "-c", "import time; time.sleep(60)"),
+            ),
+            patch(
+                "orchestrator.core.tooling.toolchain.asyncio.create_subprocess_exec",
+                side_effect=spawn,
+            ),
+        ):
+            task = asyncio.create_task(run_tool("analyzer-probe"))
+            await created.wait()
+            task.cancel()
+            release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertIsNotNone(children[0].returncode)

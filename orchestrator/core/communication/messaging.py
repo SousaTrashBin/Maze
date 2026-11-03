@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.discovery.property_resolution import configuration_barrier
 from orchestrator.core.discovery.resolution import expand
 from orchestrator.core.java.models import JavaMessage
 
@@ -30,7 +31,7 @@ class _Binding:
 
 
 def _resolve(value: str | None, config: dict[str, str]) -> str | None:
-    if value is None or "maze.unsupported-config" in config:
+    if value is None or configuration_barrier(config):
         return None
     value = expand(config, value)
     return None if any(token in value for token in ("${", "#{")) else value.strip()

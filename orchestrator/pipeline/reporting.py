@@ -1,117 +1,138 @@
-"""Reports are CLI artifacts, not GitHub-specific orchestration logic."""
+"""One JSON, text and Markdown report; rendering never inspects target files."""
 
 import json
-import sys
+from collections.abc import Mapping, Sequence
 from io import StringIO
 from pathlib import Path
 from typing import TextIO
 
-from orchestrator.pipeline.models import GateDecision, PillarReport
+from orchestrator.pipeline.models import GateDecision, Pillar, PillarReport, PillarStatus
+from orchestrator.reporting.explanations import report_summary
 from orchestrator.reporting.grouping import ReportView
-from orchestrator.reporting.markdown import MarkdownReporter, SourceLinks, code, prose
+from orchestrator.reporting.markdown import MarkdownReporter, prose
 from orchestrator.reporting.terminal import TextReporter
 
 
-def render_pillar(
-    report: PillarReport,
+def render_run(
+    reports: Sequence[PillarReport],
+    decision: GateDecision,
     *,
-    stream: TextIO | None = None,
-    source_root: Path | None = None,
-    view: ReportView = ReportView.OVERVIEW,
-    use_color: bool = False,
+    reporter: TextReporter,
+    stream: TextIO,
+    policy_mode: str,
+    output: Path,
+    target_name: str,
 ) -> None:
-    """Share the Rich layout between saved plain text and interactive pipeline output."""
-    stream = sys.stdout if stream is None else stream
-    reporter = TextReporter(
-        source_root=source_root,
-        view=view,
-        use_color=use_color,
-        heading=f"MAZE {report.pillar} analysis",
-        outcome=f"Reported outcome: {report.status}",
+    reporter._rule("MAZE · " + target_name, stream)
+    logical = next((r for r in reports if r.pillar is Pillar.LOGICAL), None)
+    reporter._line(
+        "Run         "
+        + (
+            "Incomplete"
+            if decision.operational_failure
+            or any(r.status is PillarStatus.INCOMPLETE for r in reports)
+            else "Completed"
+        ),
+        stream,
+        style="bold",
     )
-    if report.analysis:
-        reporter.render(report.analysis, stream=stream)
-    else:
-        reporter.render_unimplemented(
-            f"{report.pillar}: {report.status}",
-            report.reason or "No analyzer is available.",
-            stream=stream,
+    reporter._line("Basis       Captured source; runtime deployment unverified", stream)
+    reporter._line(
+        "Coverage    "
+        + ("No recorded gaps" if all(r.coverage_complete for r in reports) else "Partial"),
+        stream,
+    )
+    reporter._line(
+        "Logical coverage    "
+        + ("No recorded gaps" if logical and logical.coverage_complete else "Partial"),
+        stream,
+    )
+    reporter._line(
+        "Gate        " + ("Allowed" if decision.allowed else "Blocked"),
+        stream,
+        style="bold",
+    )
+    reporter._line(
+        "Enforcement " + ("Off — report mode" if policy_mode == "report" else "On — enforce"),
+        stream,
+    )
+    for reason in decision.reasons:
+        reporter._line(reason, stream, indent="  ", style="yellow")
+    reporter._line("Pillars", stream, style="bold")
+    for report in reports:
+        reporter._line(f"  {report.pillar.value:<10} {report.status.value}", stream)
+        if report.reason:
+            reporter._line(report.reason, stream, indent="    ", style="dim")
+    if logical and logical.analysis is not None:
+        from orchestrator.reporting.grouping import issue_groups
+
+        reporter._line(
+            "Findings    "
+            + report_summary(logical.analysis, len(issue_groups(logical.analysis))).counts,
+            stream,
         )
+        reporter.render(
+            logical.analysis, stream=stream, include_summary=False, include_footer=False
+        )
+    reporter._line("Reports     " + str(output), stream)
 
 
-def write_pillar(
-    report: PillarReport,
+def write_report(
+    reports: Sequence[PillarReport],
+    decision: GateDecision,
     directory: Path,
     *,
-    source_root: Path | None = None,
+    target_name: str,
+    tool_versions: Mapping[str, str] | None = None,
     view: ReportView = ReportView.OVERVIEW,
+    policy_mode: str = "enforce",
 ) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "report.json").write_text(json.dumps(report.to_dict(), indent=2) + "\n")
-    summary = f"## {prose(report.sample)}: {report.pillar}\n\nStatus: **{report.status}**\n\n"
-    context = (
-        f"Source revision: {code(report.source_revision)}\n\n"
-        f"Affected-service scope: {prose(', '.join(report.affected_services) or 'not supplied')}\n\n"
+    logical = next((r for r in reports if r.pillar is Pillar.LOGICAL), None)
+    payload = {
+        "schema_version": 1,
+        "target": target_name,
+        "analysis_complete": bool(
+            logical
+            and logical.status in {PillarStatus.PASSED, PillarStatus.FAILED}
+            and not decision.operational_failure
+        ),
+        "coverage_complete": bool(logical and logical.coverage_complete),
+        "policy_mode": policy_mode,
+        "tool_versions": dict(tool_versions or {}),
+        "decision": decision.to_dict(),
+        "reports": [r.to_dict() for r in reports],
+    }
+    (directory / "report.json").write_text(json.dumps(payload, indent=2) + "\n")
+    text = StringIO()
+    render_run(
+        reports,
+        decision,
+        reporter=TextReporter(view=view),
+        stream=text,
+        policy_mode=policy_mode,
+        output=directory,
+        target_name=target_name,
     )
-    if report.deployment_context_name:
-        context += (
-            f"Selected deployment: {prose(report.deployment_context_name)}\n\n"
-            f"Deployment fingerprint: {code(report.deployment_context_fingerprint or '')}\n\n"
-        )
-    if report.analysis_settings:
-        context += (
-            f"Chain length: {report.analysis_settings.chain_length}; "
-            f"hub degree: {report.analysis_settings.hub_degree}.\n\n"
-            f"Settings fingerprint: `{report.analysis_settings.fingerprint}`\n\n"
-        )
-    rendered: dict[ReportView, str] = {}
-    for selected in ReportView:
-        output = StringIO()
-        render_pillar(report, source_root=source_root, view=selected, stream=output)
-        rendered[selected] = output.getvalue()
-    (directory / "report.txt").write_text(rendered[view])
-    (directory / "detailed.txt").write_text(rendered[ReportView.DETAILED])
-    (directory / "debug.txt").write_text(rendered[ReportView.DEBUG])
-    markdown = MarkdownReporter(
-        source_root, SourceLinks.discover(source_root, report.source_revision)
-    )
-    if report.analysis:
-        summary += markdown.render(report.analysis, include_outcome=False)
-    else:
-        summary += f"{prose(report.reason or 'No analysis available.')}\n\nAnalysis completeness: unimplemented; metrics: null.\n"
-    summary += "\n<details>\n<summary>Report context</summary>\n\n" + context + "\n</details>\n"
-    if report.analysis:
-        summary += "\n<details>\n<summary>All findings — detailed view</summary>\n\n"
-        summary += markdown.render(report.analysis, ReportView.DETAILED) + "\n</details>\n"
-        summary += (
-            "\n<details>\n<summary>Debug — check statuses, coverage and tool messages</summary>\n\n"
-        )
-        summary += markdown.render(report.analysis, ReportView.DEBUG) + "\n</details>\n"
-    summary += "\nFull evidence: [report.json](report.json). Saved views: [detailed.txt](detailed.txt), [debug.txt](debug.txt).\n"
-    (directory / "summary.md").write_text(summary)
-
-
-def write_decision(decision: GateDecision, directory: Path, reports: list[dict]) -> None:
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / "unified.json").write_text(
-        json.dumps(
-            {"schema_version": 1, "decision": decision.to_dict(), "reports": reports}, indent=2
-        )
-        + "\n"
-    )
+    (directory / "report.txt").write_text(text.getvalue())
     summary = (
-        "# Unified static gate\n\n"
-        f"Decision: **{'PASS' if decision.allowed else 'BLOCKED'}**\n\n"
-        f"Implemented coverage: {', '.join(decision.to_dict()['coverage']) or 'none'}.\n\n"
-        "Security/energy NOT_IMPLEMENTED is partial coverage, not a passing analysis.\n\n"
-        + "\n".join(f"- {reason}" for reason in decision.reasons)
-        + "\n"
+        "# MAZE · "
+        + prose(target_name)
+        + "\n\n"
+        + f"Decision: **{'PASS' if decision.allowed else 'BLOCKED'}**. "
+        + f"Enforcement: **{policy_mode}**.\n\n"
+        + "Analysis uses captured source; runtime deployment is unverified.\n\n"
+        + "| Pillar | Status |\n| --- | --- |\n"
+        + "".join(f"| {r.pillar.value} | {r.status.value} |\n" for r in reports)
+        + "\nSecurity and energy are NOT_IMPLEMENTED; their metrics are null.\n\n"
     )
-    # Link the shared pillar summaries rather than replacing issue groups with gate counts.
-    for report in sorted(
-        reports, key=lambda r: (str(r.get("sample", "")), str(r.get("pillar", "")))
-    ):
-        pillar = report.get("pillar")
-        if pillar in {"logical", "security", "energy"}:
-            summary += f"\n{report.get('sample')}: {pillar} **{report.get('status')}** — see the {pillar} `summary.md` for every issue group and expandable evidence.\n"
+    for reason in decision.reasons:
+        summary += "- " + prose(reason) + "\n"
+    if logical and logical.reason:
+        summary += "\n" + prose(logical.reason) + "\n"
+    if logical and logical.analysis is not None:
+        summary += "\n" + MarkdownReporter().render(logical.analysis, view)
+    summary += (
+        "\nFull structured evidence: [report.json](report.json). Text: [report.txt](report.txt).\n"
+    )
     (directory / "summary.md").write_text(summary)

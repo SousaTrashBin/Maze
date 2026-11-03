@@ -4,10 +4,9 @@ import re
 from pathlib import Path
 from typing import Any
 
+from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.analysis.context import AnalysisContext
-from orchestrator.core.analysis.context_validator import ContextValidator
-from orchestrator.core.analysis.policy import ExtractionMode
+from orchestrator.core.application import ApplicationModel
 from orchestrator.core.contracts.generation import GenerationEngine, generation_coverage
 from orchestrator.core.contracts.openapi_schema import effective_operation_paths
 from orchestrator.core.contracts.openapi_schema import resolve_schema as _resolve
@@ -76,24 +75,16 @@ def _inventory(spec: dict[str, Any]) -> tuple[dict[tuple[str, str], str], bool]:
     return {key: value[0] for key, value in operations.items()}, unknown
 
 
-class ProviderSpecDriftValidator(ContextValidator):
+class ProviderSpecDriftValidator(BaseValidator):
     check_id = LogicalCheckId.PROVIDER_SPEC_DRIFT
     name = "Provider specification drift"
     description = "Compare supported generated operations with current declared documentation."
 
-    async def validate_context(self, context: AnalysisContext) -> ValidationResult:
-        target = context.target
-        if not context.has_extraction_context:
-            return ValidationResult(
-                validator_name=self.name,
-                check_id=self.check_id,
-                skipped_reason="Provider drift requires prepared declared/generated contract pairs.",
-            )
-        await context.ensure_providers()
-        declared = {c.service: c for c in context.declared_contracts}
-        generated = {c.service: c for c in context.generated_contracts}
-        if len(declared) != len(context.declared_contracts) or len(generated) != len(
-            context.generated_contracts
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        declared = {c.service: c for c in model.contracts}
+        generated = {c.service: c for c in model.generated_contracts}
+        if len(declared) != len(model.contracts) or len(generated) != len(
+            model.generated_contracts
         ):
             raise ValueError("Duplicate provider drift contract ownership")
         pairs = sorted(declared.keys() & generated.keys())
@@ -102,13 +93,13 @@ class ProviderSpecDriftValidator(ContextValidator):
                 validator_name=self.name,
                 check_id=self.check_id,
                 skipped_reason="No owned declared/generated contract pair is available."
-                if context.provider_selection_failure is None
+                if model.provider_failure is None
                 else None,
-                failure_reason=context.provider_selection_failure,
-                coverage=context.contract_coverage,
+                failure_reason=model.provider_failure,
+                coverage=model.contract_coverage,
             )
         findings = []
-        coverage = list(context.contract_coverage)
+        coverage = list(model.contract_coverage)
         for service in pairs:
             current, document = generated[service], declared[service]
             location = document.paths[0] if document.paths else current.manifest.path
@@ -126,13 +117,15 @@ class ProviderSpecDriftValidator(ContextValidator):
                     "Compiled-input/source correspondence is not established; operation drift abstains."
                 )
                 continue
-            service_root = next((s.root for s in context.java_services if s.name == service), None)
+            service_root = next((s.root for s in model.services if s.name == service), None)
             selection = (
-                context.deployment.service_for(target / service_root)
-                if context.deployment and service_root is not None
+                next(
+                    (item for item in model.deployment.services if item.root == service_root), None
+                )
+                if model.deployment is not None
                 else None
             )
-            if context.deployment and selection is None:
+            if model.deployment and selection is None:
                 gap("Generation has no matching selected service deployment context.")
                 continue
             if selection is not None and (
@@ -154,7 +147,33 @@ class ProviderSpecDriftValidator(ContextValidator):
                 gap(
                     "Some generated operation templates, references or server bases are ambiguous/unsupported."
                 )
-            endpoints = context.provider_endpoints
+            from orchestrator.core.evidence import EvidenceOrigin
+
+            circular_keys: set[tuple[str, str]] = set()
+            for operation in current.operations:
+                if any(
+                    endpoint.file == operation.file
+                    and endpoint.line == operation.line
+                    and endpoint.origin is EvidenceOrigin.GENERATED_DECLARATION
+                    for endpoint in model.rest.endpoints
+                ):
+                    item = generated_document["paths"][operation.path]
+                    routes, _ = effective_operation_paths(
+                        generated_document, operation.path, item, item[operation.method.lower()]
+                    )
+                    circular_keys.update(
+                        (operation.method, normalized)
+                        for route in routes
+                        if (normalized := canonical_path(route)) is not None
+                    )
+            if circular_keys:
+                gap(
+                    "Specification-derived generated declarations cannot independently validate their own documentation; those operations are excluded from provider drift."
+                )
+                for key in circular_keys:
+                    generated_operations.pop(key, None)
+                    observed.pop(key, None)
+            endpoints = model.rest.endpoints
             generated_witnesses: dict[tuple[str, str], list[AutoOasOperation]] = {}
             for operation in current.operations:
                 item = generated_document["paths"][operation.path]
@@ -233,7 +252,7 @@ class ProviderSpecDriftValidator(ContextValidator):
                                 title="Provider response declaration differs from documentation",
                                 category="scalar response declaration drift",
                                 sources=source_excerpt(
-                                    target, endpoint.file, endpoint.line, service
+                                    model.source_files, endpoint.file, endpoint.line, service
                                 ),
                                 entities=(
                                     ReportEntity("Service", service),
@@ -247,12 +266,14 @@ class ProviderSpecDriftValidator(ContextValidator):
                         )
                     )
             for method, path in sorted(observed.keys() - expected.keys()):
-                inventory_evidence: list[JavaEndpoint] | list[AutoOasOperation] = (
-                    generated_witnesses.get((method, path), [])
-                    if context.cache.extraction_mode is ExtractionMode.RESEARCH
-                    else witnesses.get((method, path), [])
-                )
-                if len(inventory_evidence) != 1:
+                inventory_evidence = generated_witnesses.get((method, path), [])
+                native_evidence = witnesses.get((method, path), [])
+                if (
+                    len(inventory_evidence) != 1
+                    or len(native_evidence) != 1
+                    or (inventory_evidence[0].file, inventory_evidence[0].line)
+                    != (native_evidence[0].file, native_evidence[0].line)
+                ):
                     gap(
                         f"{method} {observed[method, path]} lacks an unambiguous supported source declaration."
                     )
@@ -273,7 +294,9 @@ class ProviderSpecDriftValidator(ContextValidator):
                             "Bounded static declaration disagreement; deployment and invocation are not established.",
                         ),
                         presentation=FindingPresentation(
-                            sources=source_excerpt(target, source.file, source.line, service),
+                            sources=source_excerpt(
+                                model.source_files, source.file, source.line, service
+                            ),
                             identity=(service, method, path),
                             title="Provider operation missing from declared specification",
                             category="operation inventory drift",
@@ -290,7 +313,7 @@ class ProviderSpecDriftValidator(ContextValidator):
                         ),
                     )
                 )
-            for method, path in sorted(expected.keys() - observed.keys()):
+            for method, path in sorted(expected.keys() - observed.keys() - circular_keys):
                 gap(
                     f"Declared {method} {expected[method, path]} is absent from bounded generation; endpoint absence is not established."
                 )
@@ -310,7 +333,7 @@ class ProviderSpecDriftValidator(ContextValidator):
             check_id=self.check_id,
             violations=tuple(findings),
             coverage=tuple(coverage),
-            failure_reason=context.provider_selection_failure,
+            failure_reason=model.provider_failure,
             notes=(
                 "Current generated → current declared operation inventory and qualified scalar 200 JSON response declarations only; complete schemas, actual serialization and runtime registration are not checked.",
             ),
