@@ -45,6 +45,7 @@ class ExtractionCache:
     configurations: dict[tuple[str, DeploymentContext | None], Mapping[str, str]] | None = field(
         default=None, kw_only=True
     )
+    captured_hashes: Mapping[str, str] | None = field(default=None, kw_only=True)
     specs: dict[Path, dict[str, dict[str, Any]]] = field(default_factory=dict)
     spec_paths: dict[Path, dict[str, tuple[str, ...]]] = field(default_factory=dict)
     rest: RestExtraction | None = None
@@ -72,11 +73,16 @@ class ExtractionCache:
         self.target = self.target.resolve()
 
     def verify_java_context(self) -> None:
-        """Cached derived facts must not hide changed dependency or source inputs."""
+        """Validate live inputs or captured metadata before reusing Java facts."""
         if self.java_inputs is not None:
             from orchestrator.core.java.inputs import verify_inputs
 
-            verify_inputs(self.target, self.java_inputs, self.java_services)
+            if self.captured_hashes is None:
+                verify_inputs(self.target, self.java_inputs, self.java_services)
+            elif tuple(i.service for i in self.java_inputs) != tuple(
+                service.name for service in self.java_services
+            ):
+                raise ValueError("Java source service inventory is inconsistent")
             if self.java_fingerprint and self.java_fingerprint != tuple(
                 i.fingerprint for i in self.java_inputs
             ):

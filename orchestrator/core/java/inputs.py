@@ -158,12 +158,26 @@ def source_inputs(
 
 
 def verify_inputs(
-    root: Path, inputs: tuple[JavaAnalysisInputs, ...], services: tuple[Service, ...]
+    root: Path,
+    inputs: tuple[JavaAnalysisInputs, ...],
+    services: tuple[Service, ...],
+    *,
+    file_hashes: Mapping[str, str] | None = None,
 ) -> None:
     """Validate ingestion-local inputs; consumers never re-open the captured source."""
     if tuple(item.service for item in inputs) != tuple(service.name for service in services):
         raise ValueError("Java source service inventory is inconsistent")
     for item in inputs:
         for source in (*item.sources, *item.resolution_sources):
-            if not source.path.endswith(".java") or input_identity(root, source.path) != source:
+            if not source.path.endswith(".java"):
+                raise ValueError("Java source input changed during ingestion")
+            if file_hashes is None:
+                expected = input_identity(root, source.path)
+            else:
+                if source.path not in file_hashes:
+                    raise ValueError("Java input is not part of the captured source")
+                if not local_path(root, source.path).is_file():
+                    raise ValueError(f"Missing Java input: {source.path}")
+                expected = JavaInputIdentity(source.path, file_hashes[source.path])
+            if expected != source:
                 raise ValueError("Java source input changed during ingestion")

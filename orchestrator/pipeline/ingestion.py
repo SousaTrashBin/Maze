@@ -16,7 +16,7 @@ from orchestrator.core.application import (
     MavenModule,
     ProtoDeclarationFact,
 )
-from orchestrator.core.capture import CapturedInputs, capture
+from orchestrator.core.capture import CapturedInputs, _inventory, capture
 from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
 from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.communication.topology import extract_topology
@@ -200,7 +200,12 @@ def _provider_endpoints(cache: ExtractionCache) -> tuple[JavaEndpoint, ...]:
 async def _extract_facts(
     root: Path, captured: CapturedInputs, deployment: str | None = None
 ) -> ApplicationModel:
-    cache = ExtractionCache(root, analysis_basis=AnalysisBasis.SOURCE, configurations={})
+    cache = ExtractionCache(
+        root,
+        analysis_basis=AnalysisBasis.SOURCE,
+        configurations={},
+        captured_hashes=captured.file_hashes,
+    )
     inventory = project_inventory(root, cache=cache)
     deployment_coverage: tuple[CoverageIssue, ...]
     if deployment is not None:
@@ -419,6 +424,21 @@ async def _extract(
     )
 
 
+def _verify_capture(root: Path, captured: CapturedInputs) -> None:
+    if root.resolve() != root or not root.is_dir():
+        raise ValueError("Captured source changed during extraction")
+    before = _inventory(root)
+    if (
+        before.keys() != captured.file_hashes.keys()
+        or any(
+            hashlib.sha256((root / name).read_bytes()).hexdigest() != expected
+            for name, expected in captured.file_hashes.items()
+        )
+        or _inventory(root) != before
+    ):
+        raise ValueError("Captured source changed during extraction")
+
+
 async def build_application_model(
     target: Path, baseline: Path | None = None, *, deployment_context: Path | None = None
 ) -> ApplicationModel:
@@ -460,4 +480,6 @@ async def build_application_model(
                     *("Baseline: " + error for error in old.ingestion_failures),
                 ),
             )
+            _verify_capture(old_root, previous)
+        _verify_capture(root, current)
     return model
