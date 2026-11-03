@@ -295,3 +295,98 @@ class ReportingTests(unittest.TestCase):
         self.assertNotIn("\033[", output.getvalue())
         self.assertIn("0 findings (0 errors, 0 warnings, 0 informational)", output.getvalue())
         self.assertIn("Affected checks: Check", output.getvalue())
+
+
+class EnergyHeuristicReportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_graph_and_loop_warnings_never_become_energy_estimates_in_any_view(self):
+        from orchestrator.core.communication.http import RestExtraction, RestOperation
+        from orchestrator.core.communication.topology import ServiceCall
+        from orchestrator.core.discovery.services import Service
+        from orchestrator.core.java.models import JavaLoopCall, JavaResponseKind
+        from orchestrator.pipeline.analysis import analyze
+        from orchestrator.pipeline.policy import DecisionPolicy
+        from tests.support.models import application_model
+
+        model = application_model(
+            services=tuple(Service(name, name) for name in ("a", "b", "c")),
+            calls=(
+                ServiceCall("a", "b", Path("a/Client.java"), 2, "resttemplate"),
+                ServiceCall("b", "c", Path("b/Client.java"), 1, "resttemplate"),
+            ),
+            rest=RestExtraction(
+                (
+                    RestOperation(
+                        "a",
+                        "b",
+                        "a/Client.java",
+                        2,
+                        "GET",
+                        "/items",
+                        response_kind=JavaResponseKind.CALL,
+                        call_name="getForObject",
+                    ),
+                ),
+                loops=(JavaLoopCall("a", "a/Client.java", 2, "getForObject", 0),),
+            ),
+            source_files={
+                "a/Client.java": 'for (String id : ids) {\nrest.getForObject("http://b/items", String.class);\n}'
+            },
+        )
+        pillars = tuple(
+            [await analyze(model, pillar, chain_length=3, hub_degree=1) for pillar in Pillar]
+        )
+        logical = pillars[0]
+        for check in ("graph.message_chains", "graph.hublike_dependency", "graph.chatty_calls"):
+            result = next(row for row in logical.analysis.results if row.check_id == check)
+            self.assertTrue(result.violations)
+            for finding in result.violations:
+                self.assertIs(finding.severity, Severity.WARNING)
+                self.assertIn("candidate", finding.issue.lower())
+        loop = next(row for row in logical.analysis.results if row.check_id == "graph.chatty_calls")
+        self.assertIn("energy cost are unknown", loop.violations[0].issue)
+        self.assertEqual(logical.analysis_settings.chain_length, 3)
+        self.assertEqual(logical.analysis_settings.hub_degree, 1)
+        decision = DecisionPolicy(expected_settings=logical.analysis_settings).evaluate(pillars)
+        self.assertTrue(decision.allowed)
+        with TemporaryDirectory() as temporary:
+            for mode in ("report", "enforce"):
+                saved = []
+                for view in ReportView:
+                    directory = Path(temporary) / mode / view.value
+                    write_report(
+                        pillars,
+                        decision,
+                        directory,
+                        target_name="static heuristics",
+                        view=view,
+                        policy_mode=mode,
+                    )
+                    payload = json.loads((directory / "report.json").read_text())
+                    saved.append(payload)
+                    self.assertEqual(len(payload["reports"]), 3)
+                    self.assertEqual(
+                        {row["pillar"] for row in payload["reports"]},
+                        {"logical", "security", "energy"},
+                    )
+                    energy = next(row for row in payload["reports"] if row["pillar"] == "energy")
+                    self.assertEqual(energy["status"], "NOT_IMPLEMENTED")
+                    self.assertTrue(energy["reason"])
+                    self.assertEqual(energy["results"], [])
+                    for field in (
+                        "metrics",
+                        "errors",
+                        "warnings",
+                        "analysis_settings",
+                        "logical_scope",
+                    ):
+                        self.assertIsNone(energy[field])
+                    text = (directory / "report.txt").read_text()
+                    markdown = (directory / "summary.md").read_text()
+                    self.assertRegex(text, r"energy\s+NOT_IMPLEMENTED")
+                    self.assertIn("| energy | NOT_IMPLEMENTED |", markdown)
+                    self.assertEqual(payload["decision"], decision.to_dict())
+                    self.assertNotRegex(
+                        json.dumps(payload) + text + markdown,
+                        r"(?i)\b\d+(?:\.\d+)?\s*(?:J|kJ|mJ|W|kW|Wh|kWh|joules?|watts?)\b|\benergy[\s_-]+(?:score|estimate|consumption|regression[\s_-]+threshold)\s*[:=]\s*\d",
+                    )
+                self.assertTrue(all(row == saved[0] for row in saved))

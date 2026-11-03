@@ -147,3 +147,86 @@ class UnifiedReportTests(unittest.TestCase):
         self.assertEqual(args.policy_mode, "enforce")
         self.assertEqual(args.view, ReportView.OVERVIEW)
         self.assertFalse(args.include_supporting_checks)
+
+
+class EnergyPlaceholderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_energy_uses_unavailable_dispatch_and_never_claims_success(self):
+        from contextlib import ExitStack
+        from unittest.mock import AsyncMock, call, patch
+
+        from orchestrator.pipeline.analysis import _unavailable_report, analyze
+        from tests.support.models import application_model
+
+        original = reports()
+        model = application_model(
+            source_fingerprint=original[0].source_fingerprint,
+            rule_fingerprint=original[0].rule_fingerprint,
+            source_revision=original[0].source_revision,
+        )
+        with ExitStack() as stack:
+            dispatch = stack.enter_context(
+                patch(
+                    "orchestrator.pipeline.analysis._unavailable_report", wraps=_unavailable_report
+                )
+            )
+            runner = stack.enter_context(
+                patch(
+                    "orchestrator.pipeline.analysis.run_validators",
+                    new=AsyncMock(
+                        side_effect=AssertionError("Unavailable pillars must not run checks")
+                    ),
+                )
+            )
+            for operation in (
+                "open",
+                "read_text",
+                "read_bytes",
+                "exists",
+                "is_file",
+                "is_dir",
+                "rglob",
+            ):
+                stack.enter_context(
+                    patch.object(
+                        Path,
+                        operation,
+                        side_effect=AssertionError("Unavailable pillars must not access files"),
+                    )
+                )
+            energy = await analyze(model, Pillar.ENERGY)
+            security = await analyze(model, Pillar.SECURITY)
+        self.assertEqual(
+            dispatch.call_args_list, [call(model, Pillar.ENERGY), call(model, Pillar.SECURITY)]
+        )
+        runner.assert_not_called()
+        self.assertIsNot(energy, security)
+        self.assertIs(energy.pillar, Pillar.ENERGY)
+        self.assertIs(security.pillar, Pillar.SECURITY)
+        self.assertIs(energy.status, PillarStatus.NOT_IMPLEMENTED)
+        self.assertIsNone(energy.analysis)
+        self.assertFalse(energy.coverage_complete)
+        self.assertEqual(
+            energy.reason, "No static analyzer implemented; no score or estimate produced."
+        )
+        self.assertEqual(
+            (energy.source_fingerprint, energy.rule_fingerprint, energy.source_revision),
+            (model.source_fingerprint, model.rule_fingerprint, model.source_revision),
+        )
+        payload = energy.to_dict()
+        self.assertEqual(payload["results"], [])
+        for field in ("metrics", "errors", "warnings", "analysis_settings", "logical_scope"):
+            self.assertIsNone(payload[field])
+        actual = (original[0], security, energy)
+        decision = DecisionPolicy().evaluate(actual)
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.coverage, (Pillar.LOGICAL,))
+        for status in (PillarStatus.PASSED, PillarStatus.FAILED, PillarStatus.INCOMPLETE):
+            with self.subTest(status=status):
+                rejected = DecisionPolicy().evaluate((*actual[:2], replace(energy, status=status)))
+                self.assertFalse(rejected.allowed)
+                self.assertTrue(rejected.operational_failure)
+        rejected = DecisionPolicy().evaluate(
+            (*actual[:2], replace(energy, analysis=original[0].analysis))
+        )
+        self.assertFalse(rejected.allowed)
+        self.assertTrue(rejected.operational_failure)
