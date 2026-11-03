@@ -44,6 +44,7 @@ class DecisionTests(unittest.TestCase):
             (replace(original[0], source_fingerprint="other"), *original[1:]),
             (replace(original[0], status=PillarStatus.FAILED), *original[1:]),
             (original[0], replace(original[1], status=PillarStatus.PASSED), original[2]),
+            (original[0], replace(original[1], analysis=original[0].analysis), original[2]),
         )
         for case in cases:
             with self.subTest(case=case):
@@ -116,6 +117,24 @@ class UnifiedReportTests(unittest.TestCase):
                 payload = json.loads((directory / "report.json").read_text())
                 saved.append(payload)
                 self.assertEqual(len(payload["reports"]), 3)
+                security = next(row for row in payload["reports"] if row["pillar"] == "security")
+                self.assertEqual(security["status"], "NOT_IMPLEMENTED")
+                self.assertEqual(security["results"], [])
+                self.assertTrue(security["reason"])
+                for field in (
+                    "errors",
+                    "warnings",
+                    "metrics",
+                    "analysis_settings",
+                    "logical_scope",
+                ):
+                    self.assertIsNone(security[field])
+                self.assertRegex(
+                    (directory / "report.txt").read_text(), r"security\s+NOT_IMPLEMENTED"
+                )
+                self.assertIn(
+                    "| security | NOT_IMPLEMENTED |", (directory / "summary.md").read_text()
+                )
                 self.assertTrue(payload["analysis_complete"])
                 self.assertFalse(payload["decision"]["allowed"])
                 self.assertIn("NOT_IMPLEMENTED", (directory / "summary.md").read_text())
