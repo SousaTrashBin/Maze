@@ -4,7 +4,6 @@ import hashlib
 import tempfile
 from dataclasses import replace
 from pathlib import Path
-from types import MappingProxyType
 
 from orchestrator.core.analysis.basis import AnalysisBasis, source_limitations
 from orchestrator.core.analysis.cache import ExtractionCache
@@ -369,9 +368,8 @@ async def _extract_facts(
         architecture=cache.architecture,
         resilience=cache.resilience,
         source_files=source_files,
-        configuration=MappingProxyType(
-            {name: MappingProxyType(values) for name, values in configuration.items()}
-        ),
+        source_hashes=captured.file_hashes,
+        configuration=configuration,
         databases=databases,
         hardcoded_endpoints=tuple(hardcoded),
         provider_endpoints=_provider_endpoints(cache),
@@ -390,7 +388,7 @@ async def _extract_facts(
         target_name=captured.name,
         repository_url=captured.repository_url,
         rule_fingerprint=rules_fingerprint(),
-        tool_versions=MappingProxyType(dict(tool_versions())),
+        tool_versions=dict(tool_versions()),
     )
 
 
@@ -413,12 +411,13 @@ async def _extract(
             rest=RestExtraction(()),
             protobuf=ProtoBundle((), (), False),
             source_files=captured.text,
+            source_hashes=captured.file_hashes,
             source_fingerprint=captured.fingerprint,
             source_revision=captured.revision,
             target_name=captured.name,
             repository_url=captured.repository_url,
             rule_fingerprint=rules_fingerprint(),
-            tool_versions=MappingProxyType(dict(tool_versions())),
+            tool_versions=dict(tool_versions()),
             provider_failure=failure,
             topology_failure=failure,
             buf_failure=failure,

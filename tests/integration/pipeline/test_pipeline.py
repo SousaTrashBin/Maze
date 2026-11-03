@@ -1,16 +1,20 @@
 """One captured model supplies all pillars without source reads or rescanning."""
 
 import asyncio
+import hashlib
 import os
 import shutil
 import unittest
 from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.analysis.checks import required_check_ids
+from orchestrator.core.capture import capture
 from orchestrator.core.results import LogicalScope
 from orchestrator.core.tooling.semgrep import _scan
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.models import Pillar
+from orchestrator.pipeline.policy import DecisionPolicy
+from orchestrator.pipeline.reporting import write_report
 from tests.support.applications import microservices
 from tests.support.environment import require_semgrep, tool_environment
 from tests.support.ingestion import captured_model
@@ -32,16 +36,42 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             for service in ("orders", "payments"):
                 (target / service / "counter.proto").write_text(proto)
-            with patch(
-                "orchestrator.core.tooling.semgrep._scan", new=AsyncMock(wraps=_scan)
-            ) as scanner:
+            captures = []
+
+            def record_capture(root):
+                inputs = capture(root)
+                captures.append(inputs)
+                return inputs
+
+            with (
+                patch(
+                    "orchestrator.core.tooling.semgrep._scan", new=AsyncMock(wraps=_scan)
+                ) as scanner,
+                patch("orchestrator.pipeline.ingestion.capture", side_effect=record_capture),
+            ):
                 model = await captured_model(target, BASELINE)
                 self.assertEqual(
                     scanner.await_count, 2
                 )  # Candidate and baseline are independent captures.
+            self.assertEqual(len(captures), 2)
+            self.assertEqual(model.source_hashes, captures[0].file_hashes)
+            self.assertIsNot(model.source_hashes, captures[0].file_hashes)
+            self.assertTrue(model.source_hashes)
+            self.assertTrue(
+                all(
+                    not name.startswith("/") and ".." not in name.split("/")
+                    for name in model.source_hashes
+                )
+            )
+            for name, content in captures[0].files.items():
+                self.assertEqual(model.source_hashes[name], hashlib.sha256(content).hexdigest())
             self.assertTrue(model.rest.clients)
             self.assertTrue(model.rest.endpoints)
             self.assertEqual(model.edges, (("orders", "payments"), ("payments", "inventory")))
+            expected = (
+                await analyze(model, Pillar.LOGICAL, include_supporting_checks=True)
+            ).to_dict()
+            expected_hashes = dict(model.source_hashes)
             document = model.contracts[0]
             document.decode().clear()
             self.assertTrue(document.decode()["paths"])
@@ -54,6 +84,22 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 extended = await analyze(model, Pillar.LOGICAL, include_supporting_checks=True)
                 sensitive = await analyze(model, Pillar.LOGICAL, chain_length=2, hub_degree=1)
                 relaxed = await analyze(model, Pillar.LOGICAL, chain_length=7, hub_degree=9)
+            self.assertEqual(extended.to_dict(), expected)
+            output = target.parent / "reports"
+            write_report(
+                reports, DecisionPolicy().evaluate(reports), output, target_name=model.target_name
+            )
+            self.assertTrue(
+                all(
+                    (output / name).is_file()
+                    for name in ("report.json", "report.txt", "summary.md")
+                )
+            )
+            self.assertTrue((output / "report.txt").read_text())
+            self.assertTrue((output / "summary.md").read_text())
+            self.assertEqual(model.source_hashes, expected_hashes)
+            with self.assertRaises(TypeError):
+                model.source_hashes["forged.java"] = "0" * 64
             for check in ("graph.message_chains", "graph.hublike_dependency"):
                 low = next(r for r in sensitive.analysis.results if r.check_id == check)
                 high = next(r for r in relaxed.analysis.results if r.check_id == check)

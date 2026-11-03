@@ -88,10 +88,9 @@ class ApplicationModel:
     java_inputs: tuple[JavaAnalysisInputs, ...] = ()
     architecture: ArchitectureExtraction | None = None
     resilience: tuple[ClientResilience, ...] = ()
-    source_files: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
-    configuration: Mapping[str, Mapping[str, str]] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
+    source_files: Mapping[str, str] = field(default_factory=dict)
+    source_hashes: Mapping[str, str] = field(default_factory=dict)
+    configuration: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     databases: DatabaseExtraction = DatabaseExtraction((), ())
     hardcoded_endpoints: tuple[Violation, ...] = ()
     provider_endpoints: tuple[JavaEndpoint, ...] = ()
@@ -110,7 +109,22 @@ class ApplicationModel:
     source_revision: str = "unknown"
     target_name: str = "application"
     repository_url: str | None = None
-    tool_versions: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    tool_versions: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "source_files", MappingProxyType(dict(self.source_files)))
+        object.__setattr__(self, "source_hashes", MappingProxyType(dict(self.source_hashes)))
+        object.__setattr__(
+            self,
+            "configuration",
+            MappingProxyType(
+                {
+                    name: MappingProxyType(dict(values))
+                    for name, values in self.configuration.items()
+                }
+            ),
+        )
+        object.__setattr__(self, "tool_versions", MappingProxyType(dict(self.tool_versions)))
 
     @property
     def edges(self) -> tuple[tuple[str, str], ...]:
