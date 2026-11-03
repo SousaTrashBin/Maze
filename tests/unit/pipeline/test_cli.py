@@ -127,3 +127,117 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads((root / "reports/report.json").read_text())
             self.assertFalse(payload["analysis_complete"])
             self.assertTrue(payload["decision"]["operational_failure"])
+
+    async def test_existing_results_are_rejected_before_capture_and_preserved(self):
+        for filename in ("report.json", "report.txt", "summary.md"):
+            with self.subTest(filename=filename), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                output = root / "reports"
+                output.mkdir()
+                if filename == "summary.md":
+                    external = root / "source.txt"
+                    external.write_text("previous invocation")
+                    (output / filename).symlink_to(external)
+                else:
+                    (output / filename).write_text("previous invocation")
+                args = parser().parse_args(
+                    ["run", "--target", str(root / "source"), "--output", str(output)]
+                )
+                with (
+                    patch(
+                        "orchestrator.pipeline.ingestion.build_application_model",
+                        new=AsyncMock(return_value=application_model()),
+                    ) as capture,
+                    patch(
+                        "orchestrator.pipeline.cli.analyze", new=AsyncMock(side_effect=reports())
+                    ),
+                    patch(
+                        "orchestrator.pipeline.cli.write_report",
+                        side_effect=RuntimeError("Injected publication failure"),
+                    ),
+                ):
+                    with self.assertRaises(FileExistsError):
+                        await execute(args)
+                capture.assert_not_awaited()
+                self.assertEqual((output / filename).read_text(), "previous invocation")
+
+    async def test_initial_action_summary_is_allowed_and_replaced(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "reports"
+            output.mkdir()
+            (output / "summary.md").write_text("# MAZE analysis did not finish\n")
+            args = parser().parse_args(
+                ["run", "--target", str(root / "source"), "--output", str(output)]
+            )
+            with (
+                patch(
+                    "orchestrator.pipeline.ingestion.build_application_model",
+                    new=AsyncMock(return_value=application_model()),
+                ),
+                patch("orchestrator.pipeline.cli.analyze", new=AsyncMock(side_effect=reports())),
+            ):
+                self.assertEqual(await execute(args), 0)
+            self.assertEqual(
+                {p.name for p in output.iterdir()}, {"report.json", "report.txt", "summary.md"}
+            )
+            self.assertNotIn("did not finish", (output / "summary.md").read_text())
+            self.assertEqual([p.name for p in root.iterdir()], ["reports"])
+
+    async def test_publication_and_console_failures_fail_report_mode_without_accepting_json(self):
+        for function in ("write_report", "render_run"):
+            with self.subTest(function=function), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                output = root / "reports"
+                args = parser().parse_args(
+                    [
+                        "run",
+                        "--target",
+                        str(root / "source"),
+                        "--output",
+                        str(output),
+                        "--policy-mode",
+                        "report",
+                    ]
+                )
+                with (
+                    patch(
+                        "orchestrator.pipeline.ingestion.build_application_model",
+                        new=AsyncMock(return_value=application_model()),
+                    ),
+                    patch(
+                        "orchestrator.pipeline.cli.analyze", new=AsyncMock(side_effect=reports())
+                    ),
+                    patch(
+                        "orchestrator.pipeline.cli." + function,
+                        side_effect=RuntimeError("password=secret-publication-value"),
+                    ),
+                ):
+                    self.assertEqual(await execute(args), 1)
+                self.assertFalse((output / "report.json").exists())
+                summary = (output / "summary.md").read_text()
+                self.assertIn("incomplete", summary.lower())
+                self.assertIn("RuntimeError", summary)
+                self.assertNotIn("secret-publication-value", summary)
+
+    async def test_cancellation_survives_failure_to_publish_its_diagnostics(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "reports"
+            args = parser().parse_args(
+                ["run", "--target", str(root / "source"), "--output", str(output)]
+            )
+            with (
+                patch(
+                    "orchestrator.pipeline.ingestion.build_application_model",
+                    new=AsyncMock(side_effect=asyncio.CancelledError),
+                ),
+                patch(
+                    "orchestrator.pipeline.cli.write_report",
+                    side_effect=OSError("private write detail"),
+                ),
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await execute(args)
+            self.assertFalse((output / "report.json").exists())
+            self.assertIn("OSError", (output / "summary.md").read_text())

@@ -378,3 +378,105 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("#### ERROR:", (directory / "summary.md").read_text())
             self.assertTrue(all(payload == saved[0] for payload in saved))
             self.assertEqual([report.to_dict() for report in reports], original)
+
+    async def test_report_failures_never_publish_accepting_json_or_leave_staging(self):
+        import asyncio
+        from contextlib import ExitStack
+
+        from tests.support.reports import reports as complete_reports
+
+        pillars = complete_reports()
+        decision = DecisionPolicy().evaluate(pillars)
+        self.assertTrue(decision.allowed)
+        for phase in (
+            "text-render",
+            "markdown-render",
+            "write-json",
+            "write-text",
+            "write-summary",
+            "rename-text",
+            "rename-summary",
+            "rename-json",
+            "after-json",
+            "cancel",
+        ):
+            with self.subTest(phase=phase), TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                output = root / "reports"
+                output.mkdir()
+                (output / "summary.md").write_text("# MAZE analysis did not finish\n")
+                with ExitStack() as stack:
+                    expected = OSError
+                    if phase in ("text-render", "markdown-render", "cancel"):
+                        expected = asyncio.CancelledError if phase == "cancel" else RuntimeError
+                        target = "TextReporter" if phase == "text-render" else "MarkdownReporter"
+                        stack.enter_context(
+                            patch(
+                                "orchestrator.pipeline.reporting." + target + ".render",
+                                side_effect=expected("private diagnostic"),
+                            )
+                        )
+                    elif phase.startswith("write"):
+                        original = Path.write_text
+                        name = {
+                            "write-json": "report.json",
+                            "write-text": "report.txt",
+                            "write-summary": "summary.md",
+                        }[phase]
+
+                        def fail(path, *args, _original=original, _name=name, **kwargs):
+                            if path.name == _name:
+                                raise OSError("private write detail")
+                            return _original(path, *args, **kwargs)
+
+                        stack.enter_context(patch.object(Path, "write_text", fail))
+                    else:
+                        original = Path.replace
+                        name = {
+                            "rename-text": "report.txt",
+                            "rename-summary": "summary.md",
+                            "rename-json": "report.json",
+                            "after-json": "report.json",
+                        }[phase]
+
+                        def fail(path, destination, _original=original, _name=name, _phase=phase):
+                            if path.name == _name:
+                                if _phase == "after-json":
+                                    _original(path, destination)
+                                raise OSError("private rename detail")
+                            return _original(path, destination)
+
+                        stack.enter_context(patch.object(Path, "replace", fail))
+                    with self.assertRaises(expected):
+                        write_report(pillars, decision, output, target_name="fixture")
+                self.assertFalse((output / "report.json").exists())
+                self.assertEqual({p.name for p in root.iterdir()}, {"reports"})
+
+    async def test_human_reports_are_atomically_published_before_json_from_sibling_stage(self):
+        from tests.support.reports import reports as complete_reports
+
+        pillars = complete_reports()
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "reports"
+            order = []
+            original = Path.replace
+
+            def publish(path, destination):
+                self.assertNotEqual(path.parent, output)
+                self.assertEqual(path.parent.parent, output.parent)
+                self.assertFalse((output / "report.json").exists())
+                if path.name == "report.json":
+                    self.assertTrue((output / "report.txt").is_file())
+                    self.assertTrue((output / "summary.md").is_file())
+                order.append(path.name)
+                return original(path, destination)
+
+            with patch.object(Path, "replace", publish):
+                write_report(
+                    pillars, DecisionPolicy().evaluate(pillars), output, target_name="fixture"
+                )
+            self.assertEqual(order, ["report.txt", "summary.md", "report.json"])
+            self.assertEqual({p.name for p in output.iterdir()}, set(order))
+            self.assertEqual({p.name for p in root.iterdir()}, {"reports"})
+            self.assertTrue(json.loads((output / "report.json").read_text())["decision"]["allowed"])

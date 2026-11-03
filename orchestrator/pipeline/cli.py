@@ -14,7 +14,7 @@ from orchestrator.core.results import AnalysisReport, LogicalScope, ValidationRe
 from orchestrator.pipeline.analysis import analyze, report_identity
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
-from orchestrator.pipeline.reporting import render_run, write_report
+from orchestrator.pipeline.reporting import render_run, require_fresh_output, write_report
 from orchestrator.reporting.grouping import ReportView
 from orchestrator.reporting.session import ConsoleSession
 from orchestrator.reporting.terminal import TextReporter
@@ -85,6 +85,7 @@ async def execute(args: argparse.Namespace) -> int:
     baseline = args.baseline.resolve() if args.baseline is not None else None
     if output.is_relative_to(target) or (baseline is not None and output.is_relative_to(baseline)):
         raise ValueError("Reports must be outside candidate and baseline source trees")
+    require_fresh_output(output)
     settings = LogicalAnalysisSettings(
         args.chain_length,
         args.hub_degree,
@@ -98,6 +99,7 @@ async def execute(args: argparse.Namespace) -> int:
         require_complete_coverage=args.require_complete_coverage, expected_settings=settings
     )
     model = None
+    cancellation: asyncio.CancelledError | None = None
     try:
         with session.stage("Capture and parse application inputs"):
             model = await build_application_model(
@@ -116,40 +118,51 @@ async def execute(args: argparse.Namespace) -> int:
                     for pillar in Pillar
                 ]
             )
-    except asyncio.CancelledError:
+    except asyncio.CancelledError as exc:
+        cancellation = exc
         reports = failed_reports("Analysis was cancelled.", settings, model)
-        decision = policy.evaluate(reports)
+    except Exception as exc:
+        # Parser diagnostics can contain raw credentials from configuration files.
+        reports = failed_reports(f"Analysis failed ({type(exc).__name__}).", settings, model)
+    decision = policy.evaluate(reports)
+    published = False
+    try:
         write_report(
             reports,
             decision,
             output,
             target_name=model.target_name if model else target.name,
+            tool_versions=model.tool_versions if model else None,
             view=args.view,
             policy_mode=args.policy_mode,
         )
+        published = True
+        render_run(
+            reports,
+            decision,
+            reporter=reporter,
+            stream=session.output,
+            policy_mode=args.policy_mode,
+            output=output,
+            target_name=model.target_name if model else target.name,
+        )
+    except BaseException as exc:
+        message = f"Report publication failed ({type(exc).__name__})."
+        try:
+            if published:
+                (output / "report.json").unlink(missing_ok=True)
+            output.mkdir(parents=True, exist_ok=True)
+            (output / "summary.md").write_text("# MAZE analysis incomplete\n\n" + message + "\n")
+        except OSError:
+            pass  # The original publication failure still determines the outcome.
+        print("MAZE: " + message, file=sys.stderr)
+        if cancellation is not None:
+            raise cancellation from None
+        if isinstance(exc, Exception):
+            return 1
         raise
-    except Exception as exc:
-        # Parser diagnostics can contain raw credentials from configuration files.
-        reports = failed_reports(f"Analysis failed ({type(exc).__name__}).", settings, model)
-    decision = policy.evaluate(reports)
-    write_report(
-        reports,
-        decision,
-        output,
-        target_name=model.target_name if model else target.name,
-        tool_versions=model.tool_versions if model else None,
-        view=args.view,
-        policy_mode=args.policy_mode,
-    )
-    render_run(
-        reports,
-        decision,
-        reporter=reporter,
-        stream=session.output,
-        policy_mode=args.policy_mode,
-        output=output,
-        target_name=model.target_name if model else target.name,
-    )
+    if cancellation is not None:
+        raise cancellation
     return int(
         decision.operational_failure or (args.policy_mode == "enforce" and not decision.allowed)
     )
