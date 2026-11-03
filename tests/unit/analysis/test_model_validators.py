@@ -5,6 +5,7 @@ import json
 import unittest
 from contextlib import ExitStack
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 from types import MappingProxyType
 from unittest.mock import AsyncMock, patch
@@ -28,6 +29,9 @@ from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.registry import build_validators
+from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.markdown import MarkdownReporter
+from orchestrator.reporting.terminal import TextReporter
 from tests.support.models import application_model
 
 
@@ -132,6 +136,11 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                 build_validators(chain_length=2, hub_degree=1, include_supporting_checks=True),
                 model,
             )
+            for view in ReportView:
+                terminal = StringIO()
+                TextReporter(view=view).render(report, stream=terminal)
+                self.assertTrue(terminal.getvalue())
+                self.assertTrue(MarkdownReporter().render(report, view))
         self.assertEqual(len(report.results), 16)
         self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
         found = {r.check_id for r in report.results if r.violations}
