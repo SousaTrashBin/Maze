@@ -1,7 +1,6 @@
 """Independent pillars consume one captured application model."""
 
 from dataclasses import dataclass, replace
-from typing import Protocol
 
 from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
@@ -10,10 +9,6 @@ from orchestrator.core.discovery.inventory import ModuleRole
 from orchestrator.core.results import AnalysisStatus, LogicalScope
 from orchestrator.logical_analysis.registry import build_validators
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
-
-
-class Analyzer(Protocol):
-    async def analyze(self, model: ApplicationModel) -> PillarReport: ...
 
 
 def report_identity(model: ApplicationModel, pillar: Pillar) -> PillarReport:
@@ -32,19 +27,13 @@ def report_identity(model: ApplicationModel, pillar: Pillar) -> PillarReport:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class UnimplementedAnalyzer:
-    pillar: Pillar
-
-    def __post_init__(self) -> None:
-        if self.pillar is Pillar.LOGICAL:
-            raise ValueError("Logical analysis has an implementation")
-
-    async def analyze(self, model: ApplicationModel) -> PillarReport:
-        return replace(
-            report_identity(model, self.pillar),
-            reason="No static analyzer implemented; no score or estimate produced.",
-        )
+def _unavailable_report(model: ApplicationModel, pillar: Pillar) -> PillarReport:
+    if pillar is Pillar.LOGICAL:
+        raise ValueError("Logical analysis has an implementation")
+    return replace(
+        report_identity(model, pillar),
+        reason="No static analyzer implemented; no score or estimate produced.",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,9 +83,8 @@ async def analyze(
     *,
     include_supporting_checks: bool = False,
 ) -> PillarReport:
-    analyzer: Analyzer = (
-        LogicalAnalyzer(chain_length, hub_degree, include_supporting_checks)
-        if pillar is Pillar.LOGICAL
-        else UnimplementedAnalyzer(pillar)
-    )
-    return await analyzer.analyze(model)
+    if pillar is Pillar.LOGICAL:
+        return await LogicalAnalyzer(chain_length, hub_degree, include_supporting_checks).analyze(
+            model
+        )
+    return _unavailable_report(model, pillar)

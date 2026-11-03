@@ -74,7 +74,6 @@ class CapturedInputs:
     fingerprint: str
     revision: str
     name: str
-    repository_url: str | None = None
 
     def materialize(self, directory: Path) -> None:
         for name, content in self.files.items():
@@ -159,9 +158,6 @@ def capture(root: Path) -> CapturedInputs:
     if _inventory(root) != before:
         raise ValueError("Source changed while capturing inputs; retry on a stable checkout")
     revision = _git(root, "rev-parse", "HEAD") or "unknown"
-    remote = _git(root, "config", "--get", "remote.origin.url")
-    if remote and ("@" in remote or not remote.startswith("https://")):
-        remote = None
     return CapturedInputs(
         files=MappingProxyType(files),
         file_hashes=MappingProxyType(file_hashes),
@@ -170,5 +166,4 @@ def capture(root: Path) -> CapturedInputs:
         fingerprint=digest.hexdigest(),
         revision=revision,
         name=root.name,
-        repository_url=remote,
     )

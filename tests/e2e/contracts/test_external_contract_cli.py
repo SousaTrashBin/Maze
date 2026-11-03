@@ -106,11 +106,12 @@ class ExternalContractCliTests(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            report = next(
-                report
-                for report in json.loads((output / "report.json").read_text())["reports"]
-                if report["pillar"] == "logical"
-            )
+            payload = json.loads((output / "report.json").read_text())
+            self.assertEqual(payload["policy_mode"], "enforce")
+            self.assertTrue(payload["analysis_complete"])
+            self.assertFalse(payload["decision"]["allowed"])
+            self.assertFalse(payload["decision"]["operational_failure"])
+            report = next(report for report in payload["reports"] if report["pillar"] == "logical")
             rest = next(
                 r for r in report["results"] if r["check_id"] == "contract.rest_compatibility"
             )
@@ -121,6 +122,21 @@ class ExternalContractCliTests(unittest.TestCase):
             self.assertIn("function-api.json", str(rest["violations"][0]))
             self.assertFalse((output / "prepared").exists())
             self.assertNotIn("maze-captured-", json.dumps(report))
+            report_output = root / "report-mode"
+            report_command = [*command[:-1], str(report_output), "--policy-mode", "report"]
+            relaxed = subprocess.run(
+                report_command,
+                cwd=PROJECT_ROOT,
+                env=tool_environment(),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(relaxed.returncode, 0, relaxed.stdout + relaxed.stderr)
+            retained = json.loads((report_output / "report.json").read_text())
+            self.assertEqual(retained["reports"], payload["reports"])
+            self.assertEqual(retained["decision"], payload["decision"])
+            self.assertEqual(retained["policy_mode"], "report")
             unbound_context = json.loads(context.read_text())
             del unbound_context["routes"][0]["contract"]
             context.write_text(json.dumps(unbound_context))
@@ -152,3 +168,24 @@ class ExternalContractCliTests(unittest.TestCase):
                     for c in rest["coverage"]
                 )
             )
+            strict_output = root / "strict"
+            strict_command = [*command[:-1], str(strict_output), "--require-complete-coverage"]
+            strict = subprocess.run(
+                strict_command,
+                cwd=PROJECT_ROOT,
+                env=tool_environment(),
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(strict.returncode, 1, strict.stdout + strict.stderr)
+            rejected = json.loads((strict_output / "report.json").read_text())
+            self.assertTrue(rejected["analysis_complete"])
+            self.assertFalse(rejected["coverage_complete"])
+            self.assertFalse(rejected["decision"]["allowed"])
+            self.assertFalse(rejected["decision"]["operational_failure"])
+            self.assertTrue(
+                any("coverage" in reason.lower() for reason in rejected["decision"]["reasons"])
+            )
+            strict_report = next(row for row in rejected["reports"] if row["pillar"] == "logical")
+            self.assertEqual(strict_report, report)

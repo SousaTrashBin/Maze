@@ -106,7 +106,6 @@ class ApplicationModel:
     rule_fingerprint: str = ""
     source_revision: str = "unknown"
     target_name: str = "application"
-    repository_url: str | None = None
     tool_versions: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

@@ -34,6 +34,8 @@ def arguments(directory: Path) -> list[str]:
             variable, target if variable == "MAZE_DEPLOYMENT_CONTEXT" else workspace
         )
         if selected is not None:
+            if variable == "MAZE_BASELINE_PATH" and not selected.is_dir():
+                raise ValueError("MAZE_BASELINE_PATH must name an existing source directory")
             args.extend((option, str(selected)))
     for variable, option, default, choices in (
         ("MAZE_VIEW", "--view", "overview", ("overview", "detailed", "debug")),
@@ -66,14 +68,20 @@ def arguments(directory: Path) -> list[str]:
 
 def run(directory: Path) -> int:
     reports = directory / "reports"
-    reports.mkdir(parents=True, exist_ok=True)
     summary = reports / "summary.md"
+    if summary.is_symlink() or any(
+        (reports / name).exists() or (reports / name).is_symlink()
+        for name in ("report.json", "report.txt")
+    ):
+        raise FileExistsError("Action reports already exist; use a fresh invocation directory")
+    options = arguments(directory)
+    reports.mkdir(parents=True, exist_ok=True)
     summary.write_text("# MAZE analysis did not finish\n\nSee the workflow diagnostics.\n")
-    command = [sys.executable, "-m", "orchestrator.pipeline", *arguments(directory)]
+    command = [sys.executable, "-m", "orchestrator.pipeline", *options]
     return subprocess.run(command, cwd=ROOT, check=False).returncode
 
 
-def publish(directory: Path) -> None:
+def publish(directory: Path) -> int:
     reports = directory / "reports"
     reports.mkdir(parents=True, exist_ok=True)
     summary = reports / "summary.md"
@@ -84,7 +92,14 @@ def publish(directory: Path) -> None:
         "gate-allowed": "false",
         "source-revision": "",
     }
+    summary_write_failed = False
     try:
+        if any(
+            not (reports / name).is_file() or (reports / name).is_symlink()
+            for name in ("report.json", "report.txt", "summary.md")
+        ):
+            raise ValueError("Incomplete final report set")
+        summary_text = summary.read_text()
         report: Any = json.loads((reports / "report.json").read_text())
         if (
             not isinstance(report, dict)
@@ -115,18 +130,34 @@ def publish(directory: Path) -> None:
             }
         )
     except (OSError, ValueError, TypeError, AttributeError, StopIteration):
-        summary.write_text(
-            "# MAZE analysis incomplete\n\nA valid unified report was not produced.\n"
+        summary_text = (
+            "# MAZE analysis incomplete\n\nA complete valid unified report was not produced.\n"
         )
-    if not summary.is_file():
-        summary.write_text("# MAZE analysis incomplete\n\nThe report summary is unavailable.\n")
+        if (
+            not (reports / "report.json").exists()
+            and summary.is_file()
+            and not summary.is_symlink()
+        ):
+            try:
+                previous = summary.read_text()
+                if previous:
+                    summary_text = previous + "\n\n" + summary_text
+            except (OSError, UnicodeError):
+                pass
+        try:
+            if summary.is_symlink():
+                raise OSError("Linked report summary")
+            summary.write_text(summary_text)
+        except OSError:
+            summary_write_failed = True
     if output := os.environ.get("GITHUB_OUTPUT"):
         with Path(output).open("a") as stream:
             for key, value in values.items():
                 stream.write(f"{key}={value}\n")
     if step_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(step_summary).open("a") as stream:
-            stream.write(summary.read_text())
+            stream.write(summary_text)
+    return int(summary_write_failed)
 
 
 def main() -> int:
@@ -136,8 +167,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "publish":
-            publish(args.directory.resolve())
-            return 0
+            return publish(args.directory.resolve())
         return run(args.directory.resolve())
     except (OSError, ValueError, KeyError) as exc:
         print(f"MAZE integration failed ({type(exc).__name__}).", file=sys.stderr)

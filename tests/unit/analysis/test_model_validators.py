@@ -4,7 +4,7 @@ import hashlib
 import json
 import unittest
 from contextlib import ExitStack
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from io import StringIO
 from pathlib import Path
 from types import MappingProxyType
@@ -302,6 +302,76 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(graph.edges), set(model.edges))
             self.assertEqual(graph.graph["calls"], model.calls)
         self.assertEqual(set(call_graph(model).edges), set(model.edges))
+
+    async def test_security_placeholder_is_source_free_unavailable_and_identity_bound(self):
+        from orchestrator.pipeline.analysis import _unavailable_report, analyze
+        from orchestrator.pipeline.models import Pillar, PillarStatus
+
+        model = replace(
+            self.model(),
+            source_fingerprint="captured",
+            rule_fingerprint="rules",
+            baseline_fingerprint="previous",
+            source_revision="revision",
+        )
+        with ExitStack() as stack:
+            for operation in (
+                "open",
+                "read_text",
+                "read_bytes",
+                "exists",
+                "is_file",
+                "is_dir",
+                "rglob",
+            ):
+                stack.enter_context(
+                    patch.object(
+                        Path,
+                        operation,
+                        side_effect=AssertionError("Placeholder must not access files"),
+                    )
+                )
+            runner = stack.enter_context(
+                patch(
+                    "orchestrator.pipeline.analysis.run_validators",
+                    new=AsyncMock(
+                        side_effect=AssertionError("Placeholder must not run validators")
+                    ),
+                )
+            )
+            tools = stack.enter_context(
+                patch(
+                    "orchestrator.core.tooling.toolchain.run_tool",
+                    new=AsyncMock(side_effect=AssertionError("Placeholder must not run tools")),
+                )
+            )
+            report = await analyze(model, Pillar.SECURITY)
+            with self.assertRaisesRegex(ValueError, "Logical analysis has an implementation"):
+                _unavailable_report(model, Pillar.LOGICAL)
+        runner.assert_not_awaited()
+        tools.assert_not_awaited()
+        self.assertIs(report.pillar, Pillar.SECURITY)
+        self.assertIs(report.status, PillarStatus.NOT_IMPLEMENTED)
+        self.assertIsNone(report.analysis)
+        self.assertFalse(report.coverage_complete)
+        self.assertEqual(
+            (
+                report.source_fingerprint,
+                report.rule_fingerprint,
+                report.baseline_fingerprint,
+                report.source_revision,
+            ),
+            ("captured", "rules", "previous", "revision"),
+        )
+        self.assertEqual(
+            report.reason, "No static analyzer implemented; no score or estimate produced."
+        )
+        payload = report.to_dict()
+        self.assertEqual(payload["results"], [])
+        for field in ("errors", "warnings", "metrics", "analysis_settings", "logical_scope"):
+            self.assertIsNone(payload[field])
+        with self.assertRaises(FrozenInstanceError):
+            report.source_fingerprint = "changed"
 
     async def test_version_prefix_uses_captured_configuration_and_unknown_paths_abstain(self):
         model = self.model()

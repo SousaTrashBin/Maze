@@ -461,7 +461,6 @@ async def _extract_facts(
         source_fingerprint=captured.fingerprint,
         source_revision=captured.revision,
         target_name=captured.name,
-        repository_url=captured.repository_url,
         rule_fingerprint=rules_fingerprint(),
         tool_versions=dict(tool_versions()),
     )
@@ -490,7 +489,6 @@ async def _extract(
             source_fingerprint=captured.fingerprint,
             source_revision=captured.revision,
             target_name=captured.name,
-            repository_url=captured.repository_url,
             rule_fingerprint=rules_fingerprint(),
             tool_versions=dict(tool_versions()),
             provider_failure=failure,

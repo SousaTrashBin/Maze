@@ -61,6 +61,31 @@ class ConsumerActionTests(unittest.TestCase):
                 original,
             )
             self.assertIn("analysis-complete=true", (root / "outputs").read_text())
+            values = dict(
+                line.split("=", 1) for line in (root / "outputs").read_text().splitlines()
+            )
+            self.assertEqual(values["coverage-complete"], str(report["coverage_complete"]).lower())
+            self.assertEqual(values["gate-allowed"], str(report["decision"]["allowed"]).lower())
+            (directory / "reports/report.txt").unlink()
+            incomplete_env = environment | {
+                "GITHUB_OUTPUT": str(root / "missing-outputs"),
+                "GITHUB_STEP_SUMMARY": str(root / "missing-summary"),
+            }
+            incomplete = subprocess.run(
+                [sys.executable, "-m", "scripts.ci_action", "publish", str(directory)],
+                cwd=PROJECT_ROOT,
+                env=incomplete_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(incomplete.returncode, 0, incomplete.stderr)
+            values = dict(
+                line.split("=", 1) for line in (root / "missing-outputs").read_text().splitlines()
+            )
+            for flag in ("analysis-complete", "coverage-complete", "gate-allowed"):
+                self.assertEqual(values[flag], "false")
+            self.assertIn("incomplete", (root / "missing-summary").read_text().lower())
 
     def test_ingestion_failure_still_fails_report_mode_and_writes_safe_reports(self):
         with tempfile.TemporaryDirectory(prefix="maze-action-failure-") as temporary:
@@ -83,3 +108,21 @@ class ConsumerActionTests(unittest.TestCase):
             self.assertFalse(report["analysis_complete"])
             self.assertFalse(report["decision"]["allowed"])
             self.assertTrue(report["decision"]["operational_failure"])
+            publish_env = environment | {
+                "GITHUB_OUTPUT": str(root / "outputs"),
+                "GITHUB_STEP_SUMMARY": str(root / "step-summary"),
+            }
+            published = subprocess.run(
+                [sys.executable, "-m", "scripts.ci_action", "publish", str(root / "invocation")],
+                cwd=PROJECT_ROOT,
+                env=publish_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(published.returncode, 0, published.stderr)
+            values = dict(
+                line.split("=", 1) for line in (root / "outputs").read_text().splitlines()
+            )
+            self.assertEqual(values["analysis-complete"], "false")
+            self.assertEqual(values["gate-allowed"], "false")

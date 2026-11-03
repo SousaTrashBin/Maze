@@ -35,6 +35,13 @@ class PillarReport:
     application_inventory: tuple[str, ...] = ()
 
     @property
+    def analysis_complete(self) -> bool:
+        return self.analysis is not None and self.status in {
+            PillarStatus.PASSED,
+            PillarStatus.FAILED,
+        }
+
+    @property
     def coverage_complete(self) -> bool:
         return self.analysis is not None and not any(
             r.coverage or r.skipped_reason or r.failure_reason for r in self.analysis.results

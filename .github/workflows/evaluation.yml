@@ -8,6 +8,13 @@ jobs:
     runs-on: [self-hosted, Linux, X64, maze-pc]
     timeout-minutes: 60
     steps:
+      - name: Initialize isolated evaluation output
+        id: evaluation-output
+        shell: bash
+        run: |
+          evaluation_output=$(mktemp -d "$RUNNER_TEMP/maze-static-evaluation-XXXXXXXX")
+          echo "EVALUATION_OUTPUT=$evaluation_output" >> "$GITHUB_ENV"
+          printf '# Static evaluation outputs\n\nresults.json is produced only by fixed-stack source evaluation. If absent, see workflow diagnostics.\n' > "$evaluation_output/README.md"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -19,15 +26,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: make setup
+      - name: Install MAZE tooling and compile analyzer helpers
+        run: make setup
       - name: Evaluate isolated source labels
         shell: bash
         run: |
-          output=$(mktemp -d "$RUNNER_TEMP/maze-static-evaluation-XXXXXXXX")
-          echo "EVALUATION_OUTPUT=$output" >> "$GITHUB_ENV"
-          uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/benchmark-regressions/manifest.json --output "$output/results.json"
+          uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/benchmark-regressions/manifest.json --output "$EVALUATION_OUTPUT/results.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: always()
+        if: always() && env.EVALUATION_OUTPUT != ''
         with:
           name: labeled-static-evaluation
           path: ${{ env.EVALUATION_OUTPUT }}/

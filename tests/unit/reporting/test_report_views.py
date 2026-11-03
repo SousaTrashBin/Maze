@@ -16,7 +16,9 @@ from orchestrator.pipeline.cli import parser
 from orchestrator.pipeline.models import GateDecision, Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.reporting import write_report
 from orchestrator.reporting.grouping import ReportView, issue_groups
+from orchestrator.reporting.markdown import MarkdownReporter
 from orchestrator.reporting.terminal import TextReporter
+from orchestrator.reporting.view_model import report_view
 
 
 def finding(
@@ -86,6 +88,16 @@ class ReportViewTests(unittest.TestCase):
         )
         for view in ReportView:
             self.assertEqual(rendered(report, view), rendered(reordered, view))
+            self.assertEqual(
+                MarkdownReporter().render(report, view), MarkdownReporter().render(reordered, view)
+            )
+            selected = report_view(report, view)
+            self.assertEqual(sum(len(review.group.findings) for review in selected.groups), 9)
+            self.assertEqual(len(selected.groups), 8)
+            shared = next(
+                review.group for review in selected.groups if len(review.group.findings) == 2
+            )
+            self.assertEqual(shared.categories, ("field name", "field type"))
 
     def test_missing_metadata_remains_singleton_and_every_group_is_shown(self) -> None:
         findings = tuple(
@@ -151,6 +163,8 @@ class ReportViewTests(unittest.TestCase):
                     json.loads((directory / "report.json").read_text())["reports"][0], original
                 )
                 self.assertEqual(pillar.to_dict(), original)
+                selected = report_view(analysis, view)
+                self.assertCountEqual([check.result for check in selected.checks], analysis.results)
                 self.assertEqual(analysis.exit_code, 1)
                 output = (directory / "report.txt").read_text()
                 for notice in ("partial", "Unavailable"):

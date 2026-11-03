@@ -40,6 +40,7 @@ class ActionTests(unittest.TestCase):
             for variable, value in (
                 ("MAZE_TARGET", "../outside"),
                 ("MAZE_BASELINE_PATH", "../outside"),
+                ("MAZE_BASELINE_PATH", "missing"),
                 ("MAZE_CHAIN_LENGTH", "1"),
                 ("MAZE_HUB_DEGREE", "0"),
                 ("MAZE_POLICY_MODE", "accept"),
@@ -54,6 +55,15 @@ class ActionTests(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     ci_action.arguments(root / "invocation")
+            baseline = root / "baseline"
+            baseline.mkdir()
+            with patch.dict(
+                os.environ,
+                {"GITHUB_WORKSPACE": str(root), "MAZE_BASELINE_PATH": "baseline"},
+                clear=True,
+            ):
+                forwarded = ci_action.arguments(root / "invocation")
+            self.assertEqual(forwarded[forwarded.index("--baseline") + 1], str(baseline.resolve()))
 
     def test_publication_preserves_complete_blocked_and_partial_outcomes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -80,11 +90,17 @@ class ActionTests(unittest.TestCase):
                 self.assertIn("NOT_IMPLEMENTED", (directory / "summary").read_text())
 
     def test_missing_or_malformed_reports_publish_false_outputs(self):
-        for payload in (None, {"schema_version": 1}, ["not a report"]):
+        for payload in (None, {"schema_version": 1}, ["not a report"], "corrupt-summary"):
             with self.subTest(payload=payload), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 (root / "reports").mkdir()
-                if payload is not None:
+                if payload is None:
+                    (root / "reports/summary.md").write_text(
+                        "# MAZE setup did not finish\n\nOriginal setup diagnostics.\n"
+                    )
+                if payload == "corrupt-summary":
+                    (root / "reports/summary.md").write_bytes(b"private-invalid-summary\xff")
+                elif payload is not None:
                     (root / "reports/report.json").write_text(json.dumps(payload))
                 with patch.dict(
                     os.environ,
@@ -99,3 +115,182 @@ class ActionTests(unittest.TestCase):
                 self.assertIn("analysis-complete=false", output)
                 self.assertIn("gate-allowed=false", output)
                 self.assertIn("incomplete", (root / "summary").read_text())
+                if payload is None:
+                    self.assertIn("Original setup diagnostics.", (root / "summary").read_text())
+
+    def test_incomplete_final_artifact_sets_never_publish_true_outputs(self):
+        for missing in ("report.json", "report.txt", "summary.md", "pillar-identities"):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                original = reports()
+                write_report(
+                    original,
+                    DecisionPolicy().evaluate(original),
+                    root / "reports",
+                    target_name="fixture",
+                )
+                if missing == "pillar-identities":
+                    path = root / "reports/report.json"
+                    data = json.loads(path.read_text())
+                    data["reports"][1]["pillar"] = "logical"
+                    path.write_text(json.dumps(data))
+                else:
+                    (root / "reports" / missing).unlink()
+                with patch.dict(
+                    os.environ,
+                    {
+                        "GITHUB_OUTPUT": str(root / "outputs"),
+                        "GITHUB_STEP_SUMMARY": str(root / "step-summary"),
+                    },
+                    clear=True,
+                ):
+                    ci_action.publish(root)
+                values = dict(
+                    line.split("=", 1) for line in (root / "outputs").read_text().splitlines()
+                )
+                for flag in ("analysis-complete", "coverage-complete", "gate-allowed"):
+                    self.assertEqual(values[flag], "false")
+                self.assertEqual(values["source-revision"], "")
+                self.assertIn("incomplete", (root / "step-summary").read_text().lower())
+
+    def test_summary_io_failure_keeps_false_outputs_and_operational_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = reports()
+            write_report(
+                original,
+                DecisionPolicy().evaluate(original),
+                root / "reports",
+                target_name="fixture",
+            )
+            read, write = Path.read_text, Path.write_text
+
+            def read_failure(path, *args, **kwargs):
+                if path.name == "summary.md":
+                    raise PermissionError("private-summary-secret")
+                return read(path, *args, **kwargs)
+
+            def write_failure(path, *args, **kwargs):
+                if path.name == "summary.md":
+                    raise PermissionError("private-summary-secret")
+                return write(path, *args, **kwargs)
+
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "GITHUB_OUTPUT": str(root / "outputs"),
+                        "GITHUB_STEP_SUMMARY": str(root / "step-summary"),
+                    },
+                    clear=True,
+                ),
+                patch.object(Path, "read_text", read_failure),
+                patch.object(Path, "write_text", write_failure),
+            ):
+                self.assertEqual(ci_action.publish(root), 1)
+            values = (root / "outputs").read_text()
+            for flag in ("analysis-complete", "coverage-complete", "gate-allowed"):
+                self.assertIn(flag + "=false", values)
+            summary = (root / "step-summary").read_text()
+            self.assertIn("incomplete", summary.lower())
+            self.assertNotIn("private-summary-secret", summary)
+
+    def test_reused_invocation_is_rejected_without_overwriting_or_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            invocation = root / "invocation"
+            original = reports()
+            write_report(
+                original,
+                DecisionPolicy().evaluate(original),
+                invocation / "reports",
+                target_name="fixture",
+            )
+            before = {p.name: p.read_bytes() for p in (invocation / "reports").iterdir()}
+            with (
+                patch.dict(os.environ, {"GITHUB_WORKSPACE": str(root)}, clear=True),
+                patch("scripts.ci_action.subprocess.run") as command,
+            ):
+                with self.assertRaises(FileExistsError):
+                    ci_action.run(invocation)
+            command.assert_not_called()
+            self.assertEqual(
+                {p.name: p.read_bytes() for p in (invocation / "reports").iterdir()}, before
+            )
+
+    def test_github_output_write_failure_fails_and_action_booleans_require_success(self):
+        from unittest.mock import MagicMock
+
+        import yaml
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = reports()
+            write_report(
+                original,
+                DecisionPolicy().evaluate(original),
+                root / "reports",
+                target_name="fixture",
+            )
+            channel = MagicMock()
+            channel.__enter__.return_value = channel
+            channel.write.side_effect = [None, None, OSError("private-output-secret")]
+            open_file = Path.open
+
+            def failed_output(path, *args, **kwargs):
+                return channel if path == root / "outputs" else open_file(path, *args, **kwargs)
+
+            with (
+                patch.dict(os.environ, {"GITHUB_OUTPUT": str(root / "outputs")}, clear=True),
+                patch("sys.argv", ["ci_action", "publish", str(root)]),
+                patch.object(Path, "open", failed_output),
+            ):
+                self.assertEqual(ci_action.main(), 1)
+            self.assertIn(
+                "analysis-complete=true", "".join(c.args[0] for c in channel.write.call_args_list)
+            )
+        action = yaml.safe_load((ci_action.ROOT / "action.yml").read_text())
+        for flag in ("analysis-complete", "coverage-complete", "gate-allowed"):
+            self.assertEqual(
+                action["outputs"][flag]["value"],
+                "${{ steps.publish.outcome == 'success' && steps.publish.outputs['"
+                + flag
+                + "'] == 'true' }}",
+            )
+
+    def test_evaluation_output_is_initialized_before_setup_and_upload_is_bounded(self):
+        import subprocess
+
+        import yaml
+
+        workflow = yaml.safe_load((ci_action.ROOT / ".github/workflows/evaluation.yml").read_text())
+        steps = workflow["jobs"]["labeled"]["steps"]
+        initialize = next(step for step in steps if step.get("id") == "evaluation-output")
+        setup = next(step for step in steps if step.get("run") == "make setup")
+        self.assertLess(steps.index(initialize), steps.index(setup))
+        upload = next(
+            step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")
+        )
+        self.assertEqual(upload["if"], "always() && env.EVALUATION_OUTPUT != ''")
+        with tempfile.TemporaryDirectory(prefix="maze workflow-") as temporary:
+            root = Path(temporary).resolve()
+            environment = root / "github-env"
+            result = subprocess.run(
+                ["bash", "-e", "-c", initialize["run"]],
+                cwd=root,
+                env=os.environ | {"RUNNER_TEMP": str(root), "GITHUB_ENV": str(environment)},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            values = dict(line.split("=", 1) for line in environment.read_text().splitlines())
+            output = Path(values["EVALUATION_OUTPUT"])
+            self.assertTrue(output.is_relative_to(root))
+            self.assertNotEqual(output, root)
+            self.assertTrue(output.is_dir())
+            self.assertTrue((output / "README.md").is_file())
+            self.assertFalse((output / "results.json").exists())
+            upload_path = upload["with"]["path"].replace(
+                "${{ env.EVALUATION_OUTPUT }}", str(output)
+            )
+            self.assertEqual(Path(upload_path), output)

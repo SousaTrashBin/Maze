@@ -44,7 +44,8 @@ jobs:
           key: maze-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('toolchain.lock.json') }}-full-v1
       - name: Prune oversized package cache
         run: python3 scripts/ci_cache.py prune-uv
-      - run: make setup
+      - name: Install MAZE tooling and compile analyzer helpers
+        run: make setup
       - name: Install pinned actionlint
         run: |
           curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
@@ -85,7 +86,8 @@ jobs:
           key: maze-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('toolchain.lock.json') }}-full-v1
       - name: Prune oversized package cache
         run: python3 scripts/ci_cache.py prune-uv
-      - run: make setup
+      - name: Install MAZE tooling and compile analyzer helpers
+        run: make setup
       - run: make integration e2e
         env:
           TEST_WORKERS: ${{ vars.MAZE_TEST_WORKERS || '4' }}
