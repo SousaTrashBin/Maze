@@ -28,8 +28,6 @@ from orchestrator.core.integrations.code2dfd import (
 )
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.models import JavaFacts, JavaResponseKind
-from orchestrator.core.source import rule_path
-from orchestrator.core.tooling.semgrep import run_semgrep
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,7 +156,6 @@ async def extract_topology(
     )
     graph: nx.DiGraph = nx.DiGraph()
     graph.add_nodes_from(services)
-    await run_semgrep(target, rule_path("graph-rules.yml"), cache=cache)
     calls: list[ServiceCall] = []
     unresolved: list[UnresolvedCall] = []
     coverage: list[CoverageIssue] = []

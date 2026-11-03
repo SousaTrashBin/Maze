@@ -56,7 +56,7 @@ from orchestrator.core.tooling.execution import (
 from orchestrator.core.tooling.semgrep import run_semgrep_many
 from orchestrator.core.tooling.toolchain import tool_versions, verify_tools
 
-RULES = ("infra-rules.yml", "persistency-rules.yml", "graph-rules.yml")
+RULES = ("infra-rules.yml", "persistency-rules.yml")
 
 
 def rules_fingerprint() -> str:

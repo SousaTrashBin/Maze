@@ -32,9 +32,10 @@ Both settings require positive integers. Unset settings preserve the previous
 service scheduling and Semgrep job defaults. The invocation shares a limit across
 asynchronous analyzer launches. Java parsing and provider generation can process
 independent services concurrently and merge results in source inventory order.
-Synchronous artifact witness verification remains synchronous. Preparation runs
-the three Semgrep configurations together, retaining separate rule caches; native
-selection still acquires only requested rules. Full-repository context, source
+Synchronous artifact witness verification remains synchronous. Ingestion runs
+the two live Semgrep configurations (hardcoded endpoints and database references)
+together, retaining separate rule caches. WebClient topology comes from qualified
+Java/REST facts. Full-repository context, source
 and tool hashes, coverage, cancellation and policy remain authoritative.
 
 Set `MAZE_TIMINGS_DIR=/tmp/maze-timings` to record tool, queue, validator,
