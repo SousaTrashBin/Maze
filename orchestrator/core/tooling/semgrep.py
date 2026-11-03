@@ -159,7 +159,8 @@ async def _scan_process(target_dir: TargetPath, rules: tuple[Path, ...]) -> Semg
         executable,
         "scan",
         "--json",
-        "--quiet",
+        # Verbose JSON includes skipped-input reasons; stderr is never published.
+        "--verbose",
         "--metrics=off",
         "--strict",
         # MAZE selects inputs; target ignore files must not hide captured facts.
@@ -189,6 +190,16 @@ async def _scan_process(target_dir: TargetPath, rules: tuple[Path, ...]) -> Semg
         raise ScanError(
             f"Semgrep reported {len(result['errors'])} scan error(s); analysis is incomplete."
         )
+    paths = result.get("paths")
+    if not isinstance(paths, dict) or not isinstance(paths.get("skipped"), list):
+        raise ScanError("Semgrep returned invalid scan coverage.")
+    for skipped in paths["skipped"]:
+        if not isinstance(skipped, dict) or not isinstance(skipped.get("reason"), str):
+            raise ScanError("Semgrep returned invalid scan coverage.")
+        if skipped["reason"] == "exceeded_size_limit":
+            raise ScanError(
+                "Semgrep skipped input files exceeding its size limit; analysis is incomplete."
+            )
     try:
         return SemgrepScan(
             tuple(SemgrepFinding.from_json(finding) for finding in result["results"])
