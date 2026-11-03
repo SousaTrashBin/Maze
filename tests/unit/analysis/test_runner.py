@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.analysis.runner import run_validators
 from orchestrator.core.results import (
@@ -24,3 +25,15 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report.exit_code, 1)
         with self.assertRaises(asyncio.CancelledError):
             await run_validators((StubValidator(asyncio.CancelledError()),), application_model())
+
+        malformed = StubValidator(success)
+        with patch.object(
+            malformed, "validate", new=AsyncMock(return_value={"validator_name": "Invalid"})
+        ):
+            report = await run_validators((malformed, StubValidator(success)), application_model())
+        self.assertIs(report.results[0].status, AnalysisStatus.INCOMPLETE)
+        self.assertIn(
+            "TypeError: Validator must return ValidationResult", report.results[0].failure_reason
+        )
+        self.assertIs(report.results[1], success)
+        self.assertEqual(report.exit_code, 1)

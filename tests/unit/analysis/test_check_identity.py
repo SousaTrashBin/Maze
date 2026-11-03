@@ -28,6 +28,26 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(result.failure_reason)
 
     async def test_registry_contains_exactly_the_required_scope_inventory(self):
+        core = (
+            LogicalCheckId.HARDCODED_ENDPOINTS,
+            LogicalCheckId.SHARED_PERSISTENCY,
+            LogicalCheckId.SHARED_LIBRARIES,
+            LogicalCheckId.API_VERSIONING,
+            LogicalCheckId.GRPC_COMPATIBILITY,
+            LogicalCheckId.OPENAPI_DIFF,
+            LogicalCheckId.PROVIDER_SPEC_DRIFT,
+            LogicalCheckId.REST_COMPATIBILITY,
+            LogicalCheckId.CYCLIC_DEPENDENCY,
+            LogicalCheckId.MESSAGE_CHAINS,
+            LogicalCheckId.HUBLIKE_DEPENDENCY,
+            LogicalCheckId.CHATTY_CALLS,
+        )
+        supporting = (
+            LogicalCheckId.OPENAPI_TOOLING,
+            LogicalCheckId.PROTOBUF_DECLARATIONS,
+            LogicalCheckId.JSON_VALIDATION,
+            LogicalCheckId.CONTROLLER_LAYERING,
+        )
         for scope in LogicalScope:
             validators = build_validators(
                 include_supporting_checks=scope is LogicalScope.CORE_AND_SUPPORTING_CHECKS
@@ -36,3 +56,42 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(ids), 12 if scope is LogicalScope.MICROSERVICE_CORE else 16)
             self.assertEqual(len(ids), len(set(ids)))
             self.assertEqual(set(ids), set(required_check_ids(scope)))
+            expected = (
+                core
+                if scope is LogicalScope.MICROSERVICE_CORE
+                else core[:8] + supporting + core[8:]
+            )
+            self.assertEqual(tuple(ids), expected)
+            by_id = {v.check_id: v for v in validators}
+            self.assertEqual(by_id[LogicalCheckId.MESSAGE_CHAINS].chain_length, 4)
+            self.assertEqual(by_id[LogicalCheckId.HUBLIKE_DEPENDENCY].degree_threshold, 5)
+
+    def test_registry_rejects_removed_group_selection(self):
+        with self.assertRaises(TypeError):
+            build_validators(groups=frozenset())
+
+    def test_registry_preserves_explicit_thresholds_and_validation(self):
+        for supporting in (False, True):
+            for chain, hub in ((2, 1), (7, 9)):
+                with self.subTest(supporting=supporting, chain=chain, hub=hub):
+                    validators = build_validators(
+                        chain_length=chain, hub_degree=hub, include_supporting_checks=supporting
+                    )
+                    by_id = {v.check_id: v for v in validators}
+                    self.assertEqual(by_id[LogicalCheckId.MESSAGE_CHAINS].chain_length, chain)
+                    self.assertEqual(by_id[LogicalCheckId.HUBLIKE_DEPENDENCY].degree_threshold, hub)
+                    self.assertEqual(
+                        set(by_id),
+                        required_check_ids(
+                            LogicalScope.CORE_AND_SUPPORTING_CHECKS
+                            if supporting
+                            else LogicalScope.MICROSERVICE_CORE
+                        ),
+                    )
+        for chain, hub, message in (
+            (1, 5, "chain_length must be >= 2"),
+            (4, 0, "hub_degree must be >= 1"),
+        ):
+            with self.subTest(chain=chain, hub=hub):
+                with self.assertRaisesRegex(ValueError, message):
+                    build_validators(chain_length=chain, hub_degree=hub)
