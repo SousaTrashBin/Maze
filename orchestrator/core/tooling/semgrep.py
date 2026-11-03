@@ -162,6 +162,9 @@ async def _scan_process(target_dir: TargetPath, rules: tuple[Path, ...]) -> Semg
         "--quiet",
         "--metrics=off",
         "--strict",
+        # MAZE selects inputs; target ignore files must not hide captured facts.
+        "--no-git-ignore",
+        "--x-ignore-semgrepignore-files",
     ]
     for rule in rules:
         cmd.extend(["--config", str(rule)])

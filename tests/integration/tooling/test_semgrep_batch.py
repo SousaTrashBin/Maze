@@ -1,6 +1,7 @@
 """Batched real scans retain the same rule-specific findings and identities."""
 
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,54 @@ from tests.support.environment import tool_environment
 
 
 class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_target_ignore_files_cannot_hide_captured_infrastructure_facts(self):
+        from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
+            HardcodedEndpointsValidator,
+        )
+        from orchestrator.logical_analysis.infrastructure.shared_persistency import (
+            SharedPersistencyValidator,
+        )
+
+        rules = tuple(rule_path(name) for name in RULES)
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            config = target / "orders/src/main/resources/application.properties"
+            config.write_text(config.read_text() + "\napi.url=http://127.0.0.1:8080/orders\n")
+            payments = target / "payments/src/main/resources/application.properties"
+            payments.write_text(
+                payments.read_text().replace("payments-db/payments", "orders-db/orders")
+            )
+            # Keep the existing MAZE-owned exclusion of test-only application code.
+            test_source = target / "orders/src/test/java/Hidden.java"
+            test_source.parent.mkdir(parents=True, exist_ok=True)
+            test_source.write_text('class Hidden { String url = "http://127.0.0.9/test"; }')
+            original = {rule.name: await run_semgrep(target, rule) for rule in rules}
+            self.assertTrue(all(scan.findings for scan in original.values()))
+            model_before = await prepare(target)
+            self.assertTrue(model_before.hardcoded_endpoints)
+            self.assertTrue(model_before.databases.references)
+
+            (target / ".semgrepignore").write_text("*\n")
+            (target / ".gitignore").write_text("*\n")
+            (target / "orders/.semgrepignore").write_text("src/\n")
+            for rule in rules:
+                self.assertEqual(await run_semgrep(target, rule), original[rule.name])
+            cache = ExtractionCache(target)
+            await run_semgrep_many(target, rules, cache=cache)
+            self.assertEqual(cache.scans, original)
+            self.assertFalse(
+                any(f.path == test_source for scan in cache.scans.values() for f in scan.findings)
+            )
+
+            model = await prepare(target)
+            self.assertIn(".semgrepignore", model.source_files)
+            self.assertIn("orders/.semgrepignore", model.source_files)
+            self.assertEqual(model.hardcoded_endpoints, model_before.hardcoded_endpoints)
+            self.assertEqual(model.databases, model_before.databases)
+            checks = (HardcodedEndpointsValidator(), SharedPersistencyValidator())
+            expected = tuple([await check.validate(model_before) for check in checks])
+            shutil.rmtree(target)
+            self.assertEqual(tuple([await check.validate(model) for check in checks]), expected)
+
     async def test_failed_batch_cannot_publish_partial_scans(self):
         with (
             microservices() as target,
