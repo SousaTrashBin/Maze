@@ -85,7 +85,6 @@ async def extract_java(
                 or cache.java_fingerprint != identity
             ):
                 cache.rest = None
-                cache.graph = None
                 cache.java = None
                 cache.java_services = services
                 cache.java_inputs = inputs

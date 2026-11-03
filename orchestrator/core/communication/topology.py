@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import networkx as nx
 
 from orchestrator.core.analysis.base_validator import TargetPath
-from orchestrator.core.analysis.cache import ExtractionCache, current_cache
+from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
 from orchestrator.core.communication.messaging import bind_messages
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -159,7 +159,6 @@ async def extract_topology(
 ) -> nx.DiGraph:
     """Extract one topology with provenance without executing target code."""
     target = Path(target_dir).resolve()
-    cache = current_cache(cache)
     if cache is None or cache.target != target:
         cache = ExtractionCache(target)
     if inventory is None:
@@ -227,7 +226,6 @@ async def extract_topology(
         )
         for link in messaging.links
     )
-    cache = current_cache(cache)
     if cache is not None and cache.target == target:
         if cache.architecture is None:
             try:
