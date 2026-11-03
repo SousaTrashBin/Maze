@@ -271,6 +271,7 @@ async def _extract_facts(
         except Exception as exc:
             provider_failure = f"Provider extraction failed ({type(exc).__name__}): {exc}"
             failures.append(provider_failure)
+        # Acquisition owns these obligations for both captures; selection only forwards them.
         contract_coverage = (
             *repository.coverage,
             *(generation_coverage(item) for item in cache.generated_contracts),

@@ -7,7 +7,6 @@ from orchestrator.core.application import ApplicationModel
 from orchestrator.core.contracts.generation import (
     ContractSource,
     GenerationEngine,
-    generation_coverage,
 )
 from orchestrator.core.coverage import CoverageIssue
 
@@ -30,6 +29,7 @@ class ContractFacts:
 def contract_facts(
     model: ApplicationModel, *, baseline: bool = False, prefer_declared: bool = False
 ) -> ContractFacts:
+    """Prefer docs for evolution or source contracts for REST; forward acquired coverage."""
     documents = model.baseline_contracts if baseline else model.contracts
     generated = model.baseline_generated_contracts if baseline else model.generated_contracts
     specs = {document.service: document.decode() for document in documents}
@@ -46,11 +46,7 @@ def contract_facts(
         selections[contract.service] = ContractSelection(
             contract.service, ContractSource.GENERATED, contract.engine
         )
-    coverage = (
-        (*model.baseline_contract_coverage, *(generation_coverage(c) for c in generated))
-        if baseline
-        else model.contract_coverage
-    )
+    coverage = model.baseline_contract_coverage if baseline else model.contract_coverage
     return ContractFacts(
         specs, paths, tuple(coverage), tuple(selections[name] for name in sorted(selections))
     )
