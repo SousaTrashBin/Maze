@@ -51,8 +51,8 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ):
                 model = await captured_model(target, BASELINE)
                 self.assertEqual(
-                    scanner.await_count, 2
-                )  # Candidate and baseline are independent captures.
+                    scanner.await_count, 1
+                )  # Baseline contracts need no infrastructure scan.
             self.assertEqual(len(captures), 2)
             self.assertEqual(model.source_hashes, captures[0].file_hashes)
             self.assertIsNot(model.source_hashes, captures[0].file_hashes)

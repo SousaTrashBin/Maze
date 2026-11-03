@@ -550,7 +550,6 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
 
         from orchestrator.pipeline import ingestion
 
-        original_extract = ingestion._extract
         for scope in ("candidate", "baseline"):
             for operation in ("change_java", "change_config", "add_java", "delete_java"):
                 with (
@@ -570,10 +569,23 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
                         if p.is_file()
                     }
 
+                    extract_name = "_extract" if scope == "candidate" else "_extract_baseline"
+                    original_extract = getattr(ingestion, extract_name)
+
                     async def mutate(
-                        root, captured, deployment=None, *, scope=scope, operation=operation
+                        root,
+                        captured,
+                        deployment=None,
+                        *,
+                        scope=scope,
+                        operation=operation,
+                        extract=original_extract,
                     ):
-                        model = await original_extract(root, captured, deployment)
+                        model = (
+                            await extract(root, captured, deployment)
+                            if scope == "candidate"
+                            else await extract(root, captured)
+                        )
                         if root.name == scope:
                             if operation == "add_java":
                                 (root / "Injected.java").write_text("class Injected {}")
@@ -588,7 +600,7 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
                                     source.write_text(source.read_text() + "\n// changed by tool\n")
                         return model
 
-                    with patch("orchestrator.pipeline.ingestion._extract", side_effect=mutate):
+                    with patch.object(ingestion, extract_name, side_effect=mutate):
                         with self.assertRaisesRegex(ValueError, "Captured source changed"):
                             await captured_model(target, baseline if scope == "baseline" else None)
                     self.assertTrue(

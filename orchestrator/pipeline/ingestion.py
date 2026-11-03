@@ -2,7 +2,7 @@
 
 import hashlib
 import tempfile
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from orchestrator.core.analysis.basis import AnalysisBasis, source_limitations
@@ -21,6 +21,7 @@ from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.communication.topology import extract_topology
 from orchestrator.core.contracts.buf import BufFacts, extract_buf
 from orchestrator.core.contracts.generation import (
+    GeneratedContract,
     generate_contracts,
     generation_coverage,
     selected_generation_requests,
@@ -37,9 +38,9 @@ from orchestrator.core.discovery.deployment import (
     context_coverage,
     load_context,
 )
-from orchestrator.core.discovery.inventory import BuildModule, project_inventory
+from orchestrator.core.discovery.inventory import BuildModule, ProjectInventory, project_inventory
 from orchestrator.core.discovery.maven import projects
-from orchestrator.core.discovery.services import discover_services, owner
+from orchestrator.core.discovery.services import Service, discover_services, owner
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.inputs import source_inputs
 from orchestrator.core.java.models import JavaEndpoint
@@ -201,9 +202,9 @@ def _provider_endpoints(cache: ExtractionCache) -> tuple[JavaEndpoint, ...]:
     return tuple(dict.fromkeys(endpoints))
 
 
-async def _extract_facts(
+def _source_context(
     root: Path, captured: CapturedInputs, deployment: str | None = None
-) -> ApplicationModel:
+) -> tuple[ExtractionCache, ProjectInventory, tuple[Service, ...], tuple[CoverageIssue, ...]]:
     cache = ExtractionCache(
         root,
         execution=CURRENT_EXECUTION.get() or Execution(),
@@ -211,8 +212,6 @@ async def _extract_facts(
         configurations={},
         captured_hashes=captured.file_hashes,
     )
-    source_files = captured.text
-    proto_files = {name: text for name, text in source_files.items() if name.endswith(".proto")}
     inventory = project_inventory(root, cache=cache)
     deployment_coverage: tuple[CoverageIssue, ...]
     if deployment is not None:
@@ -234,6 +233,112 @@ async def _extract_facts(
                 ),
             )
     services = discover_services(root, cache=cache)
+    cache.java_services = services
+    cache.java_inputs = source_inputs(
+        root, services, inventory=inventory, file_hashes=captured.file_hashes
+    )
+    return cache, inventory, services, deployment_coverage
+
+
+async def _provider_contracts(
+    root: Path,
+    services: tuple[Service, ...],
+    cache: ExtractionCache,
+    inventory: ProjectInventory,
+    configuration: dict[str, dict[str, str]],
+) -> tuple[tuple[ContractDocument, ...], tuple[CoverageIssue, ...], str | None]:
+    repository = OpenApiSpecRepository(cache=cache)
+    specs = repository.load(root)
+    generation_input, requests, selection_coverage = selected_generation_requests(
+        root, services, cache, inventory=inventory, configuration=configuration
+    )
+    provider_failure = None
+    try:
+        cache.generated_contracts = await generate_contracts(
+            root, services, cache=cache, manifest=generation_input, requests=requests
+        )
+    except Exception as exc:
+        provider_failure = f"Provider extraction failed ({type(exc).__name__}): {exc}"
+    # Acquisition owns these obligations for both captures; selection only forwards them.
+    contract_coverage = (
+        *repository.coverage,
+        *(generation_coverage(item) for item in cache.generated_contracts),
+        *selection_coverage,
+    )
+    return (
+        tuple(
+            ContractDocument.from_schema(name, document, repository.paths.get(name, ()))
+            for name, document in sorted(specs.items())
+        ),
+        tuple(contract_coverage),
+        provider_failure,
+    )
+
+
+async def _buf_facts(root: Path, services: tuple[Service, ...]) -> tuple[BufFacts, str | None]:
+    buf_failure = None
+    try:
+        buf = await extract_buf(root, services)
+    except Exception as exc:
+        buf_failure = (
+            f"Protobuf extraction failed ({type(exc).__name__}); compatibility is unavailable."
+        )
+        buf = BufFacts(coverage=(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, buf_failure),))
+    return buf, buf_failure
+
+
+@dataclass(frozen=True, slots=True)
+class _BaselineFacts:
+    contracts: tuple[ContractDocument, ...] = ()
+    generated_contracts: tuple[GeneratedContract, ...] = ()
+    contract_coverage: tuple[CoverageIssue, ...] = ()
+    buf: BufFacts = BufFacts()
+    ingestion_failures: tuple[str, ...] = ()
+    buf_failure: str | None = None
+
+
+async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFacts:
+    try:
+        cache, inventory, services, _ = _source_context(root, captured)
+        with execution_scope(cache.execution):
+            java = await extract_java(root, services, cache=cache)
+            cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
+            configuration = {
+                item.root: read_config(root / item.root, cache=cache) for item in services
+            }
+            contracts, coverage, provider_failure = await _provider_contracts(
+                root, services, cache, inventory, configuration
+            )
+            buf, buf_failure = await _buf_facts(root, services)
+        facts = _BaselineFacts(
+            contracts,
+            cache.generated_contracts,
+            coverage,
+            buf,
+            tuple(f for f in (provider_failure, buf_failure) if f),
+            buf_failure,
+        )
+    except Exception as exc:
+        if not captured.coverage:
+            raise
+        failure = (
+            f"Extraction failed ({type(exc).__name__}); captured inputs include unusable text."
+        )
+        facts = _BaselineFacts(ingestion_failures=(failure,), buf_failure=failure)
+    return replace(
+        facts,
+        contract_coverage=(*facts.contract_coverage, *captured.coverage),
+        ingestion_failures=(
+            *facts.ingestion_failures,
+            *(f"{issue.file}: {issue.detail}" for issue in captured.coverage),
+        ),
+    )
+
+
+async def _extract_facts(
+    root: Path, captured: CapturedInputs, deployment: str | None = None
+) -> ApplicationModel:
+    cache, inventory, services, deployment_coverage = _source_context(root, captured, deployment)
     if cache.deployment_context is not None:
         from orchestrator.core.discovery.deployment_relationships import contextual_relationships
         from orchestrator.core.discovery.gateway import gateway_inventory
@@ -247,53 +352,28 @@ async def _extract_facts(
             routes=(*cache.deployment_context.routes, *routes.routes),
             relationships=(*relationships, *routes.relationships),
         )
-    cache.java_services = services
-    cache.java_inputs = source_inputs(
-        root, services, inventory=inventory, file_hashes=captured.file_hashes
-    )
+    assert cache.java_inputs is not None
+    source_files = captured.text
+    proto_files = {name: text for name, text in source_files.items() if name.endswith(".proto")}
     with execution_scope(cache.execution):
         await run_semgrep_many(root, tuple(rule_path(rule) for rule in RULES), cache=cache)
         java = await extract_java(root, services, cache=cache)
         cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
         cache.rest = replace(cache.rest, coverage=(*cache.rest.coverage, *source_limitations(root)))
-        repository = OpenApiSpecRepository(cache=cache)
-        specs = repository.load(root)
         configuration = {item.root: read_config(root / item.root, cache=cache) for item in services}
-        generation_input, requests, selection_coverage = selected_generation_requests(
-            root, services, cache, inventory=inventory, configuration=configuration
+        contracts, contract_coverage, provider_failure = await _provider_contracts(
+            root, services, cache, inventory, configuration
         )
-        failures = []
-        provider_failure = None
-        try:
-            cache.generated_contracts = await generate_contracts(
-                root, services, cache=cache, manifest=generation_input, requests=requests
-            )
-        except Exception as exc:
-            provider_failure = f"Provider extraction failed ({type(exc).__name__}): {exc}"
-            failures.append(provider_failure)
-        # Acquisition owns these obligations for both captures; selection only forwards them.
-        contract_coverage = (
-            *repository.coverage,
-            *(generation_coverage(item) for item in cache.generated_contracts),
-            *selection_coverage,
-        )
+        failures = [provider_failure] if provider_failure else []
         cache.resilience = extract_resilience(root, services, java, cache.rest, cache=cache)
         graph = await extract_topology(root, services, cache.rest, java, cache=cache)
         if cache.topology_failure:
             failures.append(cache.topology_failure)
         databases = await extract_databases(root, services, cache=cache)
         protobuf = extract_protobuf(root, services, source_files=proto_files)
-        buf_failure = None
-        try:
-            buf = await extract_buf(root, services)
-        except Exception as exc:
-            buf_failure = (
-                f"Protobuf extraction failed ({type(exc).__name__}); compatibility is unavailable."
-            )
+        buf, buf_failure = await _buf_facts(root, services)
+        if buf_failure:
             failures.append(buf_failure)
-            buf = BufFacts(
-                coverage=(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, buf_failure),)
-            )
     declarations = []
     for file, content in proto_files.items():
         if any(part.startswith(".") or part in {"tests", "test"} for part in Path(file).parts):
@@ -354,10 +434,7 @@ async def _extract_facts(
     return ApplicationModel(
         services,
         tuple(graph.graph.get("calls", ())),
-        tuple(
-            ContractDocument.from_schema(name, document, repository.paths.get(name, ()))
-            for name, document in sorted(specs.items())
-        ),
+        contracts,
         modules,
         cache.rest,
         protobuf,
@@ -474,14 +551,14 @@ async def build_application_model(
             old_root = Path(temporary).resolve() / "baseline"
             old_root.mkdir()
             previous.materialize(old_root)
-            old = await _extract(old_root, previous)
+            old = await _extract_baseline(old_root, previous)
             model = replace(
                 model,
                 baseline_present=True,
                 baseline_fingerprint=previous.fingerprint,
                 baseline_contracts=old.contracts,
                 baseline_generated_contracts=old.generated_contracts,
-                baseline_contract_coverage=(*old.contract_coverage, *previous.coverage),
+                baseline_contract_coverage=old.contract_coverage,
                 buf=replace(
                     model.buf,
                     baseline_images=old.buf.images,
