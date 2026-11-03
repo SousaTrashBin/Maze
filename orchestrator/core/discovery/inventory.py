@@ -216,13 +216,11 @@ def _project_inventory(target: Path, *, cache: ExtractionCache | None = None) ->
         )
     referenced = {dependency for module in modules for dependency in module.project_dependencies}
     from orchestrator.core.analysis.basis import AnalysisBasis
-    from orchestrator.core.analysis.cache import current_cache
 
-    active = current_cache(cache)
     source_basis = (
-        active is not None
-        and active.target == target
-        and active.analysis_basis is AnalysisBasis.SOURCE
+        cache is not None
+        and cache.target == target
+        and cache.analysis_basis is AnalysisBasis.SOURCE
     )
     deployed = (
         set()
