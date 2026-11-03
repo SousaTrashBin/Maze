@@ -17,7 +17,6 @@ from orchestrator.core.application import (
 )
 from orchestrator.core.capture import CapturedInputs, _inventory, capture
 from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
-from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.communication.topology import extract_topology
 from orchestrator.core.contracts.buf import BufFacts, extract_buf
 from orchestrator.core.contracts.generation import (
@@ -365,7 +364,6 @@ async def _extract_facts(
             root, services, cache, inventory, configuration
         )
         failures = [provider_failure] if provider_failure else []
-        cache.resilience = extract_resilience(root, services, java, cache.rest, cache=cache)
         graph = await extract_topology(root, services, cache.rest, java, cache=cache)
         if cache.topology_failure:
             failures.append(cache.topology_failure)
@@ -444,7 +442,6 @@ async def _extract_facts(
         generated_contracts=cache.generated_contracts,
         java_inputs=cache.java_inputs,
         architecture=cache.architecture,
-        resilience=cache.resilience,
         source_files=source_files,
         source_hashes=captured.file_hashes,
         configuration=configuration,

@@ -48,8 +48,14 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "orchestrator.core.tooling.semgrep._scan", new=AsyncMock(wraps=_scan)
                 ) as scanner,
                 patch("orchestrator.pipeline.ingestion.capture", side_effect=record_capture),
+                patch(
+                    "orchestrator.core.communication.resilience.projects",
+                    side_effect=AssertionError("Normal ingestion acquired deferred resilience"),
+                ) as resilience_sources,
             ):
                 model = await captured_model(target, BASELINE)
+                resilience_sources.assert_not_called()
+                self.assertFalse(hasattr(model, "resilience"))
                 self.assertEqual(
                     scanner.await_count, 1
                 )  # Baseline contracts need no infrastructure scan.

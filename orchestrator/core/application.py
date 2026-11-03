@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from orchestrator.core.contracts.generation import GeneratedContract
 
 from orchestrator.core.communication.http import RestExtraction
-from orchestrator.core.communication.resilience import ClientResilience
 from orchestrator.core.communication.topology import ServiceCall
 from orchestrator.core.contracts.buf import BufFacts
 from orchestrator.core.contracts.protobuf import ProtoBundle
@@ -87,7 +86,6 @@ class ApplicationModel:
     baseline_generated_contracts: tuple[GeneratedContract, ...] = ()
     java_inputs: tuple[JavaAnalysisInputs, ...] = ()
     architecture: ArchitectureExtraction | None = None
-    resilience: tuple[ClientResilience, ...] = ()
     source_files: Mapping[str, str] = field(default_factory=dict)
     source_hashes: Mapping[str, str] = field(default_factory=dict)
     configuration: Mapping[str, Mapping[str, str]] = field(default_factory=dict)

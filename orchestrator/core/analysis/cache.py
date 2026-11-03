@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 
     from orchestrator.core.application import ContractDocument
     from orchestrator.core.communication.http import RestExtraction
-    from orchestrator.core.communication.resilience import ClientResilience
     from orchestrator.core.contracts.buf import BufFacts
     from orchestrator.core.contracts.generation import GeneratedContract
     from orchestrator.core.contracts.protobuf import ProtoBundle
@@ -55,7 +54,6 @@ class ExtractionCache:
     graph: nx.DiGraph | None = None
     architecture: ArchitectureExtraction | None = None
     topology_failure: str | None = None
-    resilience: tuple[ClientResilience, ...] = ()
     declared_contracts: tuple[ContractDocument, ...] = ()
     generated_contracts: tuple[GeneratedContract, ...] = ()
     java: JavaFacts | None = None

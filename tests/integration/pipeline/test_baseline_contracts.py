@@ -48,27 +48,16 @@ class BaselineContractTests(unittest.IsolatedAsyncioTestCase):
                     "run_semgrep_many",
                     "extract_topology",
                     "extract_databases",
-                    "extract_resilience",
                 ):
                     real = getattr(ingestion, name)
-                    if name == "extract_resilience":
 
-                        def guarded(root, *args, _real=real, **kwargs):
-                            self.assertEqual(root.name, "candidate", "unrelated baseline detector")
-                            return _real(root, *args, **kwargs)
+                    async def guarded(root, *args, _real=real, **kwargs):
+                        self.assertEqual(root.name, "candidate", "unrelated baseline detector")
+                        return await _real(root, *args, **kwargs)
 
-                        spy = stack.enter_context(
-                            patch.object(ingestion, name, side_effect=guarded)
-                        )
-                    else:
-
-                        async def guarded(root, *args, _real=real, **kwargs):
-                            self.assertEqual(root.name, "candidate", "unrelated baseline detector")
-                            return await _real(root, *args, **kwargs)
-
-                        spy = stack.enter_context(
-                            patch.object(ingestion, name, new=AsyncMock(side_effect=guarded))
-                        )
+                    spy = stack.enter_context(
+                        patch.object(ingestion, name, new=AsyncMock(side_effect=guarded))
+                    )
                     spies.append(spy)
                 model = await captured_model(target, baseline)
                 self.assertTrue(all(spy.call_count == 1 for spy in spies))
