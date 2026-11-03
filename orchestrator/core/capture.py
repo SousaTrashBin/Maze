@@ -18,6 +18,8 @@ IGNORED = frozenset(
         ".cache",
         ".gradle",
         ".idea",
+        ".vscode",
+        ".vs",
         ".maze-preparation",
         "target",
         "build",
@@ -25,7 +27,7 @@ IGNORED = frozenset(
         ".pytest_cache",
     }
 )
-BINARY_SUFFIXES = frozenset(
+IGNORED_SUFFIXES = frozenset(
     {
         ".class",
         ".jar",
@@ -49,6 +51,14 @@ BINARY_SUFFIXES = frozenset(
         ".exe",
         ".dll",
         ".pyc",
+        ".log",
+        ".md",
+        ".rst",
+        ".csv",
+        ".tsv",
+        ".iml",
+        ".ipr",
+        ".iws",
     }
 )
 
@@ -56,6 +66,7 @@ BINARY_SUFFIXES = frozenset(
 @dataclass(frozen=True, slots=True)
 class CapturedInputs:
     files: Mapping[str, bytes]
+    file_hashes: Mapping[str, str]
     fingerprint: str
     revision: str
     name: str
@@ -88,7 +99,12 @@ def _inventory(root: Path) -> dict[str, tuple[int, int, int, int, int]]:
                 raise ValueError(f"Symbolic links are unsupported: {path.relative_to(root)}")
         for name in sorted(names):
             path = directory / name
-            if path.suffix.lower() in BINARY_SUFFIXES or not path.is_file():
+            if (
+                path.suffix.lower() in IGNORED_SUFFIXES
+                or name == ".DS_Store"
+                or name.startswith("._")
+                or not path.is_file()
+            ):
                 continue
             stat = path.stat()
             result[path.relative_to(root).as_posix()] = (
@@ -118,16 +134,26 @@ def capture(root: Path) -> CapturedInputs:
         raise ValueError("Source directory does not exist")
     before = _inventory(root)
     files = {}
+    file_hashes = {}
     digest = hashlib.sha256()
     for name in sorted(before):
         content = (root / name).read_bytes()
         files[name] = content
+        file_digest = hashlib.sha256(content)
+        file_hashes[name] = file_digest.hexdigest()
         digest.update(name.encode() + b"\0")
-        digest.update(hashlib.sha256(content).digest())
+        digest.update(file_digest.digest())
     if _inventory(root) != before:
         raise ValueError("Source changed while capturing inputs; retry on a stable checkout")
     revision = _git(root, "rev-parse", "HEAD") or "unknown"
     remote = _git(root, "config", "--get", "remote.origin.url")
     if remote and ("@" in remote or not remote.startswith("https://")):
         remote = None
-    return CapturedInputs(MappingProxyType(files), digest.hexdigest(), revision, root.name, remote)
+    return CapturedInputs(
+        files=MappingProxyType(files),
+        file_hashes=MappingProxyType(file_hashes),
+        fingerprint=digest.hexdigest(),
+        revision=revision,
+        name=root.name,
+        repository_url=remote,
+    )
