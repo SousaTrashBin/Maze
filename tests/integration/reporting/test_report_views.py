@@ -343,6 +343,13 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any(len(group.findings) == 2 for group in rest))
             original = [r.to_dict() for r in reports]
             decision = DecisionPolicy().evaluate(reports)
+            reordered = replace(
+                logical.analysis,
+                results=tuple(
+                    replace(result, violations=tuple(reversed(result.violations)))
+                    for result in logical.analysis.results
+                ),
+            )
             # Render only captured evidence after the original source disappears.
             shutil.rmtree(target)
             saved = []
@@ -365,6 +372,14 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(DecisionPolicy().evaluate(reports), decision)
                 output = (directory / "report.txt").read_text()
+                ordered_text, reordered_text = StringIO(), StringIO()
+                TextReporter(view=view, width=160).render(logical.analysis, stream=ordered_text)
+                TextReporter(view=view, width=160).render(reordered, stream=reordered_text)
+                self.assertEqual(ordered_text.getvalue(), reordered_text.getvalue())
+                self.assertEqual(
+                    MarkdownReporter().render(logical.analysis, view),
+                    MarkdownReporter().render(reordered, view),
+                )
                 for evidence in (
                     "payments/openapi.json",
                     "orders/shop.proto",
