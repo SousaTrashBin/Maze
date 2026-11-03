@@ -208,6 +208,92 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(actual, expected)
             self.assertEqual(len(actual.results), 16)
 
+    async def test_graph_consumers_share_evidence_without_sharing_mutable_graphs(self):
+        from orchestrator.core.communication.topology import call_graph
+        from orchestrator.core.coverage import CoverageIssue, CoverageReason
+        from orchestrator.evaluation.static.manifest import ExpectedDependency, ExpectedUnresolved
+        from orchestrator.evaluation.static.topology import evaluate_topology
+
+        model = self.model()
+        unknown = ServiceCall("consumer", None, Path("consumer/Client.java"), 3, "dynamic")
+        model = replace(
+            model,
+            services=(*model.services, Service("isolated", "isolated")),
+            calls=(*model.calls, unknown),
+            coverage=(
+                CoverageIssue(
+                    CoverageReason.DYNAMIC_DESTINATION,
+                    "consumer/Client.java",
+                    3,
+                    "Unknown destination",
+                ),
+            ),
+        )
+        graphs = []
+
+        def recorded(captured):
+            graph = call_graph(captured)
+            graphs.append(graph)
+            return graph
+
+        with ExitStack() as stack:
+            builders = [
+                stack.enter_context(patch(module + ".call_graph", side_effect=recorded))
+                for module in (
+                    "orchestrator.logical_analysis.graph.cyclic_dependency",
+                    "orchestrator.logical_analysis.graph.message_chains",
+                    "orchestrator.logical_analysis.graph.hublike_dependency",
+                    "orchestrator.evaluation.static.topology",
+                )
+            ]
+            for operation in (
+                "open",
+                "read_text",
+                "read_bytes",
+                "is_file",
+                "is_dir",
+                "exists",
+                "rglob",
+            ):
+                stack.enter_context(
+                    patch.object(
+                        Path, operation, side_effect=AssertionError("Offline graph consumers only")
+                    )
+                )
+            report = await run_validators(
+                build_validators(chain_length=2, hub_degree=1, include_supporting_checks=True),
+                model,
+            )
+            cycle = next(
+                r for r in report.results if r.check_id == LogicalCheckId.CYCLIC_DEPENDENCY
+            )
+            topology = evaluate_topology(model, None, cycle)
+        self.assertEqual(len(report.results), 16)
+        self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
+        for builder in builders:
+            builder.assert_called_once_with(model)
+        self.assertEqual(len({id(graph) for graph in graphs}), 4)
+        for graph in graphs:
+            self.assertEqual(set(graph.nodes), {"consumer", "provider", "isolated"})
+            self.assertEqual(set(graph.edges), set(model.edges))
+            self.assertEqual(graph.graph["calls"], model.calls)
+            self.assertEqual(graph.graph["unresolved_calls"], (unknown,))
+        self.assertEqual(topology.edges, tuple(ExpectedDependency(*edge) for edge in model.edges))
+        self.assertEqual(
+            topology.unresolved, (ExpectedUnresolved("consumer", "consumer/Client.java", 3),)
+        )
+        self.assertEqual(
+            [c.services for c in topology.cycles],
+            [v.presentation.identity for v in cycle.violations],
+        )
+        self.assertEqual(topology.counts.unlabeled_cases, 1)
+        self.assertTrue(topology.partial)
+        graphs[0].clear()
+        for graph in graphs[1:]:
+            self.assertEqual(set(graph.edges), set(model.edges))
+            self.assertEqual(graph.graph["calls"], model.calls)
+        self.assertEqual(set(call_graph(model).edges), set(model.edges))
+
     async def test_version_prefix_uses_captured_configuration_and_unknown_paths_abstain(self):
         model = self.model()
         configured = replace(

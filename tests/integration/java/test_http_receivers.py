@@ -13,12 +13,12 @@ from orchestrator.core.communication.http import (
     verify_destinations,
     with_java_facts,
 )
+from orchestrator.core.communication.topology import call_graph
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java, source_witness_facts
 from orchestrator.logical_analysis.contracts.api_versioning import ApiVersioningValidator
 from orchestrator.logical_analysis.contracts.rest_compatibility import RestCompatibilityValidator
-from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
 from orchestrator.logical_analysis.graph.chatty_calls import ChattyCallsValidator
 from orchestrator.pipeline.ingestion import build_application_model as prepare
 from tests.support.applications import microservices
@@ -88,10 +88,10 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(
                 any("exchange response-contract" in c.detail for c in prepared.rest.coverage)
             )
-            expected = GraphAnalysisValidator.model_graph(prepared)
+            expected = call_graph(prepared)
             shutil.rmtree(target)
             self.assertFalse(target.exists())
-            graph = GraphAnalysisValidator.model_graph(prepared)
+            graph = call_graph(prepared)
             self.assertEqual(graph.graph["calls"], expected.graph["calls"])
             self.assertEqual(set(graph.edges), set(expected.edges))
 
@@ -113,7 +113,7 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
             _ingestion_cache = ExtractionCache(target, java=java)
             facts = await rest_facts(target, cache=_ingestion_cache)
             result = await RestCompatibilityValidator().validate(await captured_model(target))
-            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
+            graph = call_graph(await captured_model(target))
             operations = [op for op in facts.operations if op.file.endswith(path.name)]
             self.assertEqual(
                 [(op.destination, op.path, op.response_type) for op in operations],
@@ -157,7 +157,7 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
                     for c in result.coverage
                 )
             )
-            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
+            graph = call_graph(await captured_model(target))
             calls = [call for call in graph.graph["calls"] if call.file.name == path.name]
             self.assertEqual(
                 [call.destination for call in calls], ["payments", "payments", None, None]
@@ -186,7 +186,7 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(result.coverage)
             self.assertFalse(result.violations)
             _ingestion_cache = ExtractionCache(target)
-            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
+            graph = call_graph(await captured_model(target))
             self.assertFalse(
                 [issue for issue in graph.graph["coverage"] if issue.call_name is not None]
             )
@@ -238,7 +238,7 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
                     if issue.file.endswith("SeparateCaller.java")
                 )
             )
-            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
+            graph = call_graph(await captured_model(target))
             calls = [
                 call for call in graph.graph["calls"] if call.file.name == "SeparateCaller.java"
             ]
@@ -277,7 +277,7 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
                     op for op in facts.operations if op.file.rsplit("/", 1)[-1] == f"{name}.java"
                 )
                 self.assertEqual((call.destination, call.path), ("payments", "/items"))
-            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
+            graph = call_graph(await captured_model(target))
             for name in ("Wildcard", "ExplicitHelper", "NoImport", "ConflictingWildcards"):
                 self.assertTrue(
                     all(
@@ -289,12 +289,12 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_direct_api_rebuilds_after_source_edits_in_same_event_loop(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
-            first = GraphAnalysisValidator.model_graph(await captured_model(target))
+            first = call_graph(await captured_model(target))
             self.assertNotIn(("inventory", "orders"), first.edges)
             (target / "inventory/src/main/java/NewClient.java").write_text(
                 '@org.springframework.cloud.openfeign.FeignClient(name="orders") interface NewClient {}'
             )
-            second = GraphAnalysisValidator.model_graph(await captured_model(target))
+            second = call_graph(await captured_model(target))
             self.assertIsNot(first, second)
             self.assertIn(("inventory", "orders"), second.edges)
 
@@ -349,7 +349,7 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
             _ingestion_cache = ExtractionCache(target, rest=normalized)
             rest_result = await RestCompatibilityValidator().validate(await captured_model(target))
             chatty_result = await ChattyCallsValidator().validate(await captured_model(target))
-            graph = GraphAnalysisValidator.model_graph(await captured_model(target))
+            graph = call_graph(await captured_model(target))
             self.assertEqual(len(rest_result.errors), 1)
             self.assertIn("/removed", rest_result.errors[0].issue)
             self.assertEqual(len(chatty_result.violations), 1)
@@ -468,7 +468,7 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(target.exists())
             rest_result = await RestCompatibilityValidator().validate(prepared)
             chatty_result = await ChattyCallsValidator().validate(prepared)
-            graph_result = GraphAnalysisValidator.model_graph(prepared)
+            graph_result = call_graph(prepared)
             version_result = await ApiVersioningValidator().validate(prepared)
             self.assertTrue(version_result.capabilities)
             self.assertTrue(

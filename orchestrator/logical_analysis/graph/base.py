@@ -6,7 +6,6 @@ from collections.abc import Iterable
 import networkx as nx
 
 from orchestrator.core.analysis.base_validator import BaseValidator
-from orchestrator.core.application import ApplicationModel
 from orchestrator.core.communication.topology import CommunicationKind
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.results import ValidationResult, Violation
@@ -21,20 +20,6 @@ class GraphAnalysisValidator(BaseValidator):
     @abstractmethod
     def specificity_name(self) -> str:
         """Specific topology check."""
-
-    @staticmethod
-    def model_graph(model: ApplicationModel) -> nx.DiGraph:
-        graph: nx.DiGraph = nx.DiGraph()
-        graph.add_nodes_from(service.name for service in model.services)
-        graph.add_edges_from(model.edges)
-        graph.graph.update(
-            coverage=model.coverage,
-            failure_reason=model.topology_failure,
-            capabilities=model.rest.capabilities,
-            calls=model.calls,
-            unresolved_calls=tuple(call for call in model.calls if call.destination is None),
-        )
-        return graph
 
     def graph_result(
         self,
