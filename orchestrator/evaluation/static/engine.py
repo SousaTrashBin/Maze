@@ -77,9 +77,10 @@ async def evaluate(manifest: Path) -> dict[str, Any]:
             report = await run_validators((detector,), model)
             result = report.results[0]
             if model.ingestion_failures:
-                result = replace(
-                    result, skipped_reason=None, failure_reason="; ".join(model.ingestion_failures)
-                )
+                failures = list(model.ingestion_failures)
+                if result.failure_reason and result.failure_reason not in failures:
+                    failures.append(result.failure_reason)
+                result = replace(result, skipped_reason=None, failure_reason="; ".join(failures))
         except Exception as exc:
             result = ValidationResult(
                 validator_name=detector.name,
