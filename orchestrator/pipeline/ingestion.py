@@ -47,9 +47,14 @@ from orchestrator.core.java.models import JavaEndpoint
 from orchestrator.core.persistence.databases import extract_databases
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.source import rule_path
-from orchestrator.core.tooling.execution import execution_scope, verify_timing_location
+from orchestrator.core.tooling.execution import (
+    CURRENT_EXECUTION,
+    Execution,
+    execution_scope,
+    verify_timing_location,
+)
 from orchestrator.core.tooling.semgrep import run_semgrep_many
-from orchestrator.core.tooling.toolchain import tool_versions
+from orchestrator.core.tooling.toolchain import tool_versions, verify_tools
 
 RULES = ("infra-rules.yml", "persistency-rules.yml", "graph-rules.yml")
 
@@ -202,6 +207,7 @@ async def _extract_facts(
 ) -> ApplicationModel:
     cache = ExtractionCache(
         root,
+        execution=CURRENT_EXECUTION.get() or Execution(),
         analysis_basis=AnalysisBasis.SOURCE,
         configurations={},
         captured_hashes=captured.file_hashes,
@@ -452,7 +458,10 @@ async def build_application_model(
         selected = path.relative_to(target).as_posix()
     current = capture(target)
     previous = capture(baseline) if baseline is not None else None
-    with tempfile.TemporaryDirectory(prefix="maze-captured-") as temporary:
+    with (
+        execution_scope(Execution()) as execution,
+        tempfile.TemporaryDirectory(prefix="maze-captured-") as temporary,
+    ):
         root = Path(temporary).resolve() / "candidate"
         root.mkdir()
         current.materialize(root)
@@ -482,4 +491,5 @@ async def build_application_model(
             )
             _verify_capture(old_root, previous)
         _verify_capture(root, current)
+        verify_tools(execution)
     return model

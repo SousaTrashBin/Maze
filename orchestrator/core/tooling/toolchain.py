@@ -8,7 +8,12 @@ import subprocess
 from pathlib import Path
 
 from orchestrator.core.tooling.errors import ScanError
-from orchestrator.core.tooling.execution import analyzer_slot
+from orchestrator.core.tooling.execution import (
+    CURRENT_EXECUTION,
+    Execution,
+    ValidatedTool,
+    analyzer_slot,
+)
 from orchestrator.core.tooling.java_helpers import java_helper
 from orchestrator.core.tooling.process import capture
 
@@ -36,10 +41,12 @@ def source_tool_identity(directory: Path) -> str:
     return digest.hexdigest()
 
 
-def tool_command(name: str) -> tuple[str, ...]:
+def _validated_tool(name: str) -> ValidatedTool:
     try:
         lock_bytes = (ROOT / "toolchain.lock.json").read_bytes()
-        installation = json.loads((TOOLS / "installation.json").read_text())
+        receipt = (TOOLS / "installation.json").read_text()
+        installation = json.loads(receipt)
+        identity = hashlib.sha256(lock_bytes + b"\0" + receipt.encode()).hexdigest()
         if installation["lock"] != hashlib.sha256(lock_bytes).hexdigest():
             raise ValueError("Tool lock changed")
         if name == "javaparser":
@@ -55,16 +62,19 @@ def tool_command(name: str) -> tuple[str, ...]:
                     != entry["sha256"]
                 ):
                     raise ValueError("Java library checksum changed")
-            return (
-                installation["java"],
-                "-cp",
-                os.pathsep.join(
-                    (
-                        str(helper.classes(TOOLS)),
-                        *(str(TOOLS / "lib" / entry["name"]) for entry in lock[name]["jars"]),
-                    )
+            return ValidatedTool(
+                (
+                    installation["java"],
+                    "-cp",
+                    os.pathsep.join(
+                        (
+                            str(helper.classes(TOOLS)),
+                            *(str(TOOLS / "lib" / entry["name"]) for entry in lock[name]["jars"]),
+                        )
+                    ),
+                    helper.entry_point,
                 ),
-                helper.entry_point,
+                identity,
             )
         if name == "code2dfd":
             directory = TOOLS / name
@@ -73,7 +83,9 @@ def tool_command(name: str) -> tuple[str, ...]:
                 source_tool_identity(directory) != installation["identities"][name]
             ):
                 raise ValueError("Python analyzer source or dependencies changed")
-            return (str(executable), "-E", "-B", str(directory / "maze_headless.py"))
+            return ValidatedTool(
+                (str(executable), "-E", "-B", str(directory / "maze_headless.py")), identity
+            )
         if name == "autooas":
             directory = TOOLS / name
             lock = json.loads(lock_bytes)
@@ -81,27 +93,48 @@ def tool_command(name: str) -> tuple[str, ...]:
                 raise ValueError("AutoOAS source, classes or dependencies changed")
             if not (directory / "classes/at/aau/serg/parsers/MazeMain.class").is_file():
                 raise ValueError("AutoOAS entry point is missing")
-            return (
-                installation["java"],
-                "-cp",
-                os.pathsep.join(
-                    (
-                        str(directory / "classes"),
-                        *(str(directory / "lib" / entry["name"]) for entry in lock[name]["jars"]),
-                    )
+            return ValidatedTool(
+                (
+                    installation["java"],
+                    "-cp",
+                    os.pathsep.join(
+                        (
+                            str(directory / "classes"),
+                            *(
+                                str(directory / "lib" / entry["name"])
+                                for entry in lock[name]["jars"]
+                            ),
+                        )
+                    ),
+                    "at.aau.serg.parsers.MazeMain",
                 ),
-                "at.aau.serg.parsers.MazeMain",
+                identity,
             )
         if name not in {"buf", "oasdiff"}:
             raise ValueError("Unknown analyzer")
         executable = TOOLS / "bin" / name
         if hashlib.sha256(executable.read_bytes()).hexdigest() != installation["identities"][name]:
             raise ValueError("Analyzer checksum changed")
-        return (str(executable),)
+        return ValidatedTool((str(executable),), identity)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ScanError(
             f"Pinned {name} installation unavailable or stale; run make setup-tools."
         ) from exc
+
+
+def tool_command(name: str) -> tuple[str, ...]:
+    execution = CURRENT_EXECUTION.get()
+    if execution is None:
+        return _validated_tool(name).command
+    if name not in execution.validated_tools:
+        execution.validated_tools[name] = _validated_tool(name)
+    return execution.validated_tools[name].command
+
+
+def verify_tools(execution: Execution) -> None:
+    for name, validated in execution.validated_tools.items():
+        if _validated_tool(name) != validated:
+            raise ScanError(f"Pinned {name} installation changed during ingestion.")
 
 
 async def run_tool(
