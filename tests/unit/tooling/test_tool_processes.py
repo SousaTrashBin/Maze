@@ -13,6 +13,59 @@ from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.toolchain import run_tool, tool_command
 
 
+class DetectorIdentityTests(unittest.TestCase):
+    def test_locked_and_active_environment_changes_reach_published_identity(self):
+        import platform
+        from importlib.metadata import version
+
+        from orchestrator.core.tooling.toolchain import tool_versions
+        from orchestrator.pipeline.analysis import report_identity
+        from orchestrator.pipeline.ingestion import rules_fingerprint
+        from orchestrator.pipeline.models import Pillar
+        from tests.support.models import application_model
+
+        versions = dict(tool_versions())
+        self.assertEqual(versions["semgrep"], version("semgrep"))
+        self.assertEqual(versions["python"], platform.python_version())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "orchestrator/pipeline/ingestion.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("# Fixed detector source\n")
+            for name in ("pyproject.toml", "uv.lock", "toolchain.lock.json"):
+                (root / name).write_bytes(b"fixed dependency identity")
+            with patch("orchestrator.pipeline.ingestion.__file__", str(source)):
+                original = rules_fingerprint()
+                self.assertEqual(rules_fingerprint(), original)
+                for name in ("pyproject.toml", "uv.lock", "toolchain.lock.json"):
+                    path = root / name
+                    before = path.read_bytes()
+                    path.write_bytes(before + b"changed")
+                    with self.subTest(input=name):
+                        changed = rules_fingerprint()
+                        self.assertNotEqual(changed, original)
+                        model = application_model(rule_fingerprint=changed)
+                        for pillar in Pillar:
+                            self.assertEqual(
+                                report_identity(model, pillar).rule_fingerprint, changed
+                            )
+                    path.write_bytes(before)
+                    self.assertEqual(rules_fingerprint(), original)
+                for name in ("semgrep", "python"):
+                    changed_versions = tuple(
+                        (key, value + "-changed" if key == name else value)
+                        for key, value in tool_versions()
+                    )
+                    with (
+                        self.subTest(active=name),
+                        patch(
+                            "orchestrator.pipeline.ingestion.tool_versions",
+                            return_value=changed_versions,
+                        ),
+                    ):
+                        self.assertNotEqual(rules_fingerprint(), original)
+
+
 class ToolProcessTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_installation_fails_closed(self):
         with (

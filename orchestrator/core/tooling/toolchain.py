@@ -4,7 +4,9 @@ import asyncio as asyncio
 import hashlib
 import json
 import os
+import platform
 import subprocess
+from importlib.metadata import version
 from pathlib import Path
 
 from orchestrator.core.tooling.errors import ScanError
@@ -154,7 +156,7 @@ async def run_tool(
 
 
 def tool_versions() -> tuple[tuple[str, str], ...]:
-    """Read version identities from the committed analyzer lock boundary."""
+    """Identify pinned external tools and the active Python/Semgrep environment."""
     lock = json.loads((ROOT / "toolchain.lock.json").read_text())
     return tuple(
         (name, str(lock[name]["version"]))
@@ -165,7 +167,7 @@ def tool_versions() -> tuple[tuple[str, str], ...]:
             "code2dfd",
             "autooas",
         )
-    )
+    ) + (("semgrep", version("semgrep")), ("python", platform.python_version()))
 
 
 def java_runtime_version() -> str:
