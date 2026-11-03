@@ -1,12 +1,19 @@
 """Owned Java source and project-local source dependencies; no target bytecode."""
 
+from __future__ import annotations
+
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from orchestrator.core.discovery.services import IGNORED, Service
 from orchestrator.core.tooling.toolchain import java_runtime_version, tool_versions
+
+if TYPE_CHECKING:
+    from orchestrator.core.discovery.inventory import ProjectInventory
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,18 +62,38 @@ def input_identity(root: Path, relative: str) -> JavaInputIdentity:
     return JavaInputIdentity(relative, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def source_inputs(root: Path, services: tuple[Service, ...]) -> tuple[JavaAnalysisInputs, ...]:
+def source_inputs(
+    root: Path,
+    services: tuple[Service, ...],
+    *,
+    inventory: ProjectInventory | None = None,
+    file_hashes: Mapping[str, str] | None = None,
+) -> tuple[JavaAnalysisInputs, ...]:
     from orchestrator.core.analysis.cache import ExtractionCache
     from orchestrator.core.discovery.inventory import ModuleRole, project_inventory
 
-    inventory = {
-        module.root: module
-        for module in project_inventory(root, cache=ExtractionCache(root)).modules
-    }
+    if inventory is None:
+        inventory = project_inventory(root, cache=ExtractionCache(root))
+    modules = {module.root: module for module in inventory.modules}
+    identities: dict[str, JavaInputIdentity] = {}
+    shared_sources: dict[str, tuple[list[Path], list[Path]]] = {}
     owners = {Path(service.root): service.name for service in reversed(services)}
     result = []
     runtime = ""
     version = dict(tool_versions())["javaparser"]
+
+    def identity(path: Path) -> JavaInputIdentity:
+        relative = path.relative_to(root).as_posix()
+        if relative not in identities:
+            if file_hashes is None:
+                identities[relative] = input_identity(root, relative)
+            else:
+                if not local_path(root, relative).is_file():
+                    raise ValueError(f"Missing Java input: {relative}")
+                if relative not in file_hashes:
+                    raise ValueError(f"Missing captured Java input: {relative}")
+                identities[relative] = JavaInputIdentity(relative, file_hashes[relative])
+        return identities[relative]
 
     def owned(path: Path, name: str) -> bool:
         relative = path.relative_to(root)
@@ -97,7 +124,7 @@ def source_inputs(root: Path, services: tuple[Service, ...]) -> tuple[JavaAnalys
 
     for service in services:
         files, roots = files_and_roots(local_path(root, service.root), service)
-        module = inventory.get(service.root)
+        module = modules.get(service.root)
         pending = list(module.project_dependencies) if module else []
         seen: set[str] = set()
         resolution: list[Path] = []
@@ -106,10 +133,12 @@ def source_inputs(root: Path, services: tuple[Service, ...]) -> tuple[JavaAnalys
             if dependency in seen:
                 continue
             seen.add(dependency)
-            shared = inventory.get(dependency)
+            shared = modules.get(dependency)
             if shared is None or shared.role is not ModuleRole.LIBRARY:
                 continue
-            shared_files, shared_roots = files_and_roots(local_path(root, dependency), None)
+            if dependency not in shared_sources:
+                shared_sources[dependency] = files_and_roots(local_path(root, dependency), None)
+            shared_files, shared_roots = shared_sources[dependency]
             resolution.extend(shared_files)
             roots.extend(shared_roots)
             pending.extend(shared.project_dependencies)
@@ -119,14 +148,8 @@ def source_inputs(root: Path, services: tuple[Service, ...]) -> tuple[JavaAnalys
             JavaAnalysisInputs(
                 service.name,
                 tuple(path.relative_to(root).as_posix() for path in sorted(set(roots))),
-                tuple(
-                    input_identity(root, path.relative_to(root).as_posix())
-                    for path in sorted(files)
-                ),
-                tuple(
-                    input_identity(root, path.relative_to(root).as_posix())
-                    for path in sorted(set(resolution))
-                ),
+                tuple(identity(path) for path in sorted(files)),
+                tuple(identity(path) for path in sorted(set(resolution))),
                 version,
                 runtime if files else "",
             )

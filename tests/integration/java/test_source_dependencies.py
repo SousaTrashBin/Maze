@@ -4,6 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from orchestrator.core.analysis.cache import ExtractionCache
+from orchestrator.core.capture import capture
+from orchestrator.core.discovery.inventory import project_inventory
 from orchestrator.core.discovery.services import discover_services
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.inputs import source_inputs
@@ -44,9 +47,14 @@ class SourceDependencyTests(unittest.IsolatedAsyncioTestCase):
             binary.mkdir(parents=True)
             (binary / "Unknown.class").write_bytes(b"not bytecode; must never be loaded")
             (root / "untrusted.jar").write_bytes(b"not a jar; must never be opened")
-            services = discover_services(root)
+            captured = capture(root)
+            cache = ExtractionCache(root)
+            inventory = project_inventory(root, cache=cache)
+            services = discover_services(root, cache=cache)
             self.assertEqual([service.name for service in services], ["app"])
-            inputs = source_inputs(root, services)
+            inputs = source_inputs(
+                root, services, inventory=inventory, file_hashes=captured.file_hashes
+            )
             self.assertEqual(
                 [source.path for source in inputs[0].resolution_sources],
                 ["library/src/main/java/example/Base.java"],
@@ -57,9 +65,68 @@ class SourceDependencyTests(unittest.IsolatedAsyncioTestCase):
                     for source in (*inputs[0].sources, *inputs[0].resolution_sources)
                 )
             )
-            facts = await extract_java(root, services)
+            facts = await extract_java(root, services, inputs=inputs)
             payload = next(dto for dto in facts.dtos if dto.name == "example.Payload")
             self.assertEqual({field.property_name for field in payload.fields}, {"own", "shared"})
             shared = next(field for field in payload.fields if field.property_name == "shared")
             self.assertEqual(shared.shape.name, "example.Base")
             self.assertTrue(all(not dto.file.startswith("library/") for dto in facts.dtos))
+
+    async def test_diamond_libraries_resolve_for_two_apps_without_foreign_facts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            dependencies = {
+                "first": ("left", "right"),
+                "second": ("left", "right"),
+                "left": ("base",),
+                "right": ("base",),
+                "base": (),
+            }
+            for name, libraries in dependencies.items():
+                java = root / name / "src/main/java/example"
+                java.mkdir(parents=True)
+                deps = "".join(
+                    f"<dependency><groupId>example</groupId><artifactId>{lib}</artifactId></dependency>"
+                    for lib in libraries
+                )
+                (root / name / "pom.xml").write_text(
+                    f"<project><groupId>example</groupId><artifactId>{name}</artifactId>"
+                    f"<dependencies>{deps}</dependencies></project>"
+                )
+                if name in {"first", "second"}:
+                    (java / "App.java").write_text(
+                        "package example; @org.springframework.boot.autoconfigure.SpringBootApplication class App {}"
+                    )
+                    (java / "Payload.java").write_text(
+                        "package example; public class Payload { public Left left; public Right right; public Base base; }"
+                    )
+                else:
+                    (java / f"{name.title()}.java").write_text(
+                        f"package example; public class {name.title()} {{ public int value; }}"
+                    )
+            captured = capture(root)
+            cache = ExtractionCache(root)
+            inventory = project_inventory(root, cache=cache)
+            services = discover_services(root, cache=cache)
+            self.assertEqual([s.name for s in services], ["first", "second"])
+            inputs = source_inputs(
+                root, services, inventory=inventory, file_hashes=captured.file_hashes
+            )
+            for item in inputs:
+                self.assertEqual(len(item.resolution_sources), 3)
+                self.assertEqual(len({s.path for s in item.resolution_sources}), 3)
+            facts = await extract_java(root, services, inputs=inputs)
+            for service in services:
+                payload = next(
+                    d
+                    for d in facts.dtos
+                    if d.service == service.name and d.name == "example.Payload"
+                )
+                self.assertEqual(
+                    {f.shape.name for f in payload.fields},
+                    {"example.Left", "example.Right", "example.Base"},
+                )
+            self.assertTrue(all(d.file.startswith(d.service + "/") for d in facts.dtos))
+            self.assertFalse(
+                any(d.file.split("/")[0] in {"left", "right", "base"} for d in facts.dtos)
+            )

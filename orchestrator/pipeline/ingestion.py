@@ -203,14 +203,16 @@ async def _extract_facts(
     root: Path, captured: CapturedInputs, deployment: str | None = None
 ) -> ApplicationModel:
     cache = ExtractionCache(root, analysis_basis=AnalysisBasis.SOURCE)
-    inventory = project_inventory(root, cache=cache).modules
+    inventory = project_inventory(root, cache=cache)
     deployment_coverage: tuple[CoverageIssue, ...]
     if deployment is not None:
         cache.deployment_context = load_context(root, root / deployment)
         deployment_coverage = ()
     else:
         try:
-            cache.deployment_context, deployment_coverage = _deployment(root, cache, inventory)
+            cache.deployment_context, deployment_coverage = _deployment(
+                root, cache, inventory.modules
+            )
         except ValueError:
             cache.deployment_context = None
             deployment_coverage = (
@@ -236,7 +238,9 @@ async def _extract_facts(
             relationships=(*relationships, *routes.relationships),
         )
     cache.java_services = services
-    cache.java_inputs = source_inputs(root, services)
+    cache.java_inputs = source_inputs(
+        root, services, inventory=inventory, file_hashes=captured.file_hashes
+    )
     with execution_scope(cache.execution):
         await run_semgrep_many(root, tuple(rule_path(rule) for rule in RULES), cache=cache)
         java = await extract_java(root, services, cache=cache)
@@ -366,7 +370,7 @@ async def _extract_facts(
         ingestion_failures=tuple(failures),
         buf_failure=buf_failure,
         topology_failure=cache.topology_failure,
-        application_inventory=inventory,
+        application_inventory=inventory.modules,
         source_fingerprint=captured.fingerprint,
         source_revision=captured.revision,
         target_name=captured.name,
