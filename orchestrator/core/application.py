@@ -23,6 +23,7 @@ from orchestrator.core.contracts.buf import BufFacts
 from orchestrator.core.contracts.protobuf import ProtoBundle
 from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.discovery.declarations import DeclarationFact
+from orchestrator.core.discovery.health import HealthInventory
 from orchestrator.core.discovery.maven import MavenDependency, MavenPlugin
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.integrations.code2dfd import ArchitectureExtraction
@@ -97,6 +98,7 @@ class ApplicationModel:
     routing: tuple[RouteTrace, ...] = ()
     resilience: tuple[ClientResilience, ...] = ()
     declarations: tuple[DeclarationFact, ...] = ()
+    health: HealthInventory = HealthInventory()
     endpoint_coverage: tuple[CoverageIssue, ...] = ()
     provider_endpoints: tuple[JavaEndpoint, ...] = ()
     java: JavaFacts = JavaFacts()
