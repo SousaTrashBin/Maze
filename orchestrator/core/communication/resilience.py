@@ -2,18 +2,26 @@
 
 import hashlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.communication.http import RestExtraction
+from orchestrator.core.contracts.protobuf import ProtoContract, ProtoService, parse_proto
 from orchestrator.core.discovery.config import ABSENT_VALUE, environment_spellings, read_config
 from orchestrator.core.discovery.deployment import ServiceContext, current_context
 from orchestrator.core.discovery.maven import MavenProject, projects
 from orchestrator.core.discovery.property_resolution import configuration_barrier
 from orchestrator.core.discovery.resolution import expand
-from orchestrator.core.discovery.services import Service, owner
-from orchestrator.core.java.models import JavaAnnotation, JavaClient, JavaClientMethod, JavaFacts
+from orchestrator.core.discovery.services import IGNORED, Service, owner
+from orchestrator.core.java.models import (
+    JavaAnnotation,
+    JavaClient,
+    JavaClientMethod,
+    JavaFacts,
+    JavaGrpcKind,
+)
 
 MP = "org.eclipse.microprofile.faulttolerance."
 
@@ -423,12 +431,13 @@ def extract_resilience(
     rest: RestExtraction,
     *,
     cache: ExtractionCache | None = None,
+    proto_files: Mapping[str, str] | None = None,
 ) -> tuple[ClientResilience, ...]:
     context = current_context(target, cache=cache)
     modules = tuple(projects(target, cache=cache))
     roots = {s.name: target / s.root for s in services}
     methods = {(c.file, m.first, m.column): (c, m) for c in java.clients for m in c.methods}
-    facts = []
+    facts = list(_grpc_resilience(services, java, proto_files or {}))
     seen = set()
     for operation in rest.operations:
         location = (operation.file, operation.line, operation.column)
@@ -555,6 +564,102 @@ def extract_resilience(
                 breaker,
                 tuple(dict.fromkeys(evidence)),
                 tuple(dict.fromkeys(gaps)),
+            )
+        )
+    return tuple(facts)
+
+
+def _grpc_resilience(
+    services: tuple[Service, ...], java: JavaFacts, proto_files: Mapping[str, str]
+) -> tuple[ClientResilience, ...]:
+    if not java.grpc_calls:
+        return ()
+    declarations: dict[str, list[tuple[ProtoContract, ProtoService]]] = {}
+    for file, text in sorted(proto_files.items()):
+        if any(part in IGNORED or part.startswith(".") for part in Path(file).parts):
+            continue
+        parsed = parse_proto(Path(file), file, owner(file, services) or "", text=text)
+        if parsed.contract is None:
+            continue
+        contract = parsed.contract
+        for service in contract.services:
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", service.name):
+                qualified = (
+                    (contract.java_package or contract.package) + "." + service.name + "Grpc"
+                )
+                declarations.setdefault(qualified, []).append((contract, service))
+    facts = []
+    for call in java.grpc_calls:
+        source = owner(call.file, services)
+        if source is None:
+            continue
+        matches = declarations.get(call.service_type, [])
+        evidence = [
+            ProtectionEvidence(
+                "grpc-source", call.file, call.line, call.service_type, call.kind.value
+            )
+        ]
+        timeout = None
+        gaps = [
+            "Java gRPC source site; effective channel/interceptor/wrapper/context protection and circuit breaker are unknown."
+        ]
+        if call.kind is not JavaGrpcKind.CHANNEL:
+            method = None
+            if len(matches) == 1:
+                contract, service = matches[0]
+                methods = [
+                    m
+                    for m in service.methods
+                    if re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", m.name)
+                    and m.name[0].lower() + m.name[1:] == call.name
+                ]
+                if len(methods) == 1:
+                    method = methods[0]
+                if call.kind is JavaGrpcKind.STUB or method is not None:
+                    evidence.append(
+                        ProtectionEvidence(
+                            "local-protobuf",
+                            contract.file,
+                            method.line if method else 0,
+                            contract.package + "." + service.name,
+                            method.name
+                            if method
+                            else "Source service declaration; deployed owner unknown",
+                        )
+                    )
+                    if call.kind is JavaGrpcKind.RPC and call.deadline_line is not None:
+                        timeout = True
+                        evidence.append(
+                            ProtectionEvidence(
+                                "grpc-deadline",
+                                call.file,
+                                call.deadline_line,
+                                "local-deadline",
+                                "Explicit positive literal local deadline; effective external protection remains unknown",
+                            )
+                        )
+                        gaps.append(
+                            f"Local deadline source witness at {call.file}:{call.deadline_line}; this establishes only the explicit local deadline."
+                        )
+            if not any(e.kind == "local-protobuf" for e in evidence):
+                gaps.append(
+                    "No unambiguous local protobuf service/method matches the Java declaration; RPC qualification and deadline semantics remain unknown."
+                )
+        facts.append(
+            ClientResilience(
+                source,
+                None,
+                call.file,
+                call.line,
+                call.column,
+                call.line,
+                call.service_type,
+                call.name,
+                "grpc",
+                timeout,
+                None,
+                tuple(evidence),
+                tuple(gaps),
             )
         )
     return tuple(facts)

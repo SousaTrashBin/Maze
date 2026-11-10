@@ -19,7 +19,9 @@ class ClientResilienceValidator(InfraAnalysisValidator):
     async def validate(self, model: ApplicationModel) -> ValidationResult:
         findings = []
         coverage = list(model.rest.coverage)
-        supported = {(f.file, f.declaration_line) for f in model.resilience}
+        supported = {
+            (f.file, f.declaration_line) for f in model.resilience if f.framework != "grpc"
+        }
         for client in model.rest.clients:
             if (client.file, client.line) not in supported:
                 coverage.append(
@@ -67,7 +69,14 @@ class ClientResilienceValidator(InfraAnalysisValidator):
                     "Effective timeout or circuit breaker is unknown within the supported framework/version/configuration bounds.",
                 )
             coverage.extend(
-                CoverageIssue(CoverageReason.UNSUPPORTED, fact.file, fact.line, gap)
+                CoverageIssue(
+                    CoverageReason.UNSUPPORTED,
+                    fact.file,
+                    fact.line,
+                    gap,
+                    column=fact.column if fact.framework == "grpc" else 0,
+                    call_name=fact.operation if fact.framework == "grpc" else None,
+                )
                 for gap in dict.fromkeys(gaps)
             )
             if fact.timeout is not False or fact.circuit_breaker is not False:
