@@ -21,12 +21,6 @@ class ReviewExplanation:
     uncertainty: str = ""
 
 
-ENDPOINT_REVIEW_NOTE = (
-    "These are literal destination references. Service DNS and deliberate routing may be "
-    "intentional; check all alternatives against the selected deployment."
-)
-
-
 @dataclass(frozen=True, slots=True)
 class ReportSummary:
     outcome: str
@@ -495,7 +489,7 @@ def _explain_hublike_dependency(category: str, service: str) -> ReviewExplanatio
     return ReviewExplanation(
         f"{service or 'A service'} reaches the {'outgoing' if outgoing else 'incoming'} dependency threshold.",
         "Many dependencies can widen the scope of coordinated changes.",
-        "Review the peers and service responsibilities. Many dependencies may be intentional for a gateway or orchestrator.",
+        "Review the peers and service responsibilities.",
         "Dependency degree does not establish traffic, latency or a runtime bottleneck.",
     )
 
@@ -534,10 +528,7 @@ def _explain_endpoints(group: IssueGroup) -> ReviewExplanation:
         else tuple(sorted({e.value for e in group.entities if e.label == "Destination"}))
     )
     title = "Literal HTTP destination"
-    review = (
-        "Check the source and all reported alternatives against the selected deployment. "
-        "An intentional stable service DNS name or external address may be appropriate."
-    )
+    review = "Check the source and all reported alternatives against the selected deployment."
     uncertainty = (
         "A literal address alone does not establish harmful coupling, runtime reachability, "
         "deployed ownership or intent."
@@ -546,21 +537,19 @@ def _explain_endpoints(group: IssueGroup) -> ReviewExplanation:
         title = "Literal proxy destination"
         review = (
             "Review the proxy route, upstream and path/port changes against "
-            "the selected deployment. An intentional stable service DNS name may be appropriate."
+            "the selected deployment."
         )
         uncertainty = "This routing declaration does not establish an application call, runtime reachability or intent."
     elif kinds == {"kubernetes-environment"}:
         title = "Literal deployment destination"
         review = (
-            "Check the selected workload and environment value against the intended "
-            "deployment. An intentional stable service DNS name may be appropriate."
+            "Check the selected workload and environment value against the intended deployment."
         )
         uncertainty = "This configuration declaration does not establish an application call, runtime reachability or intent."
     elif kinds == {"initializer_candidate"}:
         title = "Possible destination from mutable initializer"
         review = (
-            "Trace assignments and resolve all reported alternatives before changing a destination. "
-            "An intentional stable service DNS name may be appropriate if that value is used."
+            "Trace assignments and resolve all reported alternatives before changing a destination."
         )
         uncertainty = "The mutable initializer is unproven as the call destination; runtime use and intent remain unknown."
     return ReviewExplanation(
@@ -617,7 +606,7 @@ def explain(group: IssueGroup) -> ReviewExplanation:
     guidance: dict[str, tuple[str, str, str]] = {
         LogicalCheckId.SHARED_LIBRARIES: (
             "Shared libraries can couple module changes.",
-            "Review the artifact's role, versioning and release independence. Shared utility code may be intentional.",
+            "Review the artifact's role, versioning and release independence.",
             "Modules may be libraries rather than services; API compatibility is not established.",
         ),
         LogicalCheckId.API_VERSIONING: (
@@ -642,7 +631,7 @@ def explain(group: IssueGroup) -> ReviewExplanation:
         ),
         LogicalCheckId.CONTROLLER_LAYERING: (
             "Direct persistence access can couple controller and storage responsibilities.",
-            "Review the repository field and intended layering. Direct access may be deliberate in a small service.",
+            "Review the repository field and intended layering.",
             "A repository field does not prove CRUD-oriented service decomposition.",
         ),
         LogicalCheckId.CLIENT_RESILIENCE: (
@@ -662,7 +651,7 @@ def explain(group: IssueGroup) -> ReviewExplanation:
         ),
         LogicalCheckId.GATEWAY_DECLARATIONS: (
             "No recognized local gateway declaration was found.",
-            "Check whether the application needs a gateway or uses external routing. A gateway is not mandatory.",
+            "Check whether the application needs a gateway or uses external routing.",
             "Local declarations do not establish deployed routing.",
         ),
         LogicalCheckId.HEALTH_DECLARATIONS: (

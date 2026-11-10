@@ -419,7 +419,7 @@ class ReviewPresentationTests(unittest.TestCase):
     def test_failures_coverage_and_clean_scope_have_distinct_messages(self) -> None:
         clean = AnalysisReport((ValidationResult(validator_name="Clean"),))
         self.assertIn("No findings in the analyzed scope", text(clean))
-        self.assertIn("does not prove application correctness", text(clean))
+        self.assertNotIn("does not prove application correctness", text(clean))
         incomplete = AnalysisReport(
             (
                 ValidationResult(validator_name="Scanner", failure_reason="Tool unavailable"),
@@ -634,7 +634,10 @@ class ExplanationWordingTests(unittest.TestCase):
                     for output in (text.getvalue(), markdown):
                         self.assertIn("Original observation: exact difference.", output)
                         self.assertIn(explanation.review, output)
-                        self.assertIn(explanation.uncertainty, output)
+                        if view is ReportView.DEBUG:
+                            self.assertIn(explanation.uncertainty, output)
+                        else:
+                            self.assertNotIn(explanation.uncertainty, output)
                 self.assertEqual(asdict(analysis), before)
 
     def test_validation_guidance_allows_manual_validation_and_does_not_claim_failure(self):

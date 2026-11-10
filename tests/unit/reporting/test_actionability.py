@@ -39,7 +39,7 @@ class ActionabilityTests(unittest.TestCase):
             (
                 "proven",
                 "Literal HTTP destination",
-                "intentional stable service DNS",
+                "selected deployment",
                 "intent",
             ),
             (
@@ -105,7 +105,7 @@ class ActionabilityTests(unittest.TestCase):
         explanation = explain(issue_groups(report)[0])
         self.assertIn("Literal HTTP destination", explanation.title)
         self.assertIn("Original raw observation", explanation.title)
-        self.assertIn("intentional stable service DNS", explanation.review)
+        self.assertIn("selected deployment", explanation.review)
 
     def test_all_endpoint_views_preserve_raw_findings_groups_and_policy(self):
         for severity in (Severity.WARNING, Severity.ERROR):
@@ -153,8 +153,8 @@ class ActionabilityTests(unittest.TestCase):
                 markdown = MarkdownReporter().render(report, view=view)
                 self.assertIn("Literal HTTP destination", stream.getvalue())
                 self.assertIn("Literal HTTP destination", markdown)
-                self.assertIn("service dns", stream.getvalue().casefold())
-                self.assertIn("service dns", markdown.casefold())
+                self.assertIn("selected deployment", stream.getvalue().casefold())
+                self.assertIn("selected deployment", markdown.casefold())
                 self.assertEqual(asdict(report), raw)
                 self.assertEqual(DecisionPolicy().evaluate(pillars), decision)
                 self.assertEqual(

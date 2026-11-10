@@ -10,11 +10,10 @@ from orchestrator.core.rules import rule_definition
 from orchestrator.reporting.explanations import (
     COVERAGE_LABELS,
     COVERAGE_REVIEW,
-    ENDPOINT_REVIEW_NOTE,
     finding_scope,
 )
 from orchestrator.reporting.grouping import ReportView, overview_category
-from orchestrator.reporting.snippets import finding_message
+from orchestrator.reporting.snippets import concise_issue, concise_notes, finding_message
 from orchestrator.reporting.view_model import (
     OVERVIEW_SECTIONS,
     SEVERITY_HEADINGS,
@@ -55,7 +54,8 @@ class MarkdownReporter:
         return code(file + (f":{line}" if line else ""))
 
     def _finding(self, finding: Violation, check: str, *, debug: bool) -> str:
-        result = f"- **{finding.severity.value}:** {prose(finding.issue)}\n"
+        message = finding.issue if debug else concise_issue(finding)
+        result = f"- **{finding.severity.value}:** {prose(message)}\n"
         scope = finding_scope(finding, check)
         result += (
             f"  - Scope: {prose(scope)}\n"
@@ -114,25 +114,21 @@ class MarkdownReporter:
             result += f"Scope: {model.scope}.\n\n"
         if detailed:
             result += self._render_limits(model)
-        if report.notes and detailed:
+        notes = report.notes if view is ReportView.DEBUG else concise_notes(report.notes)
+        if notes and detailed:
             result += (
-                "### Analysis notes\n\n"
-                + "\n".join(f"- {prose(note)}" for note in report.notes)
-                + "\n\n"
+                "### Analysis notes\n\n" + "\n".join(f"- {prose(note)}" for note in notes) + "\n\n"
             )
         if not model.groups:
-            result += "No findings in the analyzed scope. This does not prove application correctness.\n\n"
+            result += "No findings in the analyzed scope.\n\n"
         if not detailed:
             for section in OVERVIEW_SECTIONS:
                 reviews = tuple(r for r in model.groups if overview_category(r.group) == section)
                 if not reviews:
                     continue
                 result += f"### {section}\n\n"
-                if section == "Destination inventory":
-                    result += prose(ENDPOINT_REVIEW_NOTE) + "\n\n"
-                shown_notes: set[str] = set()
                 for review in reviews:
-                    result += self._overview_group(review, shown_notes=shown_notes)
+                    result += self._overview_group(review)
             return result + self._overview_limits(report)
         previous_severity = None
         shown_rules: set[str] = set()
@@ -193,7 +189,7 @@ class MarkdownReporter:
             )
         return result + "\nFull coverage evidence: --view detailed or --view debug.\n\n"
 
-    def _overview_group(self, review: GroupReview, *, shown_notes: set[str]) -> str:
+    def _overview_group(self, review: GroupReview) -> str:
         group = review.group
         title = "".join(
             f"**{prose(part.text)}**" if part.emphasis else prose(part.text)
@@ -233,9 +229,6 @@ class MarkdownReporter:
             result += f"- {prose(entity.label)}: {code(value)}\n"
         if review.explanation.review:
             result += "- Review: " + prose(review.explanation.review) + "\n"
-        if review.explanation.uncertainty and review.explanation.uncertainty not in shown_notes:
-            shown_notes.add(review.explanation.uncertainty)
-            result += "- Note: " + prose(review.explanation.uncertainty) + "\n"
         result += "- Rule: " + ", ".join(code(rule) for rule in review.rules) + "\n\n"
         return result
 
@@ -277,7 +270,9 @@ class MarkdownReporter:
         rules = review.rules
         result += f"#### {review.group_id} {group.severity.value}: {formatted_title}\n\n"
         result += "Rules: " + ", ".join(code(rule) for rule in rules) + "\n\n"
-        result += self._render_group_evidence(review, detailed=detailed)
+        result += self._render_group_evidence(
+            review, detailed=detailed, debug=view is ReportView.DEBUG
+        )
         has_sources = review.has_sources
         result += self._render_group_entities(review, detailed=detailed)
         for file, line in (
@@ -302,7 +297,7 @@ class MarkdownReporter:
                 + "\n"
             )
         result += "- Help: " + prose(explanation.review or rule_definition(rules[0]).help) + "\n"
-        if detailed and explanation.uncertainty:
+        if view is ReportView.DEBUG and explanation.uncertainty:
             result += "- Note: " + prose(explanation.uncertainty) + "\n"
         if not group.entities:
             for finding in group.findings:
@@ -318,7 +313,9 @@ class MarkdownReporter:
             )
         return result
 
-    def _render_group_evidence(self, review: GroupReview, *, detailed: bool) -> str:
+    def _render_group_evidence(
+        self, review: GroupReview, *, detailed: bool, debug: bool = False
+    ) -> str:
         group = review.group
         result = ""
         evidence = review.evidence
@@ -355,14 +352,14 @@ class MarkdownReporter:
             result += fenced("\n".join(numbered_lines)) + "\n"
         if evidence.omitted_frames:
             result += f"Note: {evidence.omitted_frames} more source frames; --view detailed.\n\n"
-        if not has_sources:
+        if not has_sources and debug:
             result += "Note: Source excerpt unavailable; inspect the reported declarations.\n\n"
         for finding in evidence.observations:
             result += (
                 "- "
                 + "".join(
                     f"**{prose(part.text)}**" if part.emphasis else prose(part.text)
-                    for part in finding_message(finding, detailed=detailed)
+                    for part in finding_message(finding, detailed=detailed, raw=debug)
                 )
                 + "\n"
             )
