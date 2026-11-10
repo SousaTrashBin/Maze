@@ -34,24 +34,14 @@ class DeclarationInventoryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(".github/workflows/test.yaml", model.source_hashes)
             shutil.rmtree(root)
             with patch.object(Path, "open", side_effect=AssertionError("target access")):
-                core = await analyze(model, Pillar.LOGICAL)
-                supporting = await analyze(model, Pillar.LOGICAL, include_supporting_checks=True)
+                supporting = await analyze(model, Pillar.LOGICAL)
                 ci = await CiDeclarationValidator().validate(model)
                 gateway = await GatewayDeclarationValidator().validate(model)
-            assert core.analysis is not None and supporting.analysis is not None
-            self.assertEqual(len(core.analysis.results), 13)
+            assert supporting.analysis is not None
             self.assertEqual(len(supporting.analysis.results), 21)
             self.assertEqual(
                 {r.check_id for r in supporting.analysis.results},
                 required_check_ids(LogicalScope.CORE_AND_SUPPORTING_CHECKS),
-            )
-            self.assertEqual(
-                {r.check_id: r for r in core.analysis.results},
-                {
-                    r.check_id: r
-                    for r in supporting.analysis.results
-                    if r.check_id in required_check_ids(LogicalScope.MICROSERVICE_CORE)
-                },
             )
             self.assertTrue(ci.notes)
             self.assertFalse(ci.violations)

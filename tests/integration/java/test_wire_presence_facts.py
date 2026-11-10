@@ -78,7 +78,7 @@ class WirePresenceFactTests(unittest.IsolatedAsyncioTestCase):
                 "orchestrator.core.java.extraction.run_tool",
                 side_effect=AssertionError("No source re-extraction"),
             ):
-                report = await analyze(prepared, Pillar.LOGICAL, include_supporting_checks=True)
+                report = await analyze(prepared, Pillar.LOGICAL)
             self.assertIsNotNone(report.analysis)
             dto = prepared.rest.dtos[0]
             self.assertTrue(dto.ignores_unknown)

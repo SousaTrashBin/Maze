@@ -44,7 +44,6 @@ def build_validators(
     *,
     chain_length: int = 4,
     hub_degree: int = 5,
-    include_supporting_checks: bool = False,
 ) -> tuple[BaseValidator, ...]:
     if chain_length < 2:
         raise ValueError("chain_length must be >= 2")
@@ -60,20 +59,15 @@ def build_validators(
         OpenApiDiffValidator(),
         ProviderSpecDriftValidator(),
         RestCompatibilityValidator(),
+        OpenApiSchemaValidator(),
+        GrpcSchemaValidator(),
+        JsonSchemaValidator(),
+        ControllerLayeringValidator(),
+        CiDeclarationValidator(),
+        GatewayDeclarationValidator(),
+        HealthDeclarationValidator(),
+        ServiceSizeValidator(),
     ]
-    if include_supporting_checks:
-        validators.extend(
-            (
-                OpenApiSchemaValidator(),
-                GrpcSchemaValidator(),
-                JsonSchemaValidator(),
-                ControllerLayeringValidator(),
-                CiDeclarationValidator(),
-                GatewayDeclarationValidator(),
-                HealthDeclarationValidator(),
-                ServiceSizeValidator(),
-            )
-        )
     validators.extend(
         (
             CyclicDependencyValidator(),

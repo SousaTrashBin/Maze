@@ -48,7 +48,7 @@ class HealthInventoryTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(Path, "open", side_effect=AssertionError("model-only")):
                 enabled_result = await HealthDeclarationValidator().validate(model)
                 disabled_result = await HealthDeclarationValidator().validate(disabled)
-                report = await analyze(disabled, Pillar.LOGICAL, include_supporting_checks=True)
+                report = await analyze(disabled, Pillar.LOGICAL)
             self.assertFalse(enabled_result.violations)
             self.assertEqual(len(disabled_result.violations), 1)
             self.assertNotIn(

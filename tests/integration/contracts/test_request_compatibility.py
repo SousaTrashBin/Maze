@@ -133,12 +133,7 @@ class RequestExtractionTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(list(target.rglob("*.class")))
             shutil.rmtree(target)
             shutil.rmtree(baseline)
-            reports = tuple(
-                [
-                    await analyze(partial, pillar, include_supporting_checks=True)
-                    for pillar in Pillar
-                ]
-            )
+            reports = tuple([await analyze(partial, pillar) for pillar in Pillar])
             logical = reports[0]
             self.assertIs(logical.status, PillarStatus.INCOMPLETE)
             result = next(

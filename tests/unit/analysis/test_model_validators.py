@@ -135,7 +135,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
             report = await run_validators(
-                build_validators(chain_length=2, hub_degree=1, include_supporting_checks=True),
+                build_validators(chain_length=2, hub_degree=1),
                 model,
             )
             for view in ReportView:
@@ -184,7 +184,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
             tool_versions=MappingProxyType(versions),
         )
         sibling = replace(model, target_name="sibling")
-        validators = build_validators(chain_length=2, hub_degree=1, include_supporting_checks=True)
+        validators = build_validators(chain_length=2, hub_degree=1)
         expected = await run_validators(validators, model)
         original_files, original_hashes = dict(files), dict(hashes)
         files.clear()
@@ -272,7 +272,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
             report = await run_validators(
-                build_validators(chain_length=2, hub_degree=1, include_supporting_checks=True),
+                build_validators(chain_length=2, hub_degree=1),
                 model,
             )
             cycle = next(

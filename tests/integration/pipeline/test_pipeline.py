@@ -91,9 +91,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(model.rest.clients)
             self.assertTrue(model.rest.endpoints)
             self.assertEqual(model.edges, (("orders", "payments"), ("payments", "inventory")))
-            expected = (
-                await analyze(model, Pillar.LOGICAL, include_supporting_checks=True)
-            ).to_dict()
+            expected = (await analyze(model, Pillar.LOGICAL)).to_dict()
             expected_hashes = dict(model.source_hashes)
             document = model.contracts[0]
             document.decode().clear()
@@ -135,7 +133,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
                     stack.enter_context(patch.object(Path, operation, guarded))
                 reports = await asyncio.gather(*(analyze(model, pillar) for pillar in Pillar))
-                extended = await analyze(model, Pillar.LOGICAL, include_supporting_checks=True)
+                extended = reports[0]
                 sensitive = await analyze(model, Pillar.LOGICAL, chain_length=2, hub_degree=1)
                 relaxed = await analyze(model, Pillar.LOGICAL, chain_length=7, hub_degree=9)
                 self.assertEqual(extended.to_dict(), expected)
@@ -175,7 +173,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(high.violations)
             self.assertEqual(
                 {r.check_id for r in reports[0].analysis.results},
-                required_check_ids(LogicalScope.MICROSERVICE_CORE),
+                required_check_ids(LogicalScope.CORE_AND_SUPPORTING_CHECKS),
             )
             self.assertEqual(
                 {r.check_id for r in extended.analysis.results},
@@ -190,7 +188,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             baseline.mkdir()
             model = await captured_model(target, baseline)
             report = await analyze(model, Pillar.LOGICAL)
-            self.assertEqual(len(report.analysis.results), 13)
+            self.assertEqual(len(report.analysis.results), 21)
             diff = next(r for r in report.analysis.results if r.check_id == "contract.openapi_diff")
             self.assertIn("Baseline checkout has no existing OpenAPI specs", diff.skipped_reason)
             self.assertFalse(report.coverage_complete)
