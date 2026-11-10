@@ -24,6 +24,7 @@ from orchestrator.logical_analysis.graph.hublike_dependency import (
     HublikeDependencyValidator,
 )
 from orchestrator.logical_analysis.graph.message_chains import MessageChainsValidator
+from orchestrator.logical_analysis.infrastructure.client_resilience import ClientResilienceValidator
 from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
     HardcodedEndpointsValidator,
 )
@@ -45,6 +46,7 @@ def build_validators(
         raise ValueError("hub_degree must be >= 1")
     validators: list[BaseValidator] = [
         HardcodedEndpointsValidator(),
+        ClientResilienceValidator(),
         SharedPersistencyValidator(),
         SharedLibrariesValidator(),
         ApiVersioningValidator(),

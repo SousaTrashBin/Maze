@@ -6,6 +6,7 @@ from orchestrator.core.results import LogicalScope
 
 
 class LogicalCheckId(StrEnum):
+    CLIENT_RESILIENCE = "infra.client_resilience"
     HARDCODED_ENDPOINTS = "infra.hardcoded_endpoints"
     SHARED_PERSISTENCY = "infra.shared_persistency"
     SHARED_LIBRARIES = "infra.shared_libraries"

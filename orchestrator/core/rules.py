@@ -6,6 +6,7 @@ from enum import StrEnum
 
 
 class RuleId(StrEnum):
+    REST_PORT = "maze:rest-listener-port-compatible"
     REST_ROUTE = "maze:rest-route-declared"
     REST_METHOD = "maze:rest-method-declared"
     REST_REQUEST = "maze:rest-request-compatible"
@@ -46,6 +47,11 @@ class RuleDefinition:
 
 
 RULES: dict[str, RuleDefinition] = {
+    RuleId.REST_PORT: RuleDefinition(
+        "Deployment routes should target the configured provider listener",
+        "Compare the selected Service target port with the owned provider listener and its override witnesses.",
+        10,
+    ),
     RuleId.REST_ROUTE: RuleDefinition(
         "REST calls should target declared routes",
         "Compare the consumer path with the producer API and any gateway rewrites.",

@@ -30,6 +30,7 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
     async def test_registry_contains_exactly_the_required_scope_inventory(self):
         core = (
             LogicalCheckId.HARDCODED_ENDPOINTS,
+            LogicalCheckId.CLIENT_RESILIENCE,
             LogicalCheckId.SHARED_PERSISTENCY,
             LogicalCheckId.SHARED_LIBRARIES,
             LogicalCheckId.API_VERSIONING,
@@ -53,13 +54,13 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
                 include_supporting_checks=scope is LogicalScope.CORE_AND_SUPPORTING_CHECKS
             )
             ids = [v.check_id for v in validators]
-            self.assertEqual(len(ids), 12 if scope is LogicalScope.MICROSERVICE_CORE else 16)
+            self.assertEqual(len(ids), 13 if scope is LogicalScope.MICROSERVICE_CORE else 17)
             self.assertEqual(len(ids), len(set(ids)))
             self.assertEqual(set(ids), set(required_check_ids(scope)))
             expected = (
                 core
                 if scope is LogicalScope.MICROSERVICE_CORE
-                else core[:8] + supporting + core[8:]
+                else core[:9] + supporting + core[9:]
             )
             self.assertEqual(tuple(ids), expected)
             by_id = {v.check_id: v for v in validators}

@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.analysis.checks import required_check_ids
 from orchestrator.core.capture import capture
+from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.results import LogicalScope
 from orchestrator.core.tooling.semgrep import _scan
 from orchestrator.pipeline.analysis import analyze
@@ -63,13 +64,15 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "orchestrator.pipeline.ingestion._verify_capture", side_effect=record_snapshot
                 ),
                 patch(
-                    "orchestrator.core.communication.resilience.projects",
-                    side_effect=AssertionError("Normal ingestion acquired deferred resilience"),
+                    "orchestrator.pipeline.ingestion.extract_resilience",
+                    wraps=extract_resilience,
                 ) as resilience_sources,
             ):
                 model = await captured_model(target, baseline)
-                resilience_sources.assert_not_called()
-                self.assertFalse(hasattr(model, "resilience"))
+                resilience_sources.assert_called_once()
+                self.assertIn(resilience_sources.call_args.args[0], snapshots)
+                self.assertEqual(resilience_sources.call_args.args[0].name, "candidate")
+                self.assertIsInstance(model.resilience, tuple)
                 self.assertEqual(
                     scanner.await_count, 1
                 )  # Baseline contracts need no infrastructure scan.
@@ -187,7 +190,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             baseline.mkdir()
             model = await captured_model(target, baseline)
             report = await analyze(model, Pillar.LOGICAL)
-            self.assertEqual(len(report.analysis.results), 12)
+            self.assertEqual(len(report.analysis.results), 13)
             diff = next(r for r in report.analysis.results if r.check_id == "contract.openapi_diff")
             self.assertIn("Baseline checkout has no existing OpenAPI specs", diff.skipped_reason)
             self.assertFalse(report.coverage_complete)

@@ -1,4 +1,4 @@
-# Deferred direct-client resilience sources
+# Bounded direct-client resilience sources
 
 Spring Cloud OpenFeign 4.3.0 / Feign 13.6 and Quarkus 3.32.2 source fragments
 retain the original bounded direct-client research cases. No sample is built or
@@ -9,5 +9,5 @@ clients abstain. These describe research scope, not whole-program resilience.
 
 The microFreshener detector and its evaluation manifest are retired. Source-only
 resilience fact extraction and its [regression tests](../../../integration/communication/test_resilience.py)
-remain deferred research capability. They add no registered logical check,
-normal report or CI decision. Do not recreate runtime pilots to use these files.
+feed the registered `infra.client_resilience` core check through candidate ingestion.
+The check reports warnings only for two proven absences and coverage for unknowns. Do not recreate runtime pilots to use these files.
