@@ -12,6 +12,10 @@ Choose `--view overview`, `--view detailed` or `--view debug`. Overview groups r
 
 Human reports separate contract and correctness concerns, architecture and protection concerns, and destination inventory. Shared review guidance describes what to inspect and what the evidence cannot establish. A missing validation annotation does not prove input is unvalidated; a literal destination may be intentional. Original observations remain available in detailed/debug reports and JSON.
 
+Terminal overview shows every issue group as a diagnostic block with its report-local ID, severity, finding count, source references and review guidance. Contract concerns come first, followed by architecture/protection concerns and destination inventory. Long paths wrap at separators without shortening them. Grouped observations and source locations use explicit remaining counts when more evidence is available in detailed/debug views.
+
+Analyzer failures appear near the run summary. Coverage limits and skipped-check reasons follow the findings in an analysis-limits section. Identical review limits appear once per section; conditional destination/path observations stay with their diagnostic. JSON, severities and gate decisions are identical across views.
+
 ```bash
 uv run --locked --no-sync python -m orchestrator.pipeline run \
   --target /path/to/application --output /tmp/maze-reports --view detailed
