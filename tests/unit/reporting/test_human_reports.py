@@ -67,8 +67,9 @@ class HumanReportTests(unittest.TestCase):
             self.assertIn(f"call{i}();", detail.getvalue())
             self.assertIn(f"call{i}();", markdown)
         compact_md = MarkdownReporter().render(report)
-        self.assertIn("6 more source frames", compact_md)
-        self.assertIn("2 more distinct observations", compact_md)
+        self.assertNotIn("```text", compact_md)
+        self.assertIn("5 more locations", compact_md)
+        self.assertIn("4 more observations", compact_md)
         self.assertEqual(tuple(r.to_dict() for r in report.results), before)
         self.assertEqual(report.exit_code, 1)
 

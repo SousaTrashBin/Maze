@@ -7,10 +7,16 @@ from pathlib import Path
 
 from orchestrator.core.results import AnalysisReport, Violation
 from orchestrator.core.rules import rule_definition
-from orchestrator.reporting.explanations import COVERAGE_LABELS, finding_scope
+from orchestrator.reporting.explanations import (
+    COVERAGE_LABELS,
+    COVERAGE_REVIEW,
+    ENDPOINT_REVIEW_NOTE,
+    finding_scope,
+)
 from orchestrator.reporting.grouping import ReportView, overview_category
 from orchestrator.reporting.snippets import finding_message
 from orchestrator.reporting.view_model import (
+    OVERVIEW_SECTIONS,
     SEVERITY_HEADINGS,
     GroupReview,
     ReportViewModel,
@@ -79,12 +85,26 @@ class MarkdownReporter:
         view: ReportView = ReportView.OVERVIEW,
         *,
         include_outcome: bool = True,
+        include_failures: bool = True,
     ) -> str:
         model = report_view(report, view)
         summary = model.summary
-        result = (
-            f"**{summary.outcome}**\n\n" if include_outcome else ""
-        ) + f"{prose(summary.counts)}\n\n"
+        state = (
+            "Unavailable"
+            if not report.results
+            else "Incomplete"
+            if any(r.failure_reason is not None for r in report.results)
+            else "Completed"
+        )
+        result = f"Run: **{state}**\n\n" if include_outcome else ""
+        if include_outcome:
+            complete = bool(report.results) and not any(
+                r.coverage or r.skipped_reason or r.failure_reason for r in report.results
+            )
+            result += f"Coverage: **{'No recorded gaps' if complete else 'Partial'}**.\n\n"
+        if not model.detailed and include_failures:
+            result += self._render_failures(report)
+        result += f"{prose(summary.counts)}\n\n"
         detailed = model.detailed
         if detailed:
             result += f"{prose(summary.limitations)}\n\n{prose(summary.policy)}\n\n"
@@ -92,7 +112,8 @@ class MarkdownReporter:
             result += f"{prose(summary.brief_limitations)}\n\n"
         if model.scope is not None:
             result += f"Scope: {model.scope}.\n\n"
-        result += self._render_limits(model)
+        if detailed:
+            result += self._render_limits(model)
         if report.notes and detailed:
             result += (
                 "### Analysis notes\n\n"
@@ -101,22 +122,121 @@ class MarkdownReporter:
             )
         if not model.groups:
             result += "No findings in the analyzed scope. This does not prove application correctness.\n\n"
-        section = None
+        if not detailed:
+            for section in OVERVIEW_SECTIONS:
+                reviews = tuple(r for r in model.groups if overview_category(r.group) == section)
+                if not reviews:
+                    continue
+                result += f"### {section}\n\n"
+                if section == "Destination inventory":
+                    result += prose(ENDPOINT_REVIEW_NOTE) + "\n\n"
+                shown_notes: set[str] = set()
+                for review in reviews:
+                    result += self._overview_group(review, shown_notes=shown_notes)
+            return result + self._overview_limits(report)
+        previous_severity = None
         shown_rules: set[str] = set()
         for review in model.groups:
             group = review.group
-            key = group.severity if detailed else (group.severity, overview_category(group))
-            if section != key:
-                section = key
+            if previous_severity != group.severity:
+                previous_severity = group.severity
                 heading = SEVERITY_HEADINGS[group.severity]
-                if not detailed:
-                    heading += " · " + overview_category(group)
                 result += f"### {heading}\n\n"
             result += self._render_group(
                 review, view=view, detailed=detailed, shown_rules=shown_rules
             )
         if view is ReportView.DEBUG:
             result += self._render_diagnostics(model)
+        return result
+
+    def _render_failures(self, report: AnalysisReport) -> str:
+        failures: dict[str, list[str]] = {}
+        for check in report.results:
+            if check.failure_reason is not None:
+                failures.setdefault(check.failure_reason, []).append(check.validator_name)
+        if not failures:
+            return ""
+        result = "### Analyzer failures\n\n"
+        for reason, checks in sorted(failures.items()):
+            result += (
+                f"- {prose(reason)}\n  - Affected checks: {prose(', '.join(sorted(checks)))}\n"
+            )
+        return (
+            result
+            + "\nThese checks did not complete; these are tool/input failures, not application findings.\n\n"
+        )
+
+    def _overview_limits(self, report: AnalysisReport) -> str:
+        reasons = {issue.reason for check in report.results for issue in check.coverage}
+        skipped: dict[str, list[str]] = {}
+        for check in report.results:
+            if check.skipped_reason is not None:
+                skipped.setdefault(check.skipped_reason, []).append(check.validator_name)
+        if not (reasons or skipped):
+            return ""
+        result = "### Analysis limits\n\n"
+        for reason in sorted(reasons):
+            locations = {
+                (issue.file, issue.line, issue.column)
+                for check in report.results
+                for issue in check.coverage
+                if issue.reason is reason
+            }
+            result += (
+                f"- {COVERAGE_LABELS[reason]} — {len(locations)} location(s); use --view debug\n"
+            )
+            if reason in COVERAGE_REVIEW:
+                result += "  - Next: " + prose(COVERAGE_REVIEW[reason]) + "\n"
+        for skipped_reason, checks in sorted(skipped.items()):
+            result += (
+                f"- Skipped: {prose(', '.join(sorted(checks)))}\n  - {prose(skipped_reason)}\n"
+            )
+        return result + "\nFull coverage evidence: --view detailed or --view debug.\n\n"
+
+    def _overview_group(self, review: GroupReview, *, shown_notes: set[str]) -> str:
+        group = review.group
+        title = "".join(
+            f"**{prose(part.text)}**" if part.emphasis else prose(part.text)
+            for part in review.title
+        )
+        count = len(group.findings)
+        result = f"#### {review.group_id} {group.severity.value}: {title} · {count} {'finding' if count == 1 else 'findings'}\n\n"
+        for finding in review.evidence.observations[:1]:
+            result += (
+                "".join(
+                    f"**{prose(part.text)}**" if part.emphasis else prose(part.text)
+                    for part in finding_message(finding)
+                )
+                + "\n\n"
+            )
+        remaining = len(review.evidence.observations) + review.evidence.omitted_observations - 1
+        if remaining > 0:
+            result += f"+{remaining} more observations; --view detailed.\n\n"
+        locations = tuple(dict.fromkeys((f.file, f.line_number) for f in group.findings))
+        example_sites = any(e.label.startswith("Example site") for e in review.entities)
+        for file, line in () if example_sites else locations[:3]:
+            sample = next(f for f in group.findings if (f.file, f.line_number) == (file, line))
+            scope = finding_scope(sample, group.check_id)
+            result += (
+                f"- Scope: {prose(scope)}\n"
+                if scope
+                else f"- Source: {self._location(file, line)}\n"
+            )
+        if len(locations) > 3 and not example_sites:
+            result += f"- +{len(locations) - 3} more locations; --view detailed.\n"
+        for entity in review.overview_entities:
+            value = (
+                f"{len(entity.items)} entries; --view detailed"
+                if len(entity.items) > 4
+                else entity.value
+            )
+            result += f"- {prose(entity.label)}: {code(value)}\n"
+        if review.explanation.review:
+            result += "- Review: " + prose(review.explanation.review) + "\n"
+        if review.explanation.uncertainty and review.explanation.uncertainty not in shown_notes:
+            shown_notes.add(review.explanation.uncertainty)
+            result += "- Note: " + prose(review.explanation.uncertainty) + "\n"
+        result += "- Rule: " + ", ".join(code(rule) for rule in review.rules) + "\n\n"
         return result
 
     def _render_limits(self, model: ReportViewModel) -> str:
@@ -155,7 +275,7 @@ class MarkdownReporter:
             f"**{prose(part.text)}**" if part.emphasis else prose(part.text) for part in title
         )
         rules = review.rules
-        result += f"#### {group.severity.value}: {formatted_title}\n\n"
+        result += f"#### {review.group_id} {group.severity.value}: {formatted_title}\n\n"
         result += "Rules: " + ", ".join(code(rule) for rule in rules) + "\n\n"
         result += self._render_group_evidence(review, detailed=detailed)
         has_sources = review.has_sources

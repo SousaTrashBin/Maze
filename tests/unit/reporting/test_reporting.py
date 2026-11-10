@@ -92,10 +92,11 @@ class ReportingTests(unittest.TestCase):
                 self.assertIn("maze:rest-route-declared", text)
                 self.assertIn("orders/Client.java:8", text)
                 self.assertIn("Producer does not declare this route.", markdown)
-                self.assertIn("````text\n", markdown)
                 if view is ReportView.OVERVIEW:
+                    self.assertNotIn("````text\n", markdown)
                     self.assertNotIn("Unknown response shape", text)
                 else:
+                    self.assertIn("````text\n", markdown)
                     self.assertIn("Unknown response shape", text)
                     self.assertIn("Unknown response shape", markdown)
                 self.assertEqual(
