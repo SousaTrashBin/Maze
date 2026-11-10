@@ -55,7 +55,7 @@ class ReportViewModel:
 
 def report_view(report: AnalysisReport, view: ReportView) -> ReportViewModel:
     detailed = view is not ReportView.OVERVIEW
-    groups = issue_groups(report)
+    groups = issue_groups(report, overview=not detailed)
     reviews = []
     for index, group in enumerate(groups, 1):
         explanation = explain(group)

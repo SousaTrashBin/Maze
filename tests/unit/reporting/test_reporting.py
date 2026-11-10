@@ -302,7 +302,7 @@ class EnergyHeuristicReportTests(unittest.IsolatedAsyncioTestCase):
         from orchestrator.core.communication.http import RestExtraction, RestOperation
         from orchestrator.core.communication.topology import ServiceCall
         from orchestrator.core.discovery.services import Service
-        from orchestrator.core.java.models import JavaLoopCall, JavaResponseKind
+        from orchestrator.core.java.models import HttpReceiverKind, JavaLoopCall, JavaResponseKind
         from orchestrator.pipeline.analysis import analyze
         from orchestrator.pipeline.policy import DecisionPolicy
         from tests.support.models import application_model
@@ -323,6 +323,7 @@ class EnergyHeuristicReportTests(unittest.IsolatedAsyncioTestCase):
                         "GET",
                         "/items",
                         response_kind=JavaResponseKind.CALL,
+                        receiver=HttpReceiverKind.SUPPORTED,
                         call_name="getForObject",
                     ),
                 ),

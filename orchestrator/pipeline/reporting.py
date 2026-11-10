@@ -73,7 +73,10 @@ def render_run(
 
         reporter._line(
             "Findings    "
-            + report_summary(logical.analysis, len(issue_groups(logical.analysis))).counts,
+            + report_summary(
+                logical.analysis,
+                len(issue_groups(logical.analysis, overview=reporter.view is ReportView.OVERVIEW)),
+            ).counts,
             stream,
         )
         reporter.render(
