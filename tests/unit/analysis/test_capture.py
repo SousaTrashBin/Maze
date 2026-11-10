@@ -11,6 +11,44 @@ from orchestrator.core.capture import capture
 
 
 class CaptureTests(unittest.TestCase):
+    def test_legacy_properties_are_decoded_without_changing_captured_bytes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            root.mkdir()
+            content = b"welcome=Gr\xfc\xdf Gott\r\n"
+            (root / "messages_de.properties").write_bytes(content)
+            (root / "binary.properties").write_bytes(b"\xff\x81\x01")
+            (root / "Broken.java").write_bytes(b"// \xff")
+            captured = capture(root)
+            self.assertEqual(captured.text["messages_de.properties"], "welcome=Grüß Gott\r\n")
+            self.assertEqual(captured.files["messages_de.properties"], content)
+            self.assertEqual(
+                captured.file_hashes["messages_de.properties"], hashlib.sha256(content).hexdigest()
+            )
+            self.assertEqual(
+                {issue.file for issue in captured.coverage}, {"binary.properties", "Broken.java"}
+            )
+            destination = Path(temporary) / "captured"
+            captured.materialize(destination)
+            self.assertEqual((destination / "messages_de.properties").read_bytes(), content)
+
+    def test_known_binary_benchmark_resources_are_not_source_inputs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "Client.java").write_text("class Client {}")
+            for name in (
+                "file.odt",
+                "architecture.odg",
+                "notes.pages",
+                "store.jks",
+                "dump.bson",
+                ".source.swp",
+            ):
+                (root / name).write_bytes(b"\0binary data")
+            captured = capture(root)
+            self.assertEqual(set(captured.files), {"Client.java"})
+            self.assertEqual(captured.coverage, ())
+
     def test_contents_are_read_once_and_materialization_is_independent(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve() / "source"

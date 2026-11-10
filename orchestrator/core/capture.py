@@ -41,6 +41,12 @@ IGNORED_SUFFIXES = frozenset(
         ".docx",
         ".xlsx",
         ".pptx",
+        ".odt",
+        ".odg",
+        ".pages",
+        ".jks",
+        ".bson",
+        ".swp",
         ".png",
         ".jpg",
         ".jpeg",
@@ -160,7 +166,16 @@ def capture(root: Path) -> CapturedInputs:
         try:
             if b"\0" in content:
                 raise UnicodeError("Binary-looking input")
-            text[name] = content.decode("utf-8")
+            try:
+                text[name] = content.decode("utf-8")
+            except UnicodeDecodeError:
+                # Legacy Java properties may use ISO-8859-1. Keep other undecodable
+                # inputs and binary-looking properties on the fail-closed path.
+                if not name.casefold().endswith(".properties") or any(
+                    (byte < 32 and byte not in b"\t\n\r\f") or 127 <= byte < 160 for byte in content
+                ):
+                    raise
+                text[name] = content.decode("iso-8859-1")
         except UnicodeError:
             coverage.append(
                 CoverageIssue(
