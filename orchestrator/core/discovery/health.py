@@ -41,6 +41,14 @@ class HealthInventory:
     coverage: tuple[CoverageIssue, ...] = ()
 
 
+def _unresolved(value: Any) -> bool:
+    if isinstance(value, str):
+        return "${MAZE_UNRESOLVED}" in value
+    if isinstance(value, dict):
+        return any(_unresolved(v) for v in value.values())
+    return isinstance(value, list) and any(_unresolved(v) for v in value)
+
+
 def compose_health(value: Any, inherited: HealthCheck, file: str, line: int = 0) -> HealthCheck:
     unknown = HealthCheck(HealthState.UNKNOWN, file, line)
     if not isinstance(value, dict):
@@ -51,10 +59,12 @@ def compose_health(value: Any, inherited: HealthCheck, file: str, line: int = 0)
     if disable:
         return HealthCheck(HealthState.DISABLED, file, line)
     test = value.get("test")
-    if test is None or test == []:
-        return inherited
     if isinstance(test, list) and test == ["NONE"]:
         return HealthCheck(HealthState.DISABLED, file, line)
+    if _unresolved(value):
+        return unknown
+    if test is None or test == []:
+        return inherited
     if isinstance(test, str) and test.strip():
         return HealthCheck(HealthState.DECLARED, file, line)
     if (

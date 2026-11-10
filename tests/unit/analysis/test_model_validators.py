@@ -143,7 +143,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                 TextReporter(view=view).render(report, stream=terminal)
                 self.assertTrue(terminal.getvalue())
                 self.assertTrue(MarkdownReporter().render(report, view))
-        self.assertEqual(len(report.results), 20)
+        self.assertEqual(len(report.results), 21)
         self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
         found = {r.check_id for r in report.results if r.violations}
         self.assertTrue(
@@ -217,7 +217,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                     )
                 actual = await run_validators(validators, captured)
             self.assertEqual(actual, expected)
-            self.assertEqual(len(actual.results), 20)
+            self.assertEqual(len(actual.results), 21)
 
     async def test_graph_consumers_share_evidence_without_sharing_mutable_graphs(self):
         from orchestrator.core.communication.topology import call_graph
@@ -279,7 +279,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                 r for r in report.results if r.check_id == LogicalCheckId.CYCLIC_DEPENDENCY
             )
             topology = evaluate_topology(model, None, cycle)
-        self.assertEqual(len(report.results), 20)
+        self.assertEqual(len(report.results), 21)
         self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
         for builder in builders:
             builder.assert_called_once_with(model)

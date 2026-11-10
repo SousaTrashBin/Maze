@@ -102,3 +102,21 @@ spec:
             ):
                 file.write_text("FROM scratch\n" + instruction + "\n")
                 self.assertEqual(read_dockerfile(root, file).health.state, HealthState.UNKNOWN)
+
+    def test_decisive_override_discards_shadowed_interpolation_uncertainty(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "Dockerfile").write_text("FROM scratch\n")
+            (root / "compose.yaml").write_text(
+                'services: {app: {build: ., healthcheck: {test: "${MAZE_HEALTH_UNSET_FOR_TEST}"}}}'
+            )
+            override = root / "compose.override.yaml"
+            for health, expected in (
+                ("{disable: true}", HealthState.DISABLED),
+                ("{test: [NONE]}", HealthState.DISABLED),
+                ('{test: [CMD, "echo", "safe"]}', HealthState.DECLARED),
+                ("{timeout: 2s}", HealthState.UNKNOWN),
+            ):
+                with self.subTest(health=health):
+                    override.write_text("services: {app: {healthcheck: " + health + "}}")
+                    self.assertEqual(read_compose(root).services[0].health.state, expected)
