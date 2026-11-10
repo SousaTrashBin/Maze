@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -11,12 +12,90 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from orchestrator.core.results import Severity, Violation
+from orchestrator.core.tooling.execution import timed
 from orchestrator.pipeline.cli import execute, main, parser
 from tests.support.models import application_model
 from tests.support.reports import reports
 
 
 class RunTests(unittest.IsolatedAsyncioTestCase):
+    async def test_timing_output_cannot_write_into_candidate_or_baseline_even_on_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for tree in ("candidate", "baseline"):
+                timing = root / tree / "timings"
+                args = parser().parse_args(
+                    [
+                        "run",
+                        "--target",
+                        str(root / "candidate"),
+                        "--baseline",
+                        str(root / "baseline"),
+                        "--output",
+                        str(root / (tree + "-reports")),
+                        "--view",
+                        "debug",
+                    ]
+                )
+                with (
+                    patch.dict(os.environ, {"MAZE_TIMINGS_DIR": str(timing)}),
+                    patch(
+                        "orchestrator.pipeline.ingestion.build_application_model", new=AsyncMock()
+                    ) as ingest,
+                    redirect_stdout(StringIO()),
+                ):
+                    self.assertEqual(await execute(args), 1)
+                ingest.assert_not_called()
+                self.assertFalse((root / tree).exists())
+
+    async def test_debug_writes_step_timings_without_changing_machine_report(self):
+        async def ingest(*args, **kwargs):
+            with timed("pipeline.capture"):
+                return application_model(target_name="fixture")
+
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ):
+            os.environ.pop("MAZE_TIMINGS_DIR", None)
+            root = Path(temporary)
+            payloads = []
+            for view in ("overview", "debug"):
+                output = root / view
+                args = parser().parse_args(
+                    [
+                        "run",
+                        "--target",
+                        str(root / "source"),
+                        "--output",
+                        str(output),
+                        "--view",
+                        view,
+                        "--no-color",
+                    ]
+                )
+                with (
+                    patch(
+                        "orchestrator.pipeline.ingestion.build_application_model",
+                        side_effect=ingest,
+                    ),
+                    patch(
+                        "orchestrator.pipeline.cli.analyze", new=AsyncMock(side_effect=reports())
+                    ),
+                    redirect_stdout(StringIO()),
+                ):
+                    self.assertEqual(await execute(args), 0)
+                payloads.append(json.loads((output / "report.json").read_text()))
+            self.assertEqual(*payloads)
+            self.assertFalse((root / "overview/performance").exists())
+            records = [
+                json.loads(line)
+                for path in (root / "debug/performance").glob("*.jsonl")
+                for line in path.read_text().splitlines()
+            ]
+            self.assertEqual(
+                {r["name"] for r in records},
+                {"pipeline.capture", "pipeline.ingestion", "pipeline.analysis"},
+            )
+            self.assertTrue(all(r["status"] == "ok" for r in records))
+
     async def test_omitted_output_keeps_failed_reports_in_a_unique_printed_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

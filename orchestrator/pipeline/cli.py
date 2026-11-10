@@ -12,6 +12,12 @@ from orchestrator.core.analysis.checks import required_check_ids
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.application import ApplicationModel
 from orchestrator.core.results import AnalysisReport, LogicalScope, ValidationResult
+from orchestrator.core.tooling.execution import (
+    Execution,
+    execution_scope,
+    timed,
+    verify_timing_location,
+)
 from orchestrator.pipeline.analysis import analyze, report_identity
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
@@ -110,22 +116,30 @@ async def execute(args: argparse.Namespace) -> int:
     model = None
     cancellation: asyncio.CancelledError | None = None
     try:
-        with session.stage("Reading application sources"):
-            model = await build_application_model(
-                target, baseline, deployment_context=args.deployment_context
+        with execution_scope(
+            Execution(
+                timings_directory=output / "performance" if args.view is ReportView.DEBUG else None
             )
-        with session.stage("Checking captured sources"):
-            reports = tuple(
-                [
-                    await analyze(
-                        model,
-                        pillar,
-                        settings.chain_length,
-                        settings.hub_degree,
-                    )
-                    for pillar in Pillar
-                ]
-            )
+        ):
+            verify_timing_location(target)
+            if baseline is not None:
+                verify_timing_location(baseline)
+            with timed("pipeline.ingestion"), session.stage("Reading application sources"):
+                model = await build_application_model(
+                    target, baseline, deployment_context=args.deployment_context
+                )
+            with timed("pipeline.analysis"), session.stage("Checking captured sources"):
+                reports = tuple(
+                    [
+                        await analyze(
+                            model,
+                            pillar,
+                            settings.chain_length,
+                            settings.hub_degree,
+                        )
+                        for pillar in Pillar
+                    ]
+                )
     except asyncio.CancelledError as exc:
         cancellation = exc
         reports = failed_reports("Analysis was cancelled.", settings, model)

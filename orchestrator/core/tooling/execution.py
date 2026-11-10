@@ -35,8 +35,11 @@ class ValidatedTool:
 @dataclass(slots=True)
 class Execution:
     workers: int | None = field(
-        default_factory=lambda: positive_environment("MAZE_ANALYZER_WORKERS")
+        default_factory=lambda: positive_environment(
+            "MAZE_ANALYZER_WORKERS", min(4, os.process_cpu_count() or 1)
+        )
     )
+    timings_directory: Path | None = field(default=None, kw_only=True)
     semaphore: asyncio.Semaphore | None = field(init=False)
     validated_tools: dict[str, ValidatedTool] = field(default_factory=dict, init=False)
 
@@ -64,14 +67,21 @@ def execution_scope(execution: Execution | None = None) -> Iterator[Execution]:
 
 
 def verify_timing_location(root: Path) -> None:
-    if directory := os.environ.get("MAZE_TIMINGS_DIR"):
+    execution = CURRENT_EXECUTION.get()
+    if directory := (
+        os.environ.get("MAZE_TIMINGS_DIR")
+        or (execution.timings_directory if execution is not None else None)
+    ):
         if Path(directory).resolve().is_relative_to(root.resolve()):
             raise ValueError("MAZE_TIMINGS_DIR must be outside candidate and baseline sources")
 
 
 @contextmanager
 def timed(name: str, *, queued_seconds: float = 0) -> Iterator[None]:
-    directory = os.environ.get("MAZE_TIMINGS_DIR")
+    execution = CURRENT_EXECUTION.get()
+    directory = os.environ.get("MAZE_TIMINGS_DIR") or (
+        execution.timings_directory if execution is not None else None
+    )
     started = perf_counter()
     status = "ok"
     try:
@@ -81,17 +91,23 @@ def timed(name: str, *, queued_seconds: float = 0) -> Iterator[None]:
         raise
     finally:
         if directory:
-            output = Path(directory)
-            output.mkdir(parents=True, exist_ok=True)
-            record = {
-                "name": name,
-                "seconds": perf_counter() - started,
-                "queued_seconds": queued_seconds,
-                "status": status,
-                "pid": os.getpid(),
-            }
-            with (output / f"{os.getpid()}.jsonl").open("a") as stream:
-                stream.write(json.dumps(record) + "\n")
+            try:
+                output = Path(directory)
+                output.mkdir(parents=True, exist_ok=True)
+                record = {
+                    "name": name,
+                    "started_seconds": started,
+                    "seconds": perf_counter() - started,
+                    "queued_seconds": queued_seconds,
+                    "status": status,
+                    "pid": os.getpid(),
+                }
+                with (output / f"{os.getpid()}.jsonl").open("a") as stream:
+                    stream.write(json.dumps(record) + "\n")
+            except OSError:
+                # Diagnostics must not replace the original failure or cancellation.
+                if status == "ok":
+                    raise
 
 
 @asynccontextmanager
