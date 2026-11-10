@@ -146,7 +146,7 @@ class UnifiedReportTests(unittest.TestCase):
         args = parser().parse_args(["run", "--target", "/source", "--output", "/reports"])
         self.assertEqual(args.policy_mode, "enforce")
         self.assertEqual(args.view, ReportView.OVERVIEW)
-        self.assertFalse(args.include_supporting_checks)
+        self.assertFalse(hasattr(args, "include_supporting_checks"))
 
 
 class EnergyPlaceholderTests(unittest.IsolatedAsyncioTestCase):

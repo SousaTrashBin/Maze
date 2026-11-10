@@ -275,7 +275,6 @@ class PublicCommandTests(unittest.TestCase):
                 "3",
                 "--hub-degree",
                 "1",
-                "--include-supporting-checks",
                 "--require-complete-coverage",
                 "--policy-mode",
                 "report",
@@ -286,12 +285,13 @@ class PublicCommandTests(unittest.TestCase):
         self.assertEqual(configured.view.value, "debug")
         self.assertTrue(configured.no_color)
         self.assertEqual((configured.chain_length, configured.hub_degree), (3, 1))
-        self.assertTrue(configured.include_supporting_checks)
         self.assertTrue(configured.require_complete_coverage)
         self.assertEqual(configured.policy_mode, "report")
 
     def test_retired_commands_options_and_abbreviations_are_rejected(self):
         base = ["run", "--target", "/source", "--output", "/reports"]
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            parser().parse_args(base + ["--include-supporting-checks"])
         for command in ("prepare", "analyze", "gate", "scan", "native"):
             with self.subTest(command=command):
                 with (

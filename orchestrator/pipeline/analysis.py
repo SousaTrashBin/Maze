@@ -40,20 +40,16 @@ def _unavailable_report(model: ApplicationModel, pillar: Pillar) -> PillarReport
 class LogicalAnalyzer:
     chain_length: int = 4
     hub_degree: int = 5
-    include_supporting_checks: bool = False
 
     async def analyze(self, model: ApplicationModel) -> PillarReport:
         settings = LogicalAnalysisSettings(
             self.chain_length,
             self.hub_degree,
-            LogicalScope.CORE_AND_SUPPORTING_CHECKS
-            if self.include_supporting_checks
-            else LogicalScope.MICROSERVICE_CORE,
+            LogicalScope.CORE_AND_SUPPORTING_CHECKS,
         )
         validators = build_validators(
             chain_length=settings.chain_length,
             hub_degree=settings.hub_degree,
-            include_supporting_checks=self.include_supporting_checks,
         )
         report = replace(await run_validators(validators, model), scope=settings.scope)
         incomplete = model.ingestion_failures or any(
@@ -80,11 +76,7 @@ async def analyze(
     pillar: Pillar,
     chain_length: int = 4,
     hub_degree: int = 5,
-    *,
-    include_supporting_checks: bool = False,
 ) -> PillarReport:
     if pillar is Pillar.LOGICAL:
-        return await LogicalAnalyzer(chain_length, hub_degree, include_supporting_checks).analyze(
-            model
-        )
+        return await LogicalAnalyzer(chain_length, hub_degree).analyze(model)
     return _unavailable_report(model, pillar)

@@ -49,18 +49,12 @@ class ServiceSizeInventoryTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(Path, "open", side_effect=AssertionError("target access")):
                 result = await ServiceSizeValidator().validate(model)
                 abstained = await ServiceSizeValidator().validate(incomplete)
-                core = await analyze(model, Pillar.LOGICAL)
-                supporting = await analyze(model, Pillar.LOGICAL, include_supporting_checks=True)
+                supporting = await analyze(model, Pillar.LOGICAL)
             self.assertEqual(len(result.violations), 1)
             self.assertFalse(abstained.violations)
             self.assertTrue(abstained.coverage)
             self.assertIn("mega-service smell candidate: large", result.violations[0].issue)
             self.assertIn("total code lines=19", str(result.to_dict()))
-            assert core.analysis is not None and supporting.analysis is not None
-            self.assertEqual(len(core.analysis.results), 13)
+            assert supporting.analysis is not None
             self.assertEqual(len(supporting.analysis.results), 21)
-            ids = {r.check_id for r in core.analysis.results}
-            self.assertEqual(
-                core.analysis.results,
-                tuple(r for r in supporting.analysis.results if r.check_id in ids),
-            )
+            self.assertEqual(len({r.check_id for r in supporting.analysis.results}), 21)

@@ -53,46 +53,30 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
             LogicalCheckId.HEALTH_DECLARATIONS,
             LogicalCheckId.SERVICE_SIZE,
         )
-        for scope in LogicalScope:
-            validators = build_validators(
-                include_supporting_checks=scope is LogicalScope.CORE_AND_SUPPORTING_CHECKS
-            )
-            ids = [v.check_id for v in validators]
-            self.assertEqual(len(ids), 13 if scope is LogicalScope.MICROSERVICE_CORE else 21)
-            self.assertEqual(len(ids), len(set(ids)))
-            self.assertEqual(set(ids), set(required_check_ids(scope)))
-            expected = (
-                core
-                if scope is LogicalScope.MICROSERVICE_CORE
-                else core[:9] + supporting + core[9:]
-            )
-            self.assertEqual(tuple(ids), expected)
-            by_id = {v.check_id: v for v in validators}
-            self.assertEqual(by_id[LogicalCheckId.MESSAGE_CHAINS].chain_length, 4)
-            self.assertEqual(by_id[LogicalCheckId.HUBLIKE_DEPENDENCY].degree_threshold, 5)
+        validators = build_validators()
+        ids = [v.check_id for v in validators]
+        self.assertEqual(len(ids), 21)
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(set(ids), set(required_check_ids(LogicalScope.CORE_AND_SUPPORTING_CHECKS)))
+        self.assertEqual(tuple(ids), core[:9] + supporting + core[9:])
+        by_id = {v.check_id: v for v in validators}
+        self.assertEqual(by_id[LogicalCheckId.MESSAGE_CHAINS].chain_length, 4)
+        self.assertEqual(by_id[LogicalCheckId.HUBLIKE_DEPENDENCY].degree_threshold, 5)
 
     def test_registry_rejects_removed_group_selection(self):
         with self.assertRaises(TypeError):
             build_validators(groups=frozenset())
 
     def test_registry_preserves_explicit_thresholds_and_validation(self):
-        for supporting in (False, True):
-            for chain, hub in ((2, 1), (7, 9)):
-                with self.subTest(supporting=supporting, chain=chain, hub=hub):
-                    validators = build_validators(
-                        chain_length=chain, hub_degree=hub, include_supporting_checks=supporting
-                    )
-                    by_id = {v.check_id: v for v in validators}
-                    self.assertEqual(by_id[LogicalCheckId.MESSAGE_CHAINS].chain_length, chain)
-                    self.assertEqual(by_id[LogicalCheckId.HUBLIKE_DEPENDENCY].degree_threshold, hub)
-                    self.assertEqual(
-                        set(by_id),
-                        required_check_ids(
-                            LogicalScope.CORE_AND_SUPPORTING_CHECKS
-                            if supporting
-                            else LogicalScope.MICROSERVICE_CORE
-                        ),
-                    )
+        for chain, hub in ((2, 1), (7, 9)):
+            with self.subTest(chain=chain, hub=hub):
+                validators = build_validators(chain_length=chain, hub_degree=hub)
+                by_id = {v.check_id: v for v in validators}
+                self.assertEqual(by_id[LogicalCheckId.MESSAGE_CHAINS].chain_length, chain)
+                self.assertEqual(by_id[LogicalCheckId.HUBLIKE_DEPENDENCY].degree_threshold, hub)
+                self.assertEqual(
+                    set(by_id), required_check_ids(LogicalScope.CORE_AND_SUPPORTING_CHECKS)
+                )
         for chain, hub, message in (
             (1, 5, "chain_length must be >= 2"),
             (4, 0, "hub_degree must be >= 1"),
@@ -100,3 +84,19 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(chain=chain, hub=hub):
                 with self.assertRaisesRegex(ValueError, message):
                     build_validators(chain_length=chain, hub_degree=hub)
+
+    async def test_all_checks_are_default_without_a_selection_switch(self):
+        from orchestrator.core.analysis.settings import LogicalAnalysisSettings
+        from orchestrator.pipeline.analysis import analyze
+        from orchestrator.pipeline.cli import parser
+        from orchestrator.pipeline.models import Pillar
+
+        ids = {v.check_id for v in build_validators()}
+        self.assertEqual(ids, set(LogicalCheckId))
+        self.assertEqual(LogicalAnalysisSettings().scope, LogicalScope.CORE_AND_SUPPORTING_CHECKS)
+        report = await analyze(application_model(), Pillar.LOGICAL)
+        self.assertEqual(len(report.analysis.results), 21)
+        args = parser().parse_args(["run", "--target", "/source", "--output", "/reports"])
+        self.assertFalse(hasattr(args, "include_supporting_checks"))
+        with self.assertRaises(TypeError):
+            build_validators(include_supporting_checks=False)

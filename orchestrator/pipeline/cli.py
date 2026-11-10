@@ -31,7 +31,6 @@ def parser() -> argparse.ArgumentParser:
         "--view", type=ReportView, choices=list(ReportView), default=ReportView.OVERVIEW
     )
     run.add_argument("--no-color", action="store_true")
-    run.add_argument("--include-supporting-checks", action="store_true")
     run.add_argument("--chain-length", type=int, default=4)
     run.add_argument("--hub-degree", type=int, default=5)
     run.add_argument("--require-complete-coverage", action="store_true")
@@ -89,9 +88,7 @@ async def execute(args: argparse.Namespace) -> int:
     settings = LogicalAnalysisSettings(
         args.chain_length,
         args.hub_degree,
-        LogicalScope.CORE_AND_SUPPORTING_CHECKS
-        if args.include_supporting_checks
-        else LogicalScope.MICROSERVICE_CORE,
+        LogicalScope.CORE_AND_SUPPORTING_CHECKS,
     )
     reporter = TextReporter(view=args.view, use_color=not args.no_color and sys.stdout.isatty())
     session = ConsoleSession(reporter)
@@ -113,7 +110,6 @@ async def execute(args: argparse.Namespace) -> int:
                         pillar,
                         settings.chain_length,
                         settings.hub_degree,
-                        include_supporting_checks=args.include_supporting_checks,
                     )
                     for pillar in Pillar
                 ]

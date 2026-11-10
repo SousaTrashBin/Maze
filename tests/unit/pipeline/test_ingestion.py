@@ -57,42 +57,35 @@ class ExtractionFailureTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(model.coverage), int(binary))
                 self.assertEqual(len(model.ingestion_failures), 1 + int(binary))
                 self.assertNotIn("unusable text", model.extraction_failure)
-                for supporting, scope in (
-                    (False, LogicalScope.MICROSERVICE_CORE),
-                    (True, LogicalScope.CORE_AND_SUPPORTING_CHECKS),
+                scope = LogicalScope.CORE_AND_SUPPORTING_CHECKS
+                with patch(
+                    "orchestrator.core.analysis.runner._run_validator",
+                    side_effect=AssertionError("Fatal extraction must not run validators"),
                 ):
-                    with patch(
-                        "orchestrator.core.analysis.runner._run_validator",
-                        side_effect=AssertionError("Fatal extraction must not run validators"),
-                    ):
-                        logical = await analyze(
-                            model, Pillar.LOGICAL, include_supporting_checks=supporting
-                        )
-                    self.assertIs(logical.status, PillarStatus.INCOMPLETE)
-                    self.assertEqual(
-                        {r.check_id for r in logical.analysis.results}, required_check_ids(scope)
+                    logical = await analyze(model, Pillar.LOGICAL)
+                self.assertIs(logical.status, PillarStatus.INCOMPLETE)
+                self.assertEqual(
+                    {r.check_id for r in logical.analysis.results}, required_check_ids(scope)
+                )
+                self.assertTrue(
+                    all(r.status is AnalysisStatus.INCOMPLETE for r in logical.analysis.results)
+                )
+                self.assertTrue(
+                    all(
+                        r.failure_reason == model.extraction_failure
+                        for r in logical.analysis.results
                     )
-                    self.assertTrue(
-                        all(r.status is AnalysisStatus.INCOMPLETE for r in logical.analysis.results)
-                    )
-                    self.assertTrue(
-                        all(
-                            r.failure_reason == model.extraction_failure
-                            for r in logical.analysis.results
-                        )
-                    )
-                    self.assertTrue(
-                        all(r.coverage == model.coverage for r in logical.analysis.results)
-                    )
-                    reports = (
-                        logical,
-                        *[await analyze(model, p) for p in (Pillar.SECURITY, Pillar.ENERGY)],
-                    )
-                    self.assertTrue(
-                        DecisionPolicy(expected_settings=logical.analysis_settings)
-                        .evaluate(reports)
-                        .operational_failure
-                    )
+                )
+                self.assertTrue(all(r.coverage == model.coverage for r in logical.analysis.results))
+                reports = (
+                    logical,
+                    *[await analyze(model, p) for p in (Pillar.SECURITY, Pillar.ENERGY)],
+                )
+                self.assertTrue(
+                    DecisionPolicy(expected_settings=logical.analysis_settings)
+                    .evaluate(reports)
+                    .operational_failure
+                )
 
     async def test_unknown_failure_is_sanitized_and_cancellation_propagates(self):
         with tempfile.TemporaryDirectory() as temporary:

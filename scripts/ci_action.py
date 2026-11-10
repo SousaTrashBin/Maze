@@ -53,10 +53,7 @@ def arguments(directory: Path) -> list[str]:
         if not value.isdecimal() or int(value) < minimum:
             raise ValueError(f"Invalid {variable}")
         args.extend((option, value))
-    for variable, option in (
-        ("MAZE_INCLUDE_SUPPORTING_CHECKS", "--include-supporting-checks"),
-        ("MAZE_REQUIRE_COMPLETE_COVERAGE", "--require-complete-coverage"),
-    ):
+    for variable, option in (("MAZE_REQUIRE_COMPLETE_COVERAGE", "--require-complete-coverage"),):
         value = os.environ.get(variable, "false")
         if value not in {"true", "false"}:
             raise ValueError(f"Invalid {variable}")

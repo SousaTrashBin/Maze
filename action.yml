@@ -19,9 +19,6 @@ inputs:
   hub-degree:
     description: Positive graph hub threshold.
     default: '5'
-  include-supporting-checks:
-    description: Include supporting declaration and tooling checks.
-    default: 'false'
   require-complete-coverage:
     description: Block on logical coverage gaps and skipped checks.
     default: 'false'
@@ -110,7 +107,6 @@ runs:
         MAZE_POLICY_MODE: ${{ inputs.policy-mode }}
         MAZE_CHAIN_LENGTH: ${{ inputs.chain-length }}
         MAZE_HUB_DEGREE: ${{ inputs.hub-degree }}
-        MAZE_INCLUDE_SUPPORTING_CHECKS: ${{ inputs.include-supporting-checks }}
         MAZE_REQUIRE_COMPLETE_COVERAGE: ${{ inputs.require-complete-coverage }}
       run: |
         cd "$MAZE_ACTION_PATH"

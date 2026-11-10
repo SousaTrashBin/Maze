@@ -17,7 +17,7 @@ ANALYSIS_SETTINGS_SCHEMA_VERSION = 1
 class LogicalAnalysisSettings:
     chain_length: int = 4
     hub_degree: int = 5
-    scope: LogicalScope = LogicalScope.MICROSERVICE_CORE
+    scope: LogicalScope = LogicalScope.CORE_AND_SUPPORTING_CHECKS
     single_application: bool = False
 
     def __post_init__(self) -> None:

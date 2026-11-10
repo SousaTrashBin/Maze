@@ -45,7 +45,6 @@ class ActionTests(unittest.TestCase):
                 ("MAZE_HUB_DEGREE", "0"),
                 ("MAZE_POLICY_MODE", "accept"),
                 ("MAZE_VIEW", "silent"),
-                ("MAZE_INCLUDE_SUPPORTING_CHECKS", "yes"),
             ):
                 with (
                     self.subTest(variable=variable),
