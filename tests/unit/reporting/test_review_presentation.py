@@ -3,7 +3,7 @@
 import json
 import os
 import unittest
-from dataclasses import replace
+from dataclasses import asdict, replace
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,7 +12,7 @@ from unittest.mock import patch
 from rich.cells import cell_len
 from rich.text import Text
 
-from orchestrator.core.analysis.checks import required_check_ids
+from orchestrator.core.analysis.checks import LogicalCheckId, required_check_ids
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
@@ -27,7 +27,7 @@ from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
 from orchestrator.pipeline.reporting import write_report
 from orchestrator.reporting.explanations import explain
-from orchestrator.reporting.grouping import ReportView, issue_groups
+from orchestrator.reporting.grouping import ReportView, issue_groups, overview_category
 from orchestrator.reporting.markdown import MarkdownReporter
 from orchestrator.reporting.terminal import TextReporter
 
@@ -142,12 +142,12 @@ class ReviewPresentationTests(unittest.TestCase):
         cases = (
             (
                 "missing route",
-                "Orders calls POST /items, which Payments does not declare.",
+                "Possible HTTP route mismatch",
                 "gateway rewrites",
             ),
             (
                 "missing operation",
-                "Orders calls POST /items, which Payments does not declare.",
+                "Possible HTTP method mismatch",
                 "HTTP method",
             ),
             (
@@ -162,7 +162,7 @@ class ReviewPresentationTests(unittest.TestCase):
             ),
             (
                 "required header parameter",
-                "Orders's POST /items omits a header parameter required by Payments.",
+                "Required header not declared by consumer",
                 "interceptor",
             ),
         )
@@ -216,7 +216,7 @@ class ReviewPresentationTests(unittest.TestCase):
         )
         self.assertEqual(
             explain(issue_groups(conflict)[0]).title,
-            "The consumer declaration differs from the producer API contract.",
+            "Possible HTTP route mismatch",
         )
         fallback = replace(
             analysis,
@@ -588,3 +588,95 @@ class ReviewPresentationTests(unittest.TestCase):
                 self.assertNotIn("/blob/", markdown)
             git.assert_not_called()
         self.assertEqual(analysis.results[0].to_dict(), original)
+
+
+class ExplanationWordingTests(unittest.TestCase):
+    def test_every_check_has_specific_review_guidance_and_an_explicit_limit(self):
+        # Check semantic limits, rather than freezing every sentence of product prose.
+        limits = {
+            LogicalCheckId.HARDCODED_ENDPOINTS: "intent",
+            LogicalCheckId.CLIENT_RESILIENCE: "runtime protection",
+            LogicalCheckId.SHARED_PERSISTENCY: "shared tables",
+            LogicalCheckId.SHARED_LIBRARIES: "libraries rather than services",
+            LogicalCheckId.API_VERSIONING: "complete versioning strategy",
+            LogicalCheckId.GRPC_COMPATIBILITY: "bindings",
+            LogicalCheckId.OPENAPI_DIFF: "which consumers",
+            LogicalCheckId.PROVIDER_SPEC_DRIFT: "deployed behavior",
+            LogicalCheckId.REST_COMPATIBILITY: "adapter",
+            LogicalCheckId.CYCLIC_DEPENDENCY: "runtime deadlock",
+            LogicalCheckId.MESSAGE_CHAINS: "request trace",
+            LogicalCheckId.HUBLIKE_DEPENDENCY: "runtime bottleneck",
+            LogicalCheckId.CHATTY_CALLS: "energy cost",
+            LogicalCheckId.OPENAPI_TOOLING: "transitive dependencies",
+            LogicalCheckId.PROTOBUF_DECLARATIONS: "cross-service incompatibility",
+            LogicalCheckId.JSON_VALIDATION: "Runtime validation",
+            LogicalCheckId.CONTROLLER_LAYERING: "CRUD-oriented",
+            LogicalCheckId.CI_DECLARATIONS: "hosted pipeline",
+            LogicalCheckId.GATEWAY_DECLARATIONS: "deployed routing",
+            LogicalCheckId.HEALTH_DECLARATIONS: "runtime health",
+            LogicalCheckId.SERVICE_SIZE: "energy use",
+        }
+        self.assertEqual(set(limits), set(LogicalCheckId))
+        for check, limit in limits.items():
+            with self.subTest(check=check):
+                analysis = report(check, "source observation", ReportEntity("Service", "Orders"))
+                before = asdict(analysis)
+                explanation = explain(issue_groups(analysis)[0])
+                self.assertTrue(explanation.consequence)
+                self.assertTrue(explanation.review)
+                self.assertNotIn("Review the source evidence and rule", explanation.review)
+                self.assertIn(limit, explanation.uncertainty)
+                for view in (ReportView.DETAILED, ReportView.DEBUG):
+                    text = StringIO()
+                    TextReporter(view=view, width=240).render(analysis, stream=text)
+                    markdown = MarkdownReporter().render(analysis, view)
+                    for output in (text.getvalue(), markdown):
+                        self.assertIn("Original observation: exact difference.", output)
+                        self.assertIn(explanation.review, output)
+                        self.assertIn(explanation.uncertainty, output)
+                self.assertEqual(asdict(analysis), before)
+
+    def test_validation_guidance_allows_manual_validation_and_does_not_claim_failure(self):
+        analysis = report(LogicalCheckId.JSON_VALIDATION, "validation annotation")
+        explanation = explain(issue_groups(analysis)[0])
+        self.assertEqual(explanation.title, "No cascaded validation annotation declared")
+        self.assertIn("explicit or custom validation", explanation.review)
+        self.assertIn("unverified", explanation.uncertainty)
+        self.assertNotIn("unvalidated", str(explanation).casefold())
+
+    def test_rest_review_uses_typed_roles_even_when_raw_message_suggests_another_method(self):
+        analysis = report(
+            LogicalCheckId.REST_COMPATIBILITY,
+            "missing operation",
+            ReportEntity("Consumer", "Orders"),
+            ReportEntity("Producer", "Payments"),
+            ReportEntity("Request", "POST /items"),
+        )
+        original = analysis.results[0]
+        altered = replace(
+            analysis,
+            results=(
+                replace(
+                    original,
+                    violations=(replace(original.violations[0], issue="DELETE is required"),),
+                ),
+            ),
+        )
+        explanation = explain(issue_groups(analysis)[0])
+        self.assertEqual(explanation, explain(issue_groups(altered)[0]))
+        self.assertIn("Orders calls POST /items", explanation.consequence)
+        self.assertNotIn("DELETE", str(explanation))
+
+    def test_section_labels_describe_review_purpose_without_reclassifying_findings(self):
+        for check, section in (
+            (LogicalCheckId.REST_COMPATIBILITY, "Contract and correctness concerns"),
+            (LogicalCheckId.MESSAGE_CHAINS, "Architecture and protection concerns"),
+            (LogicalCheckId.HARDCODED_ENDPOINTS, "Destination inventory"),
+        ):
+            with self.subTest(check=check):
+                analysis = report(check, "source observation")
+                before = asdict(analysis)
+                group = issue_groups(analysis, overview=True)[0]
+                self.assertEqual(overview_category(group), section)
+                self.assertEqual(group.findings, analysis.results[0].violations)
+                self.assertEqual(asdict(analysis), before)

@@ -44,8 +44,8 @@ def overview_category(group: IssueGroup) -> str:
     if group.check_id == LogicalCheckId.HARDCODED_ENDPOINTS:
         return "Destination inventory"
     if group.check_id.startswith("contract."):
-        return "Correctness candidates"
-    return "Architecture/protection candidates"
+        return "Contract and correctness concerns"
+    return "Architecture and protection concerns"
 
 
 def _destination_site(finding: Violation) -> tuple[str, str, str, str]:
@@ -152,8 +152,8 @@ def issue_groups(report: AnalysisReport, *, overview: bool = False) -> tuple[Iss
                 rank[g.severity],
                 (
                     {
-                        "Correctness candidates": 0,
-                        "Architecture/protection candidates": 1,
+                        "Contract and correctness concerns": 0,
+                        "Architecture and protection concerns": 1,
                         "Destination inventory": 2,
                     }[overview_category(g)]
                     if overview
