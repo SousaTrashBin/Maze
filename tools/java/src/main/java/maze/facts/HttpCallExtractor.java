@@ -85,7 +85,7 @@ final class HttpCallExtractor {
       if (reactive != null) {
         var position = call.getName().getBegin().orElseThrow();
         facts.httpCalls.add(new FactDocument.HttpCall(file, position.line, position.column,
-            name, FactDocument.HttpReceiverKind.WEBCLIENT, call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList(), reactive.value(), null));
+            name, FactDocument.HttpReceiverKind.WEBCLIENT, call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList(), reactive.value(), null, reactive.value() == null ? List.of() : List.of(new FactDocument.HttpDestination(reactive.value(), "proven", true, position.line))));
         continue;
       }
       if (WebClientDestination.response(call, units)) continue;
@@ -104,7 +104,9 @@ final class HttpCallExtractor {
               call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList(),
               receiver == FactDocument.HttpReceiverKind.SUPPORTED && !call.getArguments().isEmpty()
                   ? HttpDestination.value(call.getArgument(0)) : null,
-              method));
+              method,
+              receiver == FactDocument.HttpReceiverKind.SUPPORTED && !call.getArguments().isEmpty()
+                  ? HttpAlternatives.values(call.getArgument(0)) : List.of()));
       if (receiver != FactDocument.HttpReceiverKind.SUPPORTED) continue;
       if (!ProgrammaticRequestFacts.policySupported(call)) {
         facts.coverage.add(new FactDocument.Coverage(file, position.line,

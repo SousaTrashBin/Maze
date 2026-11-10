@@ -18,6 +18,7 @@ from orchestrator.core.java.models import (
     JavaFacts,
     JavaField,
     JavaHttpCall,
+    JavaHttpDestination,
     JavaLoopCall,
     JavaMessage,
     JavaPayload,
@@ -115,6 +116,21 @@ def _decode_http_calls(
         file = (directory / row["file"]).resolve()
         if not file.is_relative_to(target) or not file.is_file():
             raise ScanError("JavaParser HTTP receiver file escapes source")
+        alternatives = row.get("destinations")
+        if (
+            not isinstance(alternatives, list)
+            or len(alternatives) > 8
+            or any(
+                not isinstance(d, dict)
+                or not isinstance(d.get("value"), str)
+                or d.get("kind") not in {"proven", "initializer_candidate"}
+                or type(d.get("path_known")) is not bool
+                or type(d.get("line")) is not int
+                or d["line"] < 1
+                for d in alternatives
+            )
+        ):
+            raise ScanError("JavaParser returned invalid HTTP destination alternatives")
         relative = file.relative_to(target).as_posix()
         if owner(relative, services) == service.name:
             http_calls.append(
@@ -127,6 +143,10 @@ def _decode_http_calls(
                     tuple(row["arguments"]),
                     row.get("destination"),
                     row["method"],
+                    tuple(
+                        JavaHttpDestination(d["value"], d["kind"], d["path_known"], d["line"])
+                        for d in alternatives
+                    ),
                 )
             )
 

@@ -68,6 +68,7 @@ class RestOperation:
     routing_sources: tuple[SourceExcerpt, ...] = ()
     receiver: HttpReceiverKind = HttpReceiverKind.UNKNOWN
     response_media: tuple[str, ...] | None = None
+    path_uncertain: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -777,13 +778,13 @@ def _programmatic_calls(
             )
             continue
         literal = _LITERAL.fullmatch(call_arguments[0])
-        value = literal[1] if literal else ""
-        if call_name == "exchange" and not value:
-            value = candidate.destination or ""
+        value = candidate.destination or (literal[1] if literal else "")
         value = expand(resolver.configs[source], value)
         parsed = urlsplit(value)
         template = bool(re.search(r"[{}]", value))
-        path = parsed.path or "/" if literal and not template else None
+        symbolic_path = any(not d.path_known for d in candidate.destinations)
+        path = (parsed.path or "/") if value and (not template or symbolic_path) else None
+        path_uncertain = template or symbolic_path
         if template:
             coverage.append(
                 CoverageIssue(
@@ -832,6 +833,7 @@ def _programmatic_calls(
                     response_kind=JavaResponseKind.CALL,
                     column=candidate.column,
                     call_name=call_name,
+                    path_uncertain=path_uncertain,
                 ),
                 resolver,
                 value,
@@ -883,8 +885,17 @@ def extract_rest(
                     )
                 )
             continue
-        candidates = tuple(call for call in java.http_calls if call.file == relative.as_posix())
-        calls, bindings, gaps = _programmatic_calls(candidates, source, resolver, relative)
+        candidates: list[JavaHttpCall] = []
+        for call in java.http_calls:
+            if call.file != relative.as_posix():
+                continue
+            alternatives = tuple(
+                replace(call, destination=evidence.value, destinations=(evidence,))
+                for evidence in call.destinations
+                if evidence.kind == "proven"
+            )
+            candidates.extend(alternatives or (call,))
+        calls, bindings, gaps = _programmatic_calls(tuple(candidates), source, resolver, relative)
         operations.extend(calls)
         clients.extend(bindings)
         coverage.extend(gaps)
@@ -900,7 +911,12 @@ def extract_rest(
     capabilities, applicability_coverage = extraction_capabilities(target, inventory)
     sites = Counter((c.file, c.line) for c in java.http_calls)
     witnesses = []
-    for call in java.http_calls:
+    for call in (
+        replace(original, destination=evidence.value)
+        for original in java.http_calls
+        for evidence in original.destinations
+        if evidence.kind == "proven"
+    ):
         source = owner(call.file, inventory)
         if (
             source is None
@@ -1035,18 +1051,19 @@ def verify_destinations(
             if (c.file, c.line, c.column, c.name)
             == (witness.file, witness.line, witness.column, witness.name)
         ]
-        value = (
-            (matching[0].destination or (literal_destination(args[0].strip()) if args else None))
+        values = (
+            tuple(d.value for d in matching[0].destinations if d.kind == "proven")
+            or (
+                matching[0].destination or (literal_destination(args[0].strip()) if args else None),
+            )
             if len(matching) == 1
-            and (args or witness.name in {"retrieve", "exchangeToMono", "exchangeToFlux"})
-            else None
+            else ()
         )
-        if (
-            witness.name
-            not in {"getForObject", "exchange", "retrieve", "exchangeToMono", "exchangeToFlux"}
-            or value is None
-            or hashlib.sha256(value.encode()).hexdigest() != witness.argument_sha256
-            or resolver.resolve(witness.source, value) != witness.destination
+        if not any(
+            value is not None
+            and hashlib.sha256(value.encode()).hexdigest() == witness.argument_sha256
+            and resolver.resolve(witness.source, value) == witness.destination
+            for value in values
         ):
             raise ValueError("Prepared destination witness disagrees with source/configuration")
     if source_identity(target) != identity:
