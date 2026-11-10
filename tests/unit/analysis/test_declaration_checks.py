@@ -1,0 +1,133 @@
+"""Supporting declaration checks are model-only and never publish command values."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from orchestrator.core.capture import capture
+from orchestrator.core.discovery.declarations import declaration_facts
+from orchestrator.logical_analysis.infrastructure.declarations import (
+    CiDeclarationValidator,
+    GatewayDeclarationValidator,
+)
+from tests.support.models import application_model
+
+
+class DeclarationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_present_absent_unknown_and_secret_safe_model_only(self):
+        cases = [
+            (
+                {
+                    ".github/workflows/check.yml": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo SECRET_CANARY\n",
+                    "web/Dockerfile": "COPY nginx.conf /etc/nginx/nginx.conf\n",
+                    "web/nginx.conf": "location / { proxy_pass http://backend:8080; }",
+                },
+                True,
+                True,
+            ),
+            ({}, False, False),
+            (
+                {
+                    ".gitlab-ci.yml": "include: https://external.invalid/ci.yml\n",
+                    "web/nginx.conf": "location / { proxy_pass $upstream; }",
+                },
+                None,
+                None,
+            ),
+            (
+                {".github/workflows/bad.yml": "jobs: [", "deploy.yaml": "kind: Ingress\nspec: ["},
+                None,
+                None,
+            ),
+        ]
+        for files, ci, gateway in cases:
+            with self.subTest(files=list(files)):
+                facts = declaration_facts(files, (), {}, None)
+                model = application_model(declarations=facts)
+                with patch.object(Path, "open", side_effect=AssertionError("target access")):
+                    results = [
+                        await v.validate(model)
+                        for v in (CiDeclarationValidator(), GatewayDeclarationValidator())
+                    ]
+                for result, state in zip(results, (ci, gateway), strict=True):
+                    self.assertEqual(len(result.violations), int(state is False))
+                    if state is True:
+                        self.assertTrue(result.notes)
+                    if state is None:
+                        self.assertTrue(result.coverage)
+                    self.assertNotIn("SECRET_CANARY", str(result.to_dict()))
+                    self.assertNotIn("https://external.invalid", str(result.to_dict()))
+
+    def test_workflow_capture_is_selective_and_fingerprinted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in (
+                ".github/workflows/test.yml",
+                ".github/workflows/test.yaml",
+                ".github/workflows/README.md",
+                ".github/workflows/nested/test.yml",
+                ".github/secret.yml",
+            ):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("jobs: {}")
+            snapshot = capture(root)
+            self.assertEqual(
+                set(snapshot.files), {".github/workflows/test.yml", ".github/workflows/test.yaml"}
+            )
+            (root / ".github/workflows/test.yml").write_text("jobs: {changed: {}}")
+            self.assertNotEqual(snapshot.fingerprint, capture(root).fingerprint)
+
+    def test_gitlab_jenkins_and_composed_ci_keep_safe_witnesses(self):
+        for file, text, external in (
+            (".gitlab-ci.yml", "build:\n  script: echo SECRET_CANARY\n", False),
+            (".gitlab-ci.yml", "include: remote.yml\nbuild:\n  script: echo SECRET_CANARY\n", True),
+            (
+                "Jenkinsfile",
+                'pipeline { agent any stages { stage("test") { steps { sh "SECRET_CANARY" } } } }',
+                False,
+            ),
+            (
+                "Jenkinsfile",
+                '@Library("SECRET_CANARY") _\npipeline { stages { stage("test") { steps { echo "ok" } } } }',
+                True,
+            ),
+            (
+                ".github/workflows/reuse.yml",
+                "on: push\njobs:\n  external:\n    uses: organization/project/.github/workflows/run.yml@main\n",
+                True,
+            ),
+        ):
+            with self.subTest(file=file, external=external):
+                fact = declaration_facts({file: text}, (), {}, None)[0]
+                self.assertEqual(bool(fact.coverage), external)
+                if not external or file != ".github/workflows/reuse.yml":
+                    self.assertTrue(fact.witnesses)
+                    self.assertEqual(fact.witnesses[0].file, file)
+                self.assertNotIn("SECRET_CANARY", str(fact))
+        for text in ("jobs: {}\njobs: {}", "not yaml: [", "jobs: []"):
+            fact = declaration_facts({".github/workflows/test.yml": text}, (), {}, None)[0]
+            self.assertFalse(fact.witnesses)
+            self.assertTrue(fact.coverage)
+
+    def test_gateway_sources_and_external_includes_keep_uncertainty(self):
+        files = {
+            "ingress.yaml": "apiVersion: networking.k8s.io/v1\nkind: Ingress\nspec:\n  defaultBackend:\n    service: {name: backend, port: {number: 80}}\n",
+            "gateway/application.properties": "spring.cloud.gateway.routes[0].uri=http://backend:8080\n",
+        }
+        config = {
+            "gateway": {
+                "spring.cloud.gateway.routes[0].uri": "http://backend:8080",
+                "spring.cloud.gateway.routes[0].predicates[0]": "Path=/api/**",
+            }
+        }
+        fact = declaration_facts(files, (), config, None)[1]
+        self.assertEqual({w.kind for w in fact.witnesses}, {"kubernetes-ingress", "spring-gateway"})
+        self.assertTrue(fact.coverage)  # Ingress selection/controller is not established.
+        fact = declaration_facts(
+            {"nginx.conf": "include /outside/SECRET_CANARY.conf;"}, (), {}, None
+        )[1]
+        self.assertFalse(fact.witnesses)
+        self.assertTrue(fact.coverage)
+        self.assertNotIn("SECRET_CANARY", str(fact))

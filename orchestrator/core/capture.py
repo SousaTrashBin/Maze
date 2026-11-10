@@ -90,13 +90,23 @@ class CapturedInputs:
 def _inventory(root: Path) -> dict[str, tuple[int, int, int, int, int]]:
     result = {}
     for directory, children, names in root.walk():
-        children[:] = sorted(name for name in children if name not in IGNORED)
+        relative = directory.relative_to(root).as_posix()
+        children[:] = sorted(
+            name
+            for name in children
+            if (relative == "." and name == ".github")
+            or (relative == ".github" and name == "workflows")
+            or (relative not in {".github", ".github/workflows"} and name not in IGNORED)
+        )
         for name in (*children, *names):
             path = directory / name
             if path.is_symlink():
                 raise ValueError(f"Symbolic links are unsupported: {path.relative_to(root)}")
         for name in sorted(names):
             path = directory / name
+            if relative.startswith(".github/") or relative == ".github":
+                if relative != ".github/workflows" or path.suffix not in {".yml", ".yaml"}:
+                    continue
             if (
                 path.suffix.lower() in IGNORED_SUFFIXES
                 or name == ".DS_Store"

@@ -22,6 +22,7 @@ from orchestrator.core.communication.topology import ServiceCall
 from orchestrator.core.contracts.buf import BufFacts
 from orchestrator.core.contracts.protobuf import ProtoBundle
 from orchestrator.core.coverage import CoverageIssue
+from orchestrator.core.discovery.declarations import DeclarationFact
 from orchestrator.core.discovery.maven import MavenDependency, MavenPlugin
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.integrations.code2dfd import ArchitectureExtraction
@@ -95,6 +96,7 @@ class ApplicationModel:
     hardcoded_endpoints: tuple[Violation, ...] = ()
     routing: tuple[RouteTrace, ...] = ()
     resilience: tuple[ClientResilience, ...] = ()
+    declarations: tuple[DeclarationFact, ...] = ()
     endpoint_coverage: tuple[CoverageIssue, ...] = ()
     provider_endpoints: tuple[JavaEndpoint, ...] = ()
     java: JavaFacts = JavaFacts()

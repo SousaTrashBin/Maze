@@ -1,0 +1,246 @@
+"""Bounded captured declaration inventory; no script or remote include execution."""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import PurePosixPath
+
+import yaml
+from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
+
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.discovery.configuration_destinations import configuration_destinations
+from orchestrator.core.discovery.deployment import DeploymentContext
+from orchestrator.core.discovery.deployment_relationships import (
+    RelationshipKind,
+    RelationshipStatus,
+)
+from orchestrator.core.discovery.gateway import configured_routes
+from orchestrator.core.discovery.services import Service
+
+
+class DeclarationKind(StrEnum):
+    CI = "ci"
+    GATEWAY = "gateway"
+
+
+@dataclass(frozen=True, slots=True)
+class DeclarationWitness:
+    file: str
+    line: int
+    kind: str
+
+
+@dataclass(frozen=True, slots=True)
+class DeclarationFact:
+    kind: DeclarationKind
+    witnesses: tuple[DeclarationWitness, ...] = ()
+    coverage: tuple[CoverageIssue, ...] = ()
+
+
+def _mapping(node: Node | None) -> dict[str, Node]:
+    if not isinstance(node, MappingNode):
+        return {}
+    keys = [k.value for k, _ in node.value if isinstance(k, ScalarNode)]
+    if len(keys) != len(node.value) or len(keys) != len(set(keys)):
+        raise ValueError("Unresolved declaration mapping")
+    return {k.value: v for k, v in node.value if isinstance(k, ScalarNode)}
+
+
+def _gap(file: str, detail: str) -> CoverageIssue:
+    return CoverageIssue(CoverageReason.UNSUPPORTED, file, 1, detail)
+
+
+def _mask(match: re.Match[str]) -> str:
+    return re.sub(r"[^\n]", " ", match[0])
+
+
+def _ci(files: Mapping[str, str]) -> DeclarationFact:
+    witnesses = []
+    coverage = []
+    for file, text in sorted(files.items()):
+        path = PurePosixPath(file)
+        github = path.parent == PurePosixPath(".github/workflows") and path.suffix in {
+            ".yml",
+            ".yaml",
+        }
+        if not github and file not in {".gitlab-ci.yml", ".gitlab-ci.yaml", "Jenkinsfile"}:
+            continue
+        kind = "github-actions" if github else "jenkins" if file == "Jenkinsfile" else "gitlab-ci"
+        known = False
+        external = False
+        line = 1
+        try:
+            if kind == "jenkins":
+                code = re.sub(
+                    r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|/\*.*?\*/""",
+                    _mask,
+                    text,
+                    flags=re.S,
+                )
+                match = re.search(r"\bpipeline\s*\{", code)
+                known = bool(
+                    match
+                    and re.search(r"\bstages\s*\{", code)
+                    and re.search(r"\bstage\s*\(", code)
+                    and code.count("{") == code.count("}")
+                )
+                external = bool(re.search(r"\b(?:library|load|evaluate)\b|@Library", code))
+                line = code.count("\n", 0, match.start()) + 1 if match else 1
+            else:
+                top = _mapping(yaml.compose(text, Loader=yaml.SafeLoader))
+                jobs = _mapping(top.get("jobs")) if github else top
+                external = not github and "include" in top
+                for key, job in jobs.items():
+                    if not github and (
+                        key
+                        in {
+                            "stages",
+                            "variables",
+                            "default",
+                            "workflow",
+                            "include",
+                            "image",
+                            "services",
+                            "before_script",
+                            "after_script",
+                        }
+                        or key.startswith(".")
+                    ):
+                        continue
+                    fields = _mapping(job)
+                    external |= any(k in fields for k in ("uses", "trigger", "extends"))
+                    steps = fields.get("steps")
+                    if (
+                        github
+                        and isinstance(steps, SequenceNode)
+                        and fields.get("runs-on")
+                        and "on" in top
+                    ):
+                        for step in steps.value:
+                            values = _mapping(step)
+                            if any(isinstance(values.get(k), ScalarNode) for k in ("run", "uses")):
+                                known = True
+                                line = job.start_mark.line + 1
+                    elif not github and isinstance(
+                        fields.get("script"), (ScalarNode, SequenceNode)
+                    ):
+                        known = True
+                        line = job.start_mark.line + 1
+        except (yaml.YAMLError, ValueError):
+            known = False
+        if known:
+            witnesses.append(DeclarationWitness(file, line, kind))
+        if not known or external:
+            coverage.append(
+                _gap(
+                    file,
+                    "CI declaration is malformed, unsupported or externally composed; effective pipeline and hosted success are unknown.",
+                )
+            )
+    return DeclarationFact(DeclarationKind.CI, tuple(witnesses), tuple(coverage))
+
+
+def declaration_facts(
+    files: Mapping[str, str],
+    services: tuple[Service, ...],
+    configuration: Mapping[str, Mapping[str, str]],
+    deployment: DeploymentContext | None,
+) -> tuple[DeclarationFact, ...]:
+    nginx = configuration_destinations(files, services)
+    witnesses = [
+        DeclarationWitness(d.file, d.line, "nginx-routing")
+        for d in nginx.destinations
+        if d.kind == "nginx-routing"
+    ]
+    coverage = [c for c in nginx.coverage if c.file.endswith(".conf")]
+    if deployment:
+        witnesses.extend(
+            DeclarationWitness(r.file, 1, "selected-gateway-route")
+            for r in deployment.relationships
+            if r.kind is RelationshipKind.ROUTING and r.file in files
+        )
+        coverage.extend(
+            _gap(
+                r.file,
+                "Selected gateway routing declaration remains unresolved; runtime routing is unknown.",
+            )
+            for r in deployment.relationships
+            if r.kind is RelationshipKind.ROUTING and r.status is RelationshipStatus.UNRESOLVED
+        )
+    for root, config in configuration.items():
+        if any(k.startswith("spring.cloud.gateway") for k in config):
+            candidates = [
+                f
+                for f in files
+                if PurePosixPath(f).is_relative_to(root)
+                and PurePosixPath(f).name.startswith("application")
+            ]
+            file = sorted(candidates)[0] if len(candidates) == 1 else root
+            routes = configured_routes(root, config, file)
+            if routes and file in files:
+                witnesses.append(DeclarationWitness(file, 1, "spring-gateway"))
+            if not routes or any(r.limits for r in routes) or file not in files:
+                coverage.append(
+                    _gap(
+                        file,
+                        "Spring Gateway declaration or configuration origin is unresolved; deployment behavior is unknown.",
+                    )
+                )
+    for file, text in sorted(files.items()):
+        if PurePosixPath(file).suffix == ".conf" and re.search(r"(?m)^\s*include\s+", text):
+            coverage.append(
+                _gap(
+                    file,
+                    "Nginx includes are not expanded; external routing declarations may be unavailable.",
+                )
+            )
+        if PurePosixPath(file).suffix not in {".yaml", ".yml"} or file.startswith(".github/"):
+            continue
+        try:
+            resources: list[Node | None] = []
+            for node in yaml.compose_all(text, Loader=yaml.SafeLoader):
+                top = _mapping(node)
+                kind = top.get("kind")
+                if isinstance(kind, ScalarNode) and kind.value == "List":
+                    items = top.get("items")
+                    resources.extend(items.value if isinstance(items, SequenceNode) else [])
+                else:
+                    resources.append(node)
+            for node in resources:
+                top = _mapping(node)
+                kind = top.get("kind")
+                if not isinstance(kind, ScalarNode) or kind.value != "Ingress":
+                    continue
+                spec = _mapping(top.get("spec"))
+                rules = spec.get("rules")
+                if (
+                    isinstance(rules, SequenceNode)
+                    and rules.value
+                    or isinstance(spec.get("defaultBackend"), MappingNode)
+                ):
+                    witnesses.append(
+                        DeclarationWitness(file, kind.start_mark.line + 1, "kubernetes-ingress")
+                    )
+                coverage.append(
+                    _gap(
+                        file,
+                        "Ingress declaration inventory only; controller, backend ownership and selected deployment remain bounded.",
+                    )
+                )
+        except (yaml.YAMLError, ValueError):
+            coverage.append(
+                _gap(
+                    file,
+                    "YAML declaration inventory is unresolved; a gateway declaration may be unavailable.",
+                )
+            )
+    return (
+        _ci(files),
+        DeclarationFact(
+            DeclarationKind.GATEWAY,
+            tuple(sorted(set(witnesses), key=lambda w: (w.file, w.line, w.kind))),
+            tuple(dict.fromkeys(coverage)),
+        ),
+    )

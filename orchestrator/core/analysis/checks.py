@@ -23,6 +23,8 @@ class LogicalCheckId(StrEnum):
     PROTOBUF_DECLARATIONS = "contract.protobuf_declarations"
     JSON_VALIDATION = "contract.json_validation"
     CONTROLLER_LAYERING = "contract.controller_layering"
+    CI_DECLARATIONS = "infra.ci_declarations"
+    GATEWAY_DECLARATIONS = "infra.gateway_declarations"
 
 
 _SUPPORTING = frozenset(
@@ -31,6 +33,8 @@ _SUPPORTING = frozenset(
         LogicalCheckId.PROTOBUF_DECLARATIONS,
         LogicalCheckId.JSON_VALIDATION,
         LogicalCheckId.CONTROLLER_LAYERING,
+        LogicalCheckId.CI_DECLARATIONS,
+        LogicalCheckId.GATEWAY_DECLARATIONS,
     }
 )
 _CORE = frozenset(LogicalCheckId) - _SUPPORTING

@@ -30,6 +30,8 @@ class RuleId(StrEnum):
     API_VERSIONING = "maze:api-version-routing"
     OPENAPI_COMPATIBILITY = "maze:openapi-schema-compatible"
     OPENAPI_TOOLING = "maze:openapi-tooling-declared"
+    CI_DECLARATION = "maze:ci-declaration-review"
+    GATEWAY_DECLARATION = "maze:gateway-declaration-review"
     PROTO_SYNTAX = "maze:protobuf-syntax-declared"
     PROTO_PACKAGE = "maze:protobuf-package-declared"
     PROTO_JAVA_PACKAGE = "maze:protobuf-java-package-declared"
@@ -47,6 +49,16 @@ class RuleDefinition:
 
 
 RULES: dict[str, RuleDefinition] = {
+    RuleId.CI_DECLARATION: RuleDefinition(
+        "Local CI declarations should be reviewed",
+        "Check external pipeline ownership; declaration presence does not prove hosted success.",
+        40,
+    ),
+    RuleId.GATEWAY_DECLARATION: RuleDefinition(
+        "Local gateway declarations should be reviewed",
+        "Check intended routing and external gateways; a gateway is not mandatory.",
+        40,
+    ),
     RuleId.REST_PORT: RuleDefinition(
         "Deployment routes should target the configured provider listener",
         "Compare the selected Service target port with the owned provider listener and its override witnesses.",

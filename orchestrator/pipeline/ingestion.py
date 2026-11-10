@@ -40,6 +40,7 @@ from orchestrator.core.discovery.configuration_destinations import (
     configuration_destinations,
     literal_endpoint,
 )
+from orchestrator.core.discovery.declarations import declaration_facts
 from orchestrator.core.discovery.deployment import (
     DeploymentContext,
     ServiceContext,
@@ -574,6 +575,9 @@ async def _extract_facts(
         hardcoded_endpoints=tuple(hardcoded),
         routing=routing,
         resilience=resilience,
+        declarations=declaration_facts(
+            source_files, services, configuration, cache.deployment_context
+        ),
         endpoint_coverage=(*configuration_evidence.coverage, *python_evidence.coverage),
         provider_endpoints=_provider_endpoints(cache),
         java=java,
