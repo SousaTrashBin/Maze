@@ -1,15 +1,25 @@
 """Compact console output preserves evidence without printing every source frame."""
 
+import os
 import unittest
 from dataclasses import asdict, replace
 from io import StringIO
+from unittest.mock import patch
 
+from rich.cells import cell_len
 from rich.text import Text
 
-from orchestrator.core.presentation import FindingPresentation, ReportEntity, SourceExcerpt
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.presentation import (
+    FindingPresentation,
+    ReportEntity,
+    ReportFragment,
+    SourceExcerpt,
+)
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
 from orchestrator.reporting.grouping import ReportView
 from orchestrator.reporting.terminal import TextReporter
+from orchestrator.reporting.view_model import report_view
 
 
 def sample_report(count=22):
@@ -129,3 +139,161 @@ class ConsoleOverviewTests(unittest.TestCase):
         output = render(AnalysisReport(()))
         self.assertIn("Unavailable", output)
         self.assertNotIn("Run         Completed", output)
+
+    def test_sections_prioritize_concerns_without_reassigning_group_ids_or_severity(self):
+        finding = sample_report(1).results[0].violations[0]
+        analysis = AnalysisReport(
+            tuple(
+                ValidationResult(
+                    validator_name=check,
+                    check_id=check,
+                    violations=(replace(finding, severity=severity),),
+                )
+                for check, severity in (
+                    ("infra.hardcoded_endpoints", Severity.ERROR),
+                    ("graph.chatty_calls", Severity.WARNING),
+                    ("contract.rest_compatibility", Severity.WARNING),
+                )
+            )
+        )
+        before = asdict(analysis)
+        model = report_view(analysis, ReportView.OVERVIEW)
+        output = render(analysis)
+        headings = (
+            "Contract and correctness concerns",
+            "Architecture and protection concerns",
+            "Destination inventory",
+        )
+        self.assertEqual(sorted(map(output.index, headings)), list(map(output.index, headings)))
+        for review in model.groups:
+            self.assertIn(review.group_id + " " + review.group.severity.value + ":", output)
+        self.assertGreater(output.index("G001 ERROR:"), output.index("G002 WARNING:"))
+        self.assertEqual(asdict(analysis), before)
+
+    def test_limits_follow_blocks_and_preserve_skipped_reasons_and_distinct_location_counts(self):
+        analysis = sample_report(1)
+        check = replace(
+            analysis.results[0],
+            coverage=(CoverageIssue(CoverageReason.UNKNOWN_SCHEMA, "Client.java", 3, "Detail"),),
+        )
+        analysis = replace(
+            analysis,
+            results=(
+                check,
+                replace(check, validator_name="Other", violations=()),
+                ValidationResult(validator_name="Evolution", skipped_reason="No baseline"),
+            ),
+        )
+        output = render(analysis)
+        self.assertLess(output.index("G001"), output.index("Analysis limits"))
+        self.assertEqual(output.count("Unresolved payload, media or routing evidence"), 1)
+        self.assertIn("1 location(s)", output)
+        self.assertIn("Skipped: Evolution", output)
+        self.assertIn("No baseline", output)
+        self.assertNotIn("Client.java:3: Detail", output)
+
+    def test_paths_wrap_at_separators_without_losing_characters_or_coordinates(self):
+        paths = (
+            "services/注文 service/src/main/java/very/long/package/OrdersController.java:123",
+            r"C:\services\orders\src\main\java\a\long\package\OrdersController.java:123",
+            "services/" + "x" * 150 + ".java:123",
+        )
+        for width in (60, 80, 120):
+            for path in paths:
+                with self.subTest(width=width, path=path):
+                    output = StringIO()
+                    TextReporter(width=width)._path_line("Source", path, output)
+                    lines = output.getvalue().splitlines()
+                    reconstructed = lines[0].removeprefix("  Source: ") + "".join(
+                        line.lstrip() for line in lines[1:]
+                    )
+                    self.assertEqual(path, reconstructed)
+                    self.assertTrue(all(cell_len(line) <= width for line in lines))
+                    if width == 60 and path == paths[0]:
+                        self.assertTrue(lines[0].endswith("/"))
+
+    def test_review_limits_are_shared_but_conditional_observations_stay_local(self):
+        analysis = sample_report(2)
+        findings = tuple(
+            replace(f, issue=f"Conditional destination {i}; symbolic path remains uncertain.")
+            for i, f in enumerate(analysis.results[0].violations)
+        )
+        analysis = replace(analysis, results=(replace(analysis.results[0], violations=findings),))
+        output = render(analysis)
+        self.assertEqual(output.count("runtime reachability"), 1)
+        for finding in findings:
+            self.assertIn(finding.issue, output)
+        self.assertIn("Review:", output)
+
+    def test_only_exact_typed_endpoint_boilerplate_is_omitted_from_overview(self):
+        analysis = sample_report(1)
+        original = analysis.results[0].violations[0]
+        destination = "http://orders:80"
+        finding = replace(
+            original,
+            issue=f"Hardcoded destination coupling: outbound HTTP call uses {destination}.",
+            presentation=replace(
+                original.presentation,
+                identity=(original.file, "2", "1", destination, "proven"),
+                entities=(ReportEntity("Destination", destination),),
+            ),
+        )
+        for suffix in ("", " Custom routing note."):
+            analysis = replace(
+                analysis,
+                results=(
+                    replace(
+                        analysis.results[0],
+                        violations=(replace(finding, issue=finding.issue + suffix),),
+                    ),
+                ),
+            )
+            overview = render(analysis)
+            self.assertIn(destination, overview)
+            self.assertEqual("Hardcoded destination coupling" in overview, bool(suffix))
+            detailed = render(analysis, ReportView.DETAILED)
+            self.assertIn(finding.issue + suffix, detailed)
+
+    def test_blocks_preserve_emphasis_in_titles_and_observations(self):
+        original = sample_report(1).results[0].violations[0]
+        message = "Type differs: boolean versus java.lang.String"
+        for title in (message, "Declared types differ"):
+            with self.subTest(title=title):
+                finding = replace(
+                    original,
+                    issue=message,
+                    presentation=replace(
+                        original.presentation,
+                        title=title,
+                        message=(
+                            ReportFragment("Type differs: "),
+                            ReportFragment("boolean", emphasis=True),
+                            ReportFragment(" versus "),
+                            ReportFragment("java.lang.String", emphasis=True),
+                        ),
+                    ),
+                )
+                analysis = AnalysisReport(
+                    (
+                        ValidationResult(
+                            validator_name="Types", check_id="custom", violations=(finding,)
+                        ),
+                    )
+                )
+                output = StringIO()
+                with patch.dict(os.environ):
+                    os.environ.pop("NO_COLOR", None)
+                    TextReporter(use_color=True, width=180).render(analysis, stream=output)
+                styled = Text.from_ansi(output.getvalue())
+                for value in ("boolean", "java.lang.String"):
+                    start = styled.plain.index(value)
+                    self.assertTrue(
+                        any(
+                            span.start <= start
+                            and span.end >= start + len(value)
+                            and span.style.bold
+                            and span.style.color is not None
+                            and span.style.color.number == 9
+                            for span in styled.spans
+                        )
+                    )

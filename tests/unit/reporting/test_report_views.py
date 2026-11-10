@@ -345,9 +345,9 @@ class ReportViewTests(unittest.TestCase):
                 for notice in ("partial", "Unavailable"):
                     self.assertIn(notice.lower(), output.lower())
                 if view is ReportView.OVERVIEW:
-                    self.assertNotIn("No baseline", output)
-                    self.assertNotIn("Skipped:", output)
-                    self.assertNotIn("Analysis limits", output)
+                    self.assertIn("No baseline", output)
+                    self.assertIn("Skipped:", output)
+                    self.assertIn("Analysis limits", output)
                     self.assertNotIn("Coverage limit:", output)
                     self.assertNotIn("No client bindings", output)
                 else:
@@ -397,7 +397,7 @@ class ReportViewTests(unittest.TestCase):
         output = rendered(report, ReportView.OVERVIEW)
         self.assertIn("Services: 20 entries", output)
         self.assertNotIn("    - service-", output)
-        self.assertIn("detailed view", output)
+        self.assertIn("--view detailed", output)
         self.assertEqual(rendered(report, ReportView.DETAILED).count("    - service-"), 20)
 
     def test_presentation_does_not_change_finding_equality_or_hash(self) -> None:

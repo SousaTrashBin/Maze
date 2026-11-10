@@ -136,6 +136,8 @@ class RunSummaryTests(unittest.TestCase):
         self.assertIn("Off", text)
         self.assertIn("report mode", text)
         self.assertIn("NOT_IMPLEMENTED", text)
+        self.assertEqual(text.count("Generation unavailable"), 1)
+        self.assertLess(text.index("Generation unavailable"), text.index("Basis"))
         self.assertIn("/tmp/reports", text)
         self.assertNotIn("# Unified", text)
         self.assertNotIn("**", text)

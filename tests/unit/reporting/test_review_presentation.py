@@ -438,9 +438,10 @@ class ReviewPresentationTests(unittest.TestCase):
         output = text(incomplete)
         self.assertIn("0 findings (0 errors, 0 warnings, 0 informational)", output)
         self.assertIn("Affected checks: Scanner", output)
-        self.assertNotIn("Skipped:", output)
-        self.assertNotIn("No baseline", output)
-        for hidden in ("Analysis limits", "Coverage limit:", "Unknown body", "UNKNOWN_SCHEMA"):
+        self.assertIn("Skipped: Diff", output)
+        self.assertIn("No baseline", output)
+        self.assertIn("Analysis limits", output)
+        for hidden in ("Coverage limit:", "Unknown body", "UNKNOWN_SCHEMA"):
             self.assertNotIn(hidden, output)
         self.assertIn("Coverage    Partial", output)
         self.assertIn("--view detailed", output)

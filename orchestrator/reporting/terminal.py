@@ -1,6 +1,7 @@
 """Readable terminal diagnostics without changing analysis evidence or policy."""
 
 import os
+import re
 import shutil
 import sys
 from collections.abc import Sequence
@@ -8,14 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from rich import box
+from rich.cells import cell_len
 from rich.console import Console
 from rich.rule import Rule
 from rich.syntax import Syntax
-from rich.table import Table
 from rich.text import Text
 
-from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.diagnostics import DiagnosticNotice, normalize_message
 from orchestrator.core.presentation import SourceExcerpt
@@ -294,6 +293,7 @@ class TextReporter:
         stream: TextIO | None = None,
         include_summary: bool = True,
         include_footer: bool = True,
+        include_failures: bool = True,
         notices: Sequence[DiagnosticNotice] = (),
     ) -> None:
         stream = sys.stdout if stream is None else stream
@@ -304,9 +304,11 @@ class TextReporter:
             if include_summary:
                 self._overview_summary(report, model, stream)
             self.render_notices(notices, stream)
-            self._attention(report, stream)
+            if include_failures:
+                self._attention(report, stream)
             if report.results:
-                self._overview_table(model, stream)
+                self._overview_blocks(model, stream)
+            self._overview_limits(report, stream)
             if include_footer:
                 self._line(
                     "Evidence: --view detailed. Coverage and tool diagnostics: --view debug.",
@@ -421,11 +423,9 @@ class TextReporter:
         for result in report.results:
             if result.failure_reason:
                 failures.setdefault(result.failure_reason, []).append(result.validator_name)
-        reasons = {issue.reason for result in report.results for issue in result.coverage}
-        skips = sum(result.skipped_reason is not None for result in report.results)
-        if not (failures or reasons or skips):
+        if not failures:
             return
-        self._line("Needs attention", stream, style="bold yellow")
+        self._line("Analyzer failures", stream, style="bold red")
         for message, checks in failures.items():
             self._line(message, stream, indent="  ", style="bright_red")
             self._line("Affected checks: " + ", ".join(sorted(checks)), stream, indent="    ")
@@ -435,6 +435,17 @@ class TextReporter:
                 stream,
                 indent="  ",
             )
+
+    def _overview_limits(self, report: AnalysisReport, stream: TextIO) -> None:
+        reasons = {issue.reason for result in report.results for issue in result.coverage}
+        skipped: dict[str, list[str]] = {}
+        for result in report.results:
+            if result.skipped_reason is not None:
+                skipped.setdefault(result.skipped_reason, []).append(result.validator_name)
+        if not (reasons or skipped):
+            return
+        print(file=stream)
+        self._line("Analysis limits", stream, style="bold")
         for reason in sorted(reasons):
             locations = {
                 (i.file, i.line, i.column)
@@ -459,10 +470,10 @@ class TextReporter:
                     stream,
                     indent="    ",
                 )
-        if skips:
-            self._line(
-                f"{skips} check(s) skipped; reasons in detailed/debug views", stream, indent="  "
-            )
+        for skipped_reason, checks in sorted(skipped.items()):
+            self._line("Skipped: " + ", ".join(sorted(checks)), stream, indent="  ")
+            self._line(skipped_reason, stream, indent="    ")
+        self._line("Full coverage evidence: --view detailed or --view debug.", stream, style="dim")
 
     def _cell(self, value: str | Text, stream: TextIO) -> Text:
         rendered = value.copy() if isinstance(value, Text) else Text(value)
@@ -477,164 +488,126 @@ class TextReporter:
             )
         return rendered
 
-    def _overview_table(self, model: ReportViewModel, stream: TextIO) -> None:
+    def _path_line(self, label: str, value: str, stream: TextIO) -> None:
+        """Prefer path boundaries while retaining every character and source coordinate."""
+        prefix = "  " + label + ": "
+        width = self._console(stream).width - len(prefix)
+        lines: list[str] = []
+        current = ""
+        for part in re.split(r"(?<=[/\\])", self._cell(value, stream).plain):
+            if current and cell_len(current + part) > width:
+                lines.append(current)
+                current = ""
+            current += part
+        if current:
+            lines.append(current)
+        for index, line in enumerate(lines):
+            self._line(line, stream, indent=prefix if index == 0 else " " * len(prefix))
+
+    def _overview_blocks(self, model: ReportViewModel, stream: TextIO) -> None:
         if not model.groups:
             self._line(
                 "No findings in the analyzed scope; this does not prove application correctness.",
                 stream,
             )
             return
-        table = Table(
-            box=box.ASCII if self._ascii(stream) else box.SIMPLE_HEAD, padding=(0, 1), expand=True
+        # Reorder display sections only; IDs and grouping stay assigned by the shared model.
+        for section in (
+            "Contract and correctness concerns",
+            "Architecture and protection concerns",
+            "Destination inventory",
+        ):
+            reviews = tuple(r for r in model.groups if overview_category(r.group) == section)
+            if not reviews:
+                continue
+            print(file=stream)
+            self._line(section, stream, style="bold")
+            if section == "Destination inventory":
+                self._line(ENDPOINT_REVIEW_NOTE, stream, indent="  ", style="dim")
+            shown_notes: set[str] = set()
+            for review in reviews:
+                self._overview_block(review, stream, shown_notes=shown_notes)
+
+    def _overview_block(
+        self, review: GroupReview, stream: TextIO, *, shown_notes: set[str]
+    ) -> None:
+        group = review.group
+        color = {
+            Severity.ERROR: "red",
+            Severity.WARNING: "yellow",
+            Severity.INFO: "cyan",
+        }[group.severity]
+        title = Text.assemble(
+            (review.group_id + " " + group.severity.value + ": ", "bold " + color),
+            *((part.text, "bold bright_red" if part.emphasis else "bold") for part in review.title),
+            (
+                f" · {len(group.findings)} "
+                + ("finding" if len(group.findings) == 1 else "findings"),
+                "dim",
+            ),
         )
-        table.add_column(
-            "ID", width=max(4, max(len(group.group_id) for group in model.groups)), no_wrap=True
-        )
-        table.add_column("Level", width=5, no_wrap=True)
-        table.add_column("Finding", ratio=3, overflow="fold")
-        if self._console(stream).width >= 80:
-            table.add_column("Scope / location", ratio=2, overflow="fold")
-        table.add_column("Count", justify="right", min_width=3)
-        section = None
-        for review in model.groups:
-            group = review.group
-            key = (group.severity, overview_category(group))
-            if key != section:
-                section = key
-                heading = overview_category(group)
-                if group.check_id == LogicalCheckId.HARDCODED_ENDPOINTS:
-                    heading += "\n" + ENDPOINT_REVIEW_NOTE
-                table.add_row(
-                    "",
-                    self._cell(
-                        "WARN" if group.severity is Severity.WARNING else group.severity.value,
-                        stream,
-                    ),
-                    self._cell(heading, stream),
-                    *([""] if self._console(stream).width >= 80 else []),
-                    "",
-                    style="bold",
-                )
-            title = Text.assemble(
+        print(file=stream)
+        self._line(title, stream)
+        for observation in review.evidence.observations[:1]:
+            message = Text.assemble(
                 *(
-                    (terminal_text(part.text), "bold bright_red" if part.emphasis else "")
-                    for part in review.title
+                    (p.text, "bold bright_red" if p.emphasis else "")
+                    for p in finding_message(observation)
                 )
             )
-            observations = review.evidence.observations
-            if observations:
-                title.append("\n")
-                title.append_text(
-                    Text.assemble(
-                        *(
-                            (terminal_text(part.text), "bold bright_red" if part.emphasis else "")
-                            for part in finding_message(observations[0], detailed=False)
-                        )
-                    )
+            self._line(message, stream, indent="  ")
+        remaining = len(review.evidence.observations) + review.evidence.omitted_observations - 1
+        if remaining > 0:
+            self._line(
+                f"+{remaining} more observations; --view detailed",
+                stream,
+                indent="  ",
+                style="dim",
+            )
+        locations = tuple(dict.fromkeys((f.file, f.line_number) for f in group.findings))
+        example_sites = any(e.label.startswith("Example site") for e in review.entities)
+        for file, line in () if example_sites else locations[:3]:
+            sample = next(f for f in group.findings if (f.file, f.line_number) == (file, line))
+            scope = finding_scope(sample, group.check_id)
+            if scope:
+                self._line("Scope: " + scope, stream, indent="  ")
+            else:
+                self._path_line("Source", self._location(file, line), stream)
+        if len(locations) > 3 and not example_sites:
+            self._line(
+                f"+{len(locations) - 3} more locations; --view detailed", stream, indent="  "
+            )
+        for entity in review.entities:
+            if entity.label == "Raw findings":
+                continue
+            if entity.label in {"Declaration", "Diagnostic location"} and entity.value in {
+                self._location(file, line) for file, line in locations[:3]
+            }:
+                continue
+            if entity.label == "Destination" and entity.value in title.plain:
+                continue
+            if entity.value in {p.text for p in review.title}:
+                continue
+            if len(entity.items) > 4:
+                self._line(
+                    f"{entity.label}: {len(entity.items)} entries; --view detailed",
+                    stream,
+                    indent="  ",
                 )
-            extra = len(observations) + review.evidence.omitted_observations - 1
-            if extra > 0:
-                title.append(f"\n(+{extra} more observations; detailed view)", style="dim")
-            title.append("\n" + ", ".join(review.rules), style="dim")
-            locations = tuple(
-                dict.fromkeys(self._location(f.file, f.line_number) for f in group.findings)
-            )
-            entities = {e.label: e.value for e in group.entities}
-            ambiguous = any(
-                len({e.value for e in group.entities if e.label == label}) > 1
-                for label in (
-                    "Consumer",
-                    "Producer",
-                    "Service",
-                    "Reference service",
-                    "Compared service",
-                )
-            )
-            scope = (
-                entities.get("Consumer") or entities.get("Reference service"),
-                entities.get("Producer") or entities.get("Compared service"),
-            )
-            location = (
-                ""
-                if ambiguous
-                else " → ".join(s for s in scope if s) or entities.get("Service", "")
-            )
-            location += ("\n" if location else "") + locations[0]
-            if len(locations) > 1:
-                location += f" (+{len(locations) - 1} more locations)"
-            compact_labels = {
-                "Raw findings",
-                "Source sites",
-                "Destination",
-                "Remaining sites",
-                "Example site 1",
-                "Example site 2",
-                "Example site 3",
-                "Starting service",
-                "Total paths",
-                "Example path 1",
-                "Example path 2",
-                "Example path 3",
-                "Remaining paths",
-                "Incoming degree / threshold",
-                "Outgoing degree / threshold",
-                "Before",
-                "After",
-                "Provider contracts",
-                "Contract",
-                "Producer contracts",
-                "Baseline contracts",
-                "Current contracts",
-                "Reference contracts",
-                "Compared contracts",
-                "RPC method",
-                "Witness path",
-                "Path",
-                "RPC service",
-                "Database",
-                "Artifact",
-                "Services",
-            }
-            for entity in review.entities:
-                if entity.label not in {"Total paths", "Remaining paths"} and (
-                    entity.value in title.plain or entity.value in locations
-                ):
-                    continue
-                if entity.label in compact_labels or (
-                    ambiguous
-                    and entity.label
-                    in {"Consumer", "Producer", "Service", "Reference service", "Compared service"}
-                ):
-                    value = (
-                        f"{len(entity.items)} entries; detailed view"
-                        if len(entity.items) > 4
-                        else entity.value
-                    )
-                    location += f"\n{entity.label}: {value}"
-            for entity in group.entities:
-                if entity.label == "Witness path" and entity not in review.entities:
-                    location += f"\nPath: {entity.value}"
-            wide = self._console(stream).width >= 80
-            if not wide:
-                title.append("\n" + terminal_text(location))
-            cells: list[str | Text] = [
-                review.group_id,
-                "WARN" if group.severity is Severity.WARNING else group.severity.value,
-                title,
-            ]
-            if wide:
-                cells.append(location)
-            cells.append(str(len(group.findings)))
-            rendered = [self._cell(cell, stream) for cell in cells]
-            rendered[1].stylize(
-                {
-                    Severity.ERROR: "bold bright_red",
-                    Severity.WARNING: "bold bright_yellow",
-                    Severity.INFO: "bright_cyan",
-                }[group.severity]
-            )
-            table.add_row(*rendered)
-        self._console(stream).print(table)
+            elif (
+                "contract" in entity.label.casefold()
+                or entity.label.startswith("Example site")
+                or entity.label in {"Before", "After"}
+            ):
+                self._path_line(entity.label, entity.value, stream)
+            else:
+                self._line(entity.label + ": " + entity.value, stream, indent="  ")
+        if review.explanation.review:
+            self._line("Review: " + review.explanation.review, stream, indent="  ")
+        if review.explanation.uncertainty and review.explanation.uncertainty not in shown_notes:
+            shown_notes.add(review.explanation.uncertainty)
+            self._line("Note: " + review.explanation.uncertainty, stream, indent="  ", style="dim")
+        self._line("Rule: " + ", ".join(review.rules), stream, indent="  ", style="dim")
 
     def _render_limits(
         self, report: AnalysisReport, model: ReportViewModel, stream: TextIO
