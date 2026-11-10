@@ -48,13 +48,15 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
             LogicalCheckId.PROTOBUF_DECLARATIONS,
             LogicalCheckId.JSON_VALIDATION,
             LogicalCheckId.CONTROLLER_LAYERING,
+            LogicalCheckId.CI_DECLARATIONS,
+            LogicalCheckId.GATEWAY_DECLARATIONS,
         )
         for scope in LogicalScope:
             validators = build_validators(
                 include_supporting_checks=scope is LogicalScope.CORE_AND_SUPPORTING_CHECKS
             )
             ids = [v.check_id for v in validators]
-            self.assertEqual(len(ids), 13 if scope is LogicalScope.MICROSERVICE_CORE else 17)
+            self.assertEqual(len(ids), 13 if scope is LogicalScope.MICROSERVICE_CORE else 19)
             self.assertEqual(len(ids), len(set(ids)))
             self.assertEqual(set(ids), set(required_check_ids(scope)))
             expected = (

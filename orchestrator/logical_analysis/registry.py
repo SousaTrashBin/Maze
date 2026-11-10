@@ -25,6 +25,10 @@ from orchestrator.logical_analysis.graph.hublike_dependency import (
 )
 from orchestrator.logical_analysis.graph.message_chains import MessageChainsValidator
 from orchestrator.logical_analysis.infrastructure.client_resilience import ClientResilienceValidator
+from orchestrator.logical_analysis.infrastructure.declarations import (
+    CiDeclarationValidator,
+    GatewayDeclarationValidator,
+)
 from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
     HardcodedEndpointsValidator,
 )
@@ -62,6 +66,8 @@ def build_validators(
                 GrpcSchemaValidator(),
                 JsonSchemaValidator(),
                 ControllerLayeringValidator(),
+                CiDeclarationValidator(),
+                GatewayDeclarationValidator(),
             )
         )
     validators.extend(
