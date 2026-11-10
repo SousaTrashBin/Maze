@@ -392,6 +392,23 @@ class JavaHttpCall:
     destinations: tuple[JavaHttpDestination, ...] = ()
 
 
+class JavaGrpcKind(StrEnum):
+    CHANNEL = "channel"
+    STUB = "stub"
+    RPC = "rpc"
+
+
+@dataclass(frozen=True, slots=True)
+class JavaGrpcCall:
+    file: str
+    line: int
+    column: int
+    name: str
+    kind: JavaGrpcKind
+    service_type: str
+    deadline_line: int | None
+
+
 @dataclass(frozen=True, slots=True)
 class JavaAnnotation:
     name: str
@@ -469,3 +486,4 @@ class JavaFacts:
     clients: tuple[JavaClient, ...] = ()
     customizations: tuple[CoverageIssue, ...] = ()
     source_methods: tuple[JavaSourceMethod, ...] = ()
+    grpc_calls: tuple[JavaGrpcCall, ...] = ()

@@ -31,14 +31,16 @@ public final class JavaFactsAnalyzer {
       }
       units.put(path, result.getResult().get());
     }
-    for (var entry : units.entrySet()) {
-      String file = inputs.root().relativize(entry.getKey()).toString().replace('\\', '/');
-      CompilationUnit unit = entry.getValue();
+    for (CompilationUnit unit : units.values()) {
       for (TypeDeclaration<?> declaration : unit.findAll(TypeDeclaration.class)) {
         var name = declaration.getFullyQualifiedName();
         if (name.isPresent() && !sourceClasses.add(name.get()))
           throw new IllegalArgumentException("Ambiguous source class: " + name.get());
       }
+    }
+    for (var entry : units.entrySet()) {
+      String file = inputs.root().relativize(entry.getKey()).toString().replace('\\', '/');
+      CompilationUnit unit = entry.getValue();
       for (MethodDeclaration method : unit.findAll(MethodDeclaration.class)) {
         if (!(method.getParentNode().orElse(null) instanceof TypeDeclaration<?> declaring))
           continue;
@@ -61,6 +63,7 @@ public final class JavaFactsAnalyzer {
       MessagingExtractor.messaging(unit, file, facts.messages);
       HttpDeclarationExtractor.extract(unit, file, facts, inputs, List.copyOf(units.values()));
       HttpCallExtractor.extract(unit, file, facts, List.copyOf(units.values()));
+      GrpcCallExtractor.extract(unit, file, facts, sourceClasses);
       DtoExtractor.extract(unit, file, facts);
     }
     return facts;

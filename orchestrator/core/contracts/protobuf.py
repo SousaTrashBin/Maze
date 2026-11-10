@@ -1,5 +1,6 @@
 """Bounded proto3 contract parser; never invokes protoc or resolves imports."""
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -80,6 +81,7 @@ class ProtoContract:
     package: str
     messages: tuple[ProtoMessage, ...]
     services: tuple[ProtoService, ...]
+    java_package: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,7 +195,11 @@ class _Parser:
                 self.take()
             response = self.take()
             self.take(")")
-            self.take(";")
+            if self.value == "{":
+                self.take("{")
+                self.take("}")
+            else:
+                self.take(";")
             methods.append(
                 ProtoRpc(method, request, response, request_stream, response_stream, line)
             )
@@ -217,6 +223,7 @@ def parse_proto(
         parser.take('"proto3"')
         parser.take(";")
         package = ""
+        java_package = None
         messages = []
         services = []
         while parser.value:
@@ -227,12 +234,19 @@ def parse_proto(
                     raise UnsupportedProto("Invalid package")
                 parser.take(";")
             elif declaration == "option":
-                if parser.take() not in CODEGEN_OPTIONS:
+                option = parser.take()
+                if option not in CODEGEN_OPTIONS:
                     raise UnsupportedProto("Unsupported semantic option")
                 parser.take("=")
                 value = parser.take()
                 if value not in {"true", "false"} and not value.startswith('"'):
                     raise UnsupportedProto("Unsupported option value")
+                if option == "java_package":
+                    if java_package is not None or not re.fullmatch(
+                        r'"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*"', value
+                    ):
+                        raise UnsupportedProto("Unresolved or duplicate Java package")
+                    java_package = json.loads(value)
                 parser.take(";")
             elif declaration == "message":
                 messages.append(parser.message())
@@ -263,7 +277,7 @@ def parse_proto(
                 "Unresolved message type; imports and external references are unsupported"
             )
         return ProtoParseResult(
-            ProtoContract(relative, owner, package, tuple(messages), tuple(services))
+            ProtoContract(relative, owner, package, tuple(messages), tuple(services), java_package)
         )
     except UnsupportedProto as exc:
         return ProtoParseResult(

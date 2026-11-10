@@ -18,6 +18,9 @@ final class FactDocument {
   @SerializedName("http_calls")
   final List<HttpCall> httpCalls = new ArrayList<>();
 
+  @SerializedName("grpc_calls")
+  final List<GrpcCall> grpcCalls = new ArrayList<>();
+
   @SerializedName("source_methods")
   final List<SourceMethod> sourceMethods = new ArrayList<>();
 
@@ -129,6 +132,10 @@ final class FactDocument {
       String name,
       @SerializedName("parameter_count") int parameterCount,
       String signature) {}
+
+  record GrpcCall(String file, int line, int column, String name, String kind,
+      @SerializedName("service_type") String serviceType,
+      @SerializedName("deadline_line") Integer deadlineLine) {}
 
   record Annotation(String name, @SerializedName("qualified_name") String qualifiedName, int line, @SerializedName("end_line") int endLine, String arguments) {}
 
