@@ -22,8 +22,8 @@ class ReviewExplanation:
 
 
 ENDPOINT_REVIEW_NOTE = (
-    "Literal addresses are coupling candidates. Service DNS and deliberate routing may be "
-    "intentional; resolve all alternatives against the selected deployment."
+    "These are literal destination references. Service DNS and deliberate routing may be "
+    "intentional; check all alternatives against the selected deployment."
 )
 
 
@@ -50,16 +50,16 @@ def report_summary(report: AnalysisReport, group_count: int) -> ReportSummary:
         f"{raw} {'finding' if raw == 1 else 'findings'} "
         f"({errors} {'error' if errors == 1 else 'errors'}, "
         f"{warnings} {'warning' if warnings == 1 else 'warnings'}, {infos} informational)",
-        f"Analysis completeness: partial — {failures} analyzer {'failure' if failures == 1 else 'failures'}, "
+        f"Coverage is partial: {failures} analyzer {'failure' if failures == 1 else 'failures'}, "
         f"{skips} skipped {'check' if skips == 1 else 'checks'}, "
         f"{gaps} coverage {'diagnostic' if gaps == 1 else 'diagnostics'}. See analysis limits below."
         if failures or skips or gaps
-        else "Bounded static checks only; no recorded coverage gaps."
+        else "Static checks only; no recorded coverage gaps."
         if report.results
-        else "Analysis completeness: partial — no checks reported.",
+        else "Analysis unavailable: no checks reported.",
         "Errors and analyzer failures affect the exit outcome; warnings and information do not. "
         "The pipeline gate also checks report integrity and configured coverage requirements.",
-        "Analysis: partial. See --view detailed for coverage."
+        "Coverage is partial. See --view detailed for limits."
         if failures or skips or gaps
         else "No checks reported. See --view detailed."
         if not report.results
@@ -334,17 +334,27 @@ def _explain_rest_compatibility(group: IssueGroup, category: str) -> ReviewExpla
         _entity_value(group, "Producer"),
         _entity_value(group, "Request"),
     )
-    title = "The consumer declaration differs from the producer API contract."
+    observation = "The consumer declaration differs from the producer API contract."
     if consumer and producer and request:
         if category in {"missing route", "missing operation"}:
-            title = f"{consumer} calls {request}, which {producer} does not declare."
+            observation = f"{consumer} calls {request}, which {producer} does not declare."
         elif category == "request shape":
-            title = f"{consumer}'s request for {request} differs from {producer}'s contract."
+            observation = f"{consumer}'s request for {request} differs from {producer}'s contract."
         elif category == "response shape":
-            title = f"{producer}'s response for {request} differs from what {consumer} expects."
+            observation = (
+                f"{producer}'s response for {request} differs from what {consumer} expects."
+            )
         elif category in {"required query parameter", "required header parameter"}:
             kind = "query" if category == "required query parameter" else "header"
-            title = f"{consumer}'s {request} omits a {kind} parameter required by {producer}."
+            observation = f"{consumer}'s {request} omits a {kind} parameter required by {producer}."
+    title = {
+        "missing route": "Possible HTTP route mismatch",
+        "missing operation": "Possible HTTP method mismatch",
+        "request shape": observation,
+        "response shape": observation,
+        "required query parameter": "Required query parameter not declared by consumer",
+        "required header parameter": "Required header not declared by consumer",
+    }.get(category, "Consumer and provider declarations differ")
     review = {
         "missing route": "Check the call path and producer contract, including gateway rewrites and API versions.",
         "missing operation": "Check the HTTP method and route against the deployed API version and any adapter.",
@@ -358,14 +368,11 @@ def _explain_rest_compatibility(group: IssueGroup, category: str) -> ReviewExpla
     )
     return ReviewExplanation(
         title,
-        "The producer may reject the request, or the consumer may not handle the response as declared."
-        if category
-        not in {"request shape", "required query parameter", "required header parameter"}
-        else "The producer may reject a request that follows this declaration.",
+        observation,
         review,
-        "Static declarations do not establish the payload sent at runtime or the behavior of custom adapters."
+        "Runtime payloads and custom adapter behavior are unverified."
         + (
-            " Consumer/producer identities or the operation were not retained."
+            " Consumer/provider identities or the operation are unavailable."
             if not (consumer and producer and request)
             else ""
         ),
@@ -393,8 +400,8 @@ def _explain_grpc_compatibility(
         title = "The compared gRPC schemas disagree."
     return ReviewExplanation(
         title,
-        "Clients using the affected schema elements may lose compatibility; the rule identifies the kind of disagreement.",
-        "Compare both contracts and generated client/server types. Verify the intended compatibility rules and migration order.",
+        "Clients using the affected schema elements may need changes.",
+        "Compare both contracts and the intended client/server types. Check compatibility rules and migration order.",
         "Client/server bindings are not established by schema comparison."
         + (
             " The RPC service or compared service identities were not retained."
@@ -425,8 +432,8 @@ def _explain_openapi_diff(group: IssueGroup, service: str) -> ReviewExplanation:
     return ReviewExplanation(
         title,
         "Consumers relying on the previous contract may need changes.",
-        "Compare baseline and current contracts. Check consumer use, API versioning and deprecation or migration plans.",
-        "Contract evolution does not establish which consumers use the changed operation."
+        "Compare the contracts and consumer use. Check versioning, deprecation and migration plans.",
+        "The comparison does not show which consumers use the changed operation."
         + (
             " No operation identity was retained; the finding may concern the document as a whole."
             if not operation or operation == "document"
@@ -446,8 +453,8 @@ def _explain_cyclic_dependency(group: IssueGroup) -> ReviewExplanation:
     )
     return ReviewExplanation(
         title,
-        "Circular dependencies can couple changes and make failure handling harder to reason about.",
-        "Follow the witness path. Verify each dependency and whether callbacks or orchestration make the cycle intentional.",
+        "Circular dependencies can couple changes and complicate failure handling.",
+        "Follow the witness path and verify each dependency. Check whether callbacks or orchestration make the cycle intentional.",
         "The graph contains possible dependencies; it does not prove execution order or a runtime deadlock.",
     )
 
@@ -462,7 +469,7 @@ def _explain_shared_persistency(group: IssueGroup) -> ReviewExplanation:
     return ReviewExplanation(
         title,
         "Shared data ownership can couple schema changes and service releases.",
-        "Check whether services share tables or use isolated schemas and credentials. Verify ownership and migration coordination before changing intentional sharing.",
+        "Check table ownership, schema isolation and credentials. Coordinate migrations before changing intentional sharing.",
         "Connection references do not establish shared tables, concurrent writes or corruption.",
     )
 
@@ -470,18 +477,18 @@ def _explain_shared_persistency(group: IssueGroup) -> ReviewExplanation:
 def _explain_hublike_dependency(category: str, service: str) -> ReviewExplanation:
     outgoing = category == "outgoing degree"
     return ReviewExplanation(
-        f"{service or 'A service'} reaches the configured {'outgoing' if outgoing else 'incoming'} dependency threshold.",
+        f"{service or 'A service'} reaches the {'outgoing' if outgoing else 'incoming'} dependency threshold.",
         "Many dependencies can widen the scope of coordinated changes.",
-        "Review the listed peers and service responsibilities. A gateway or orchestrator may intentionally have many dependencies.",
+        "Review the peers and service responsibilities. Many dependencies may be intentional for a gateway or orchestrator.",
         "Dependency degree does not establish traffic, latency or a runtime bottleneck.",
     )
 
 
 def _explain_message_chains() -> ReviewExplanation:
     return ReviewExplanation(
-        "A dependency path reaches the configured service-count threshold.",
+        "Dependency path reaches the service-count threshold",
         "A chain of dependencies may require coordinated failure handling.",
-        "Inspect each edge in the path and whether it participates in the same request. Check boundaries and timeout responsibilities.",
+        "Check each dependency and whether the same request uses it. Review service boundaries and timeout ownership.",
         "A static dependency path is not a request trace; execution order and latency are unknown.",
     )
 
@@ -493,7 +500,7 @@ def _explain_chatty_calls(group: IssueGroup) -> ReviewExplanation:
         if consumer and destination
         else "An HTTP call appears inside a loop.",
         "The loop may send repeated requests when it executes.",
-        "Inspect the loop bounds and call placement. Check whether batching, caching or intentional per-item requests fit the operation.",
+        "Check the loop bounds and call placement. Consider batching, caching or intentional per-item requests.",
         "Iteration count, execution frequency and energy cost are unknown.",
     )
 
@@ -510,31 +517,31 @@ def _explain_endpoints(group: IssueGroup) -> ReviewExplanation:
         if group.identity[0] == "overview-destination"
         else tuple(sorted({e.value for e in group.entities if e.label == "Destination"}))
     )
-    title = "Literal address coupling candidate"
+    title = "Literal HTTP destination"
     review = (
-        "Check the source and all reported alternatives against the selected deployment before "
-        "changing an address. An intentional stable service DNS name or external address may be appropriate."
+        "Check the source and all reported alternatives against the selected deployment. "
+        "An intentional stable service DNS name or external address may be appropriate."
     )
     uncertainty = (
         "A literal address alone does not establish harmful coupling, runtime reachability, "
         "deployed ownership or intent."
     )
     if kinds == {"nginx-routing"}:
-        title = "Routing declaration coupling candidate"
+        title = "Literal proxy destination"
         review = (
-            "Review this proxy route, its intended upstream and any path/port changes against "
+            "Review the proxy route, upstream and path/port changes against "
             "the selected deployment. An intentional stable service DNS name may be appropriate."
         )
         uncertainty = "This routing declaration does not establish an application call, runtime reachability or intent."
     elif kinds == {"kubernetes-environment"}:
-        title = "Deployment destination coupling candidate"
+        title = "Literal deployment destination"
         review = (
-            "Check the selected workload and environment declaration against the intended "
+            "Check the selected workload and environment value against the intended "
             "deployment. An intentional stable service DNS name may be appropriate."
         )
         uncertainty = "This configuration declaration does not establish an application call, runtime reachability or intent."
     elif kinds == {"initializer_candidate"}:
-        title = "Unproven initializer coupling candidate"
+        title = "Possible destination from mutable initializer"
         review = (
             "Trace assignments and resolve all reported alternatives before changing a destination. "
             "An intentional stable service DNS name may be appropriate if that value is used."
@@ -542,7 +549,7 @@ def _explain_endpoints(group: IssueGroup) -> ReviewExplanation:
         uncertainty = "The mutable initializer is unproven as the call destination; runtime use and intent remain unknown."
     return ReviewExplanation(
         title + ": " + (", ".join(destinations) if destinations else group.title),
-        "Literal references are candidates for reviewing deployment coupling.",
+        "A literal destination can couple this declaration to a deployment.",
         review,
         uncertainty,
     )
@@ -573,7 +580,7 @@ def explain(group: IssueGroup) -> ReviewExplanation:
         explanation = _explain_hublike_dependency(category, service)
         if group.identity[0] == "overview-hub":
             return ReviewExplanation(
-                f"{service or group.identity[1]} is a structural hub candidate.",
+                f"{service or group.identity[1]} reaches a dependency-degree threshold.",
                 explanation.consequence,
                 explanation.review,
                 explanation.uncertainty,
@@ -583,7 +590,7 @@ def explain(group: IssueGroup) -> ReviewExplanation:
         explanation = _explain_message_chains()
         if group.identity[0] == "overview-chain":
             return ReviewExplanation(
-                f"{group.identity[1]} starts {len(group.findings)} structural dependency-path candidates.",
+                f"{group.identity[1]} starts {len(group.findings)} structural dependency paths.",
                 explanation.consequence,
                 explanation.review,
                 explanation.uncertainty,
@@ -594,45 +601,77 @@ def explain(group: IssueGroup) -> ReviewExplanation:
     guidance: dict[str, tuple[str, str, str]] = {
         LogicalCheckId.SHARED_LIBRARIES: (
             "Shared libraries can couple module changes.",
-            "Review the listed artifact and module responsibilities. Shared utility code may be intentional; check versioning and release independence.",
+            "Review the artifact's role, versioning and release independence. Shared utility code may be intentional.",
             "Modules may be libraries rather than services; API compatibility is not established.",
         ),
         LogicalCheckId.API_VERSIONING: (
             "Consumers may need an explicit strategy for API evolution.",
-            "Check the declared routes against the intended versioning policy, including header, media-type or gateway versioning.",
-            "The route heuristic does not establish the complete versioning strategy.",
+            "Check routes against the intended policy, including header, media-type or gateway versioning.",
+            "Route declarations alone do not show the complete versioning strategy.",
         ),
         LogicalCheckId.OPENAPI_TOOLING: (
             "Contract generation may rely on tooling outside this module.",
-            "Inspect the manifest, inherited dependencies and supplied contracts before adding generation tooling.",
+            "Check the manifest, inherited dependencies and supplied contracts before adding tooling.",
             "External parents and transitive dependencies are not resolved; this does not prove an API contract is missing.",
         ),
         LogicalCheckId.PROTOBUF_DECLARATIONS: (
-            "Implicit protobuf declaration settings can make generated interfaces harder to maintain.",
-            "Review the reported declaration and intended protobuf syntax, package and Java generation settings.",
-            "Declaration hygiene alone does not establish cross-service incompatibility.",
+            "Implicit protobuf settings can make generated interfaces harder to maintain.",
+            "Check the declaration's intended syntax, package and Java generation settings.",
+            "These declaration checks do not establish cross-service incompatibility.",
         ),
         LogicalCheckId.JSON_VALIDATION: (
-            "Nested validation may not be invoked through the declared parameter annotations.",
-            "Check the parameter annotations, actual constraints and any explicit or custom validation before adding cascaded validation.",
-            "The annotation heuristic does not establish runtime validation behavior.",
+            "The parameter has no declared cascaded validation annotation.",
+            "Check the parameter's constraints and any explicit or custom validation before adding an annotation.",
+            "Runtime validation behavior is unverified.",
         ),
         LogicalCheckId.CONTROLLER_LAYERING: (
             "Direct persistence access can couple controller and storage responsibilities.",
-            "Inspect the controller's repository field and intended layering. Direct access may be deliberate in a small service.",
-            "The field heuristic does not prove CRUD-oriented service decomposition.",
+            "Review the repository field and intended layering. Direct access may be deliberate in a small service.",
+            "A repository field does not prove CRUD-oriented service decomposition.",
+        ),
+        LogicalCheckId.CLIENT_RESILIENCE: (
+            "The direct client has no declared timeout or circuit breaker in the supported configuration.",
+            "Check the client configuration and any protection supplied outside this declaration.",
+            "Source declarations do not establish effective runtime protection or failure handling.",
+        ),
+        LogicalCheckId.PROVIDER_SPEC_DRIFT: (
+            "The provider's source declaration differs from its API documentation.",
+            "Compare the provider declaration and documented operation, including response types and adapters.",
+            "Source-derived and documented contracts do not establish deployed behavior.",
+        ),
+        LogicalCheckId.CI_DECLARATIONS: (
+            "No recognized local CI declaration was found.",
+            "Check who owns the external pipeline before adding a local declaration.",
+            "Local files do not establish hosted pipeline execution or success.",
+        ),
+        LogicalCheckId.GATEWAY_DECLARATIONS: (
+            "No recognized local gateway declaration was found.",
+            "Check whether the application needs a gateway or uses external routing. A gateway is not mandatory.",
+            "Local declarations do not establish deployed routing.",
+        ),
+        LogicalCheckId.HEALTH_DECLARATIONS: (
+            "A selected container health check is absent or disabled.",
+            "Review the reported check and container, and whether this check is appropriate for the workload.",
+            "Health declarations do not establish endpoint correctness or runtime health.",
+        ),
+        LogicalCheckId.SERVICE_SIZE: (
+            "The service's Java source size falls outside the configured relative-size thresholds.",
+            "Review the complete measured population and service responsibilities before changing boundaries.",
+            "Source size does not establish workload, architectural harm or energy use.",
         ),
     }
     if check in guidance:
         consequence, review, uncertainty = guidance[check]
         title = group.title
+        if check == LogicalCheckId.JSON_VALIDATION:
+            title = "No cascaded validation annotation declared"
         if check == LogicalCheckId.SHARED_LIBRARIES and _entity_value(group, "Artifact"):
             title = f"Multiple modules depend on the repository-local library {_entity_value(group, 'Artifact')}."
         return ReviewExplanation(title, consequence, review, uncertainty)
     return ReviewExplanation(
         group.title,
-        review="Inspect the reported evidence and rule in the application context.",
-        uncertainty="Structured context is insufficient for a more specific explanation."
+        review="Review the source evidence and rule in the application context.",
+        uncertainty="No structured context is available for more specific guidance."
         if not group.entities
         else "",
     )

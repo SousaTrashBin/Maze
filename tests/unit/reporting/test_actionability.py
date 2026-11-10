@@ -38,25 +38,25 @@ class ActionabilityTests(unittest.TestCase):
         for kind, title, review, uncertainty in (
             (
                 "proven",
-                "Literal address coupling candidate",
+                "Literal HTTP destination",
                 "intentional stable service DNS",
                 "intent",
             ),
             (
                 "nginx-routing",
-                "Routing declaration coupling candidate",
+                "Literal proxy destination",
                 "proxy route",
                 "application call",
             ),
             (
                 "kubernetes-environment",
-                "Deployment destination coupling candidate",
+                "Literal deployment destination",
                 "workload",
                 "application call",
             ),
             (
                 "initializer_candidate",
-                "Unproven initializer coupling candidate",
+                "Possible destination from mutable initializer",
                 "Trace assignments",
                 "unproven",
             ),
@@ -103,7 +103,7 @@ class ActionabilityTests(unittest.TestCase):
         legacy = replace(findings[0], presentation=None, issue="Original raw observation")
         report = replace(report, results=(replace(report.results[0], violations=(legacy,)),))
         explanation = explain(issue_groups(report)[0])
-        self.assertIn("coupling candidate", explanation.title)
+        self.assertIn("Literal HTTP destination", explanation.title)
         self.assertIn("Original raw observation", explanation.title)
         self.assertIn("intentional stable service DNS", explanation.review)
 
@@ -151,8 +151,8 @@ class ActionabilityTests(unittest.TestCase):
                 stream = StringIO()
                 TextReporter(view=view, width=180).render(report, stream=stream)
                 markdown = MarkdownReporter().render(report, view=view)
-                self.assertIn("coupling candidate", stream.getvalue())
-                self.assertIn("coupling candidate", markdown)
+                self.assertIn("Literal HTTP destination", stream.getvalue())
+                self.assertIn("Literal HTTP destination", markdown)
                 self.assertIn("service dns", stream.getvalue().casefold())
                 self.assertIn("service dns", markdown.casefold())
                 self.assertEqual(asdict(report), raw)

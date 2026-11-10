@@ -10,6 +10,8 @@ MAZE publishes one unified result in three files:
 
 Choose `--view overview`, `--view detailed` or `--view debug`. Overview groups related findings and keeps the console compact. Detailed includes source evidence and coverage details. Debug also includes check statuses and retained analyzer diagnostics. Every view uses the same captured evidence and keeps identical JSON and policy outcomes.
 
+Human reports separate contract and correctness concerns, architecture and protection concerns, and destination inventory. Shared review guidance describes what to inspect and what the evidence cannot establish. A missing validation annotation does not prove input is unvalidated; a literal destination may be intentional. Original observations remain available in detailed/debug reports and JSON.
+
 ```bash
 uv run --locked --no-sync python -m orchestrator.pipeline run \
   --target /path/to/application --output /tmp/maze-reports --view detailed
