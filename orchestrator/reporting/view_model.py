@@ -86,7 +86,7 @@ def report_view(report: AnalysisReport, view: ReportView) -> ReportViewModel:
     for index, group in enumerate(groups, 1):
         explanation = explain(group)
         title = (
-            finding_message(group.findings[0], detailed=detailed)
+            finding_message(group.findings[0], detailed=detailed, raw=view is ReportView.DEBUG)
             if len(group.findings) == 1 and explanation.title == group.findings[0].issue
             else (ReportFragment(explanation.title),)
         )

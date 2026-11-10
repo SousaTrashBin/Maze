@@ -389,7 +389,7 @@ class ConsoleOverviewTests(unittest.TestCase):
                     if width == 60 and path == paths[0]:
                         self.assertTrue(lines[0].endswith("/"))
 
-    def test_review_limits_are_shared_but_conditional_observations_stay_local(self):
+    def test_generic_limits_are_hidden_but_unrecognized_observations_stay_local(self):
         analysis = sample_report(2)
         findings = tuple(
             replace(f, issue=f"Conditional destination {i}; symbolic path remains uncertain.")
@@ -397,7 +397,7 @@ class ConsoleOverviewTests(unittest.TestCase):
         )
         analysis = replace(analysis, results=(replace(analysis.results[0], violations=findings),))
         output = render(analysis)
-        self.assertEqual(output.count("runtime reachability"), 1)
+        self.assertNotIn("runtime reachability", output)
         for finding in findings:
             self.assertIn(finding.issue, output)
         self.assertIn("Review:", output)

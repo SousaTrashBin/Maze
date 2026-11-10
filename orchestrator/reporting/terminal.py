@@ -22,13 +22,14 @@ from orchestrator.core.rules import rule_definition
 from orchestrator.reporting.explanations import (
     COVERAGE_LABELS,
     COVERAGE_REVIEW,
-    ENDPOINT_REVIEW_NOTE,
     finding_scope,
 )
 from orchestrator.reporting.grouping import ReportView, overview_category
 from orchestrator.reporting.safety import terminal_text
 from orchestrator.reporting.snippets import (
     SourceFrame,
+    concise_issue,
+    concise_notes,
     finding_message,
     finding_sources,
     source_frames,
@@ -270,7 +271,7 @@ class TextReporter:
         self.diagnostic(
             violation.severity,
             violation.rule_id or check_id or "analysis.finding",
-            violation.issue,
+            violation.issue if self.is_debug else concise_issue(violation),
             stream,
             location=None
             if scope or sources
@@ -342,16 +343,17 @@ class TextReporter:
             self._detail("Scope: " + model.scope, stream)
         self.render_notices(notices, stream)
         self._render_limits(report, model, stream)
-        if report.notes and detailed:
+        notes = report.notes if self.is_debug else concise_notes(report.notes)
+        if notes and detailed:
             print(file=stream)
             self._line("Analysis notes", stream, style="bold")
-            for note in report.notes:
+            for note in notes:
                 self._line(note, stream, indent="  ")
         if self.is_debug:
             self._render_diagnostics(model, stream)
         if not model.groups:
             self._line(
-                "No findings in the analyzed scope. This does not prove application correctness.",
+                "No findings in the analyzed scope.",
                 stream,
             )
         section = None
@@ -502,7 +504,7 @@ class TextReporter:
     def _overview_blocks(self, model: ReportViewModel, stream: TextIO) -> None:
         if not model.groups:
             self._line(
-                "No findings in the analyzed scope; this does not prove application correctness.",
+                "No findings in the analyzed scope.",
                 stream,
             )
             return
@@ -513,15 +515,10 @@ class TextReporter:
                 continue
             print(file=stream)
             self._line(section, stream, style="bold")
-            if section == "Destination inventory":
-                self._line(ENDPOINT_REVIEW_NOTE, stream, indent="  ", style="dim")
-            shown_notes: set[str] = set()
             for review in reviews:
-                self._overview_block(review, stream, shown_notes=shown_notes)
+                self._overview_block(review, stream)
 
-    def _overview_block(
-        self, review: GroupReview, stream: TextIO, *, shown_notes: set[str]
-    ) -> None:
+    def _overview_block(self, review: GroupReview, stream: TextIO) -> None:
         group = review.group
         color = {
             Severity.ERROR: "red",
@@ -585,9 +582,6 @@ class TextReporter:
                 self._line(entity.label + ": " + entity.value, stream, indent="  ")
         if review.explanation.review:
             self._line("Review: " + review.explanation.review, stream, indent="  ")
-        if review.explanation.uncertainty and review.explanation.uncertainty not in shown_notes:
-            shown_notes.add(review.explanation.uncertainty)
-            self._line("Note: " + review.explanation.uncertainty, stream, indent="  ", style="dim")
         self._line("Rule: " + ", ".join(review.rules), stream, indent="  ", style="dim")
 
     def _render_limits(
@@ -674,7 +668,7 @@ class TextReporter:
             )
         help_text = explanation.review or rule_definition(rules[0]).help
         self._detail("Help: " + help_text, stream)
-        if detailed and explanation.uncertainty:
+        if self.is_debug and explanation.uncertainty:
             self._detail("Note: " + explanation.uncertainty, stream)
         if detailed and (group.entities or len(group.findings) > 1):
             print(file=stream)
@@ -710,9 +704,10 @@ class TextReporter:
                     )
             if not detailed and len(locations) > 2:
                 self._detail(f"Note: {len(locations) - 2} more locations; --view detailed.", stream)
-            self._detail(
-                "Note: Source excerpt unavailable; inspect the reported declarations.", stream
-            )
+            if self.is_debug:
+                self._detail(
+                    "Note: Source excerpt unavailable; inspect the reported declarations.", stream
+                )
         if len(group.findings) > 1:
             self._detail(
                 f"Occurrences: {len(group.findings)} findings in this investigation group",
@@ -724,7 +719,7 @@ class TextReporter:
                 Text.assemble(
                     *(
                         (part.text, "bold bright_red" if part.emphasis else "")
-                        for part in finding_message(finding, detailed=detailed)
+                        for part in finding_message(finding, detailed=detailed, raw=self.is_debug)
                     )
                 ),
                 stream,
