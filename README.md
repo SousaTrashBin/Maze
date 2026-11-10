@@ -20,6 +20,8 @@ Without `--output`, MAZE creates a unique `maze-reports-*` directory in system t
 
 The command writes `report.json`, `report.txt` and `summary.md`. JSON retains the complete results, coverage, three pillar reports and decision. Use `--view overview|detailed|debug` to select presentation detail. `--no-color` disables terminal colors.
 
+Analysis uses up to four analyzer workers, bounded by available CPUs; `MAZE_ANALYZER_WORKERS=1` selects serial execution. `--view debug` also saves step and tool timings under the report directory's `performance/` folder. See [performance diagnostics](examples/development/performance.md) for timing controls and measurement limits.
+
 All 21 logical checks run by default. They cover cross-service contracts and communication, graph and shared-resource evidence, OpenAPI/protobuf/JSON validation and layering review, CI/gateway/health declarations, and MARS-inspired Java relative-size candidates. There is no check-selection switch. These are bounded static observations, not proof of runtime correctness or energy efficiency.
 
 The [declaration and size checks](examples/integrations/README.md#supporting-declaration-and-size-checks) report bounded review evidence. Missing local CI/gateway declarations and absent or disabled selected-container health declarations are warnings, not proof of architectural or runtime failure. Java size candidates require a complete measured population and expose their inputs and fixed thresholds.

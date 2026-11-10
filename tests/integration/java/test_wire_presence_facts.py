@@ -75,7 +75,7 @@ class WirePresenceFactTests(unittest.IsolatedAsyncioTestCase):
             prepared = await prepare(source)
             shutil.rmtree(source)
             with patch(
-                "orchestrator.core.java.extraction.run_tool",
+                "orchestrator.core.java.extraction.run_tool_batch",
                 side_effect=AssertionError("No source re-extraction"),
             ):
                 report = await analyze(prepared, Pillar.LOGICAL)

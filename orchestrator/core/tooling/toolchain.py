@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import subprocess
+import tempfile
 from importlib.metadata import version
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from orchestrator.core.tooling.execution import (
     Execution,
     ValidatedTool,
     analyzer_slot,
+    execution_scope,
+    ordered_map,
 )
 from orchestrator.core.tooling.java_helpers import java_helper
 from orchestrator.core.tooling.process import capture
@@ -140,11 +143,18 @@ def verify_tools(execution: Execution) -> None:
 
 
 async def run_tool(
-    name: str, *args: str, accepted: tuple[int, ...] = (0,), cwd: Path | None = None
+    name: str,
+    *args: str,
+    accepted: tuple[int, ...] = (0,),
+    cwd: Path | None = None,
+    timeout: float | None = None,
 ) -> bytes:
     async with analyzer_slot(name):
         returncode, stdout = await capture(
-            *tool_command(name), *args, timeout=TIMEOUT_SECONDS, cwd=cwd
+            *tool_command(name),
+            *args,
+            timeout=TIMEOUT_SECONDS if timeout is None else timeout,
+            cwd=cwd,
         )
         if returncode not in accepted:
             raise ScanError(f"{name} failed with exit code {returncode}; analysis is incomplete.")
@@ -153,6 +163,43 @@ async def run_tool(
                 f"{name} failed without structured diagnostics; analysis is incomplete."
             )
         return stdout
+
+
+async def run_tool_batch(name: str, jobs: tuple[tuple[str, ...], ...]) -> tuple[bytes, ...]:
+    """Reuse a JVM within each worker while retaining each job's complete output."""
+    if not jobs:
+        return ()
+
+    async def run(batch: tuple[tuple[str, ...], ...]) -> tuple[bytes, ...]:
+        with tempfile.TemporaryDirectory(prefix=f"maze-{name}-batch-") as temporary:
+            request = Path(temporary) / "jobs.json"
+            request.write_text(json.dumps(batch))
+            payload = await run_tool(
+                name,
+                "--batch",
+                str(request),
+                cwd=request.parent,
+                timeout=TIMEOUT_SECONDS * len(batch),
+            )
+        try:
+            results = json.loads(payload)
+            if (
+                not isinstance(results, list)
+                or len(results) != len(batch)
+                or any(not isinstance(item, dict) for item in results)
+            ):
+                raise ValueError("Unexpected batch result inventory")
+        except ValueError as exc:
+            raise ScanError(f"{name} returned an invalid or incomplete batch.") from exc
+        return tuple(json.dumps(item).encode() for item in results)
+
+    with execution_scope() as execution:
+        workers = min(execution.workers or 1, len(jobs))
+        batches = await ordered_map(run, tuple(jobs[i::workers] for i in range(workers)))
+    results = [b""] * len(jobs)
+    for i, batch in enumerate(batches):
+        results[i::workers] = batch
+    return tuple(results)
 
 
 def tool_versions() -> tuple[tuple[str, str], ...]:

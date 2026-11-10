@@ -200,7 +200,7 @@ public class Resource {
                     side_effect=AssertionError("Reuse provider evidence"),
                 ),
                 patch(
-                    "orchestrator.core.java.extraction.run_tool",
+                    "orchestrator.core.java.extraction.run_tool_batch",
                     side_effect=AssertionError("Reuse native facts"),
                 ),
             ):
