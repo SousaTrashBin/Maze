@@ -164,3 +164,30 @@ class ServiceDiscoveryTests(unittest.TestCase):
             )
             self.assertEqual(project_inventory(candidate).modules[0].framework_version, "3.6.0")
             self.assertEqual(current.modules[0].framework_version, "3.4.1")
+
+
+class SourceBackedDiscoveryTests(unittest.TestCase):
+    def test_cached_non_jvm_roots_use_local_build_evidence(self):
+        from orchestrator.core.analysis.cache import ExtractionCache
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, entry in (
+                ("voucher", "server.py"),
+                ("avatar", "app.py"),
+                ("news", "src/main.go"),
+            ):
+                source = root / name / entry
+                source.parent.mkdir(parents=True)
+                source.write_text("")
+                (root / name / "Dockerfile").write_text("FROM scratch\n")
+            dashboard = root / "dashboard"
+            dashboard.mkdir()
+            (dashboard / "nginx.conf").write_text("events {}")
+            (dashboard / "Dockerfile").write_text("FROM nginx\nCOPY nginx.conf /etc/nginx/\n")
+            (root / "unused").mkdir()
+            (root / "unused/Dockerfile").write_text("FROM nginx\n")
+            self.assertEqual(
+                {s.root for s in discover_services(root, cache=ExtractionCache(root.resolve()))},
+                {"voucher", "avatar", "news", "dashboard"},
+            )

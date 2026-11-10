@@ -18,6 +18,7 @@ from orchestrator.core.communication.topology import ServiceCall
 from orchestrator.core.discovery.maven import MavenDependency
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.java.models import (
+    HttpReceiverKind,
     JavaController,
     JavaEndpoint,
     JavaLoopCall,
@@ -46,6 +47,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
             "GET",
             "/missing",
             response_kind=JavaResponseKind.CALL,
+            receiver=HttpReceiverKind.SUPPORTED,
             call_name="getForObject",
         )
         endpoint = JavaEndpoint(
@@ -547,11 +549,13 @@ class CaptureAvailabilityTests(unittest.IsolatedAsyncioTestCase):
                 },
             )
             self.assertEqual([g.file for g in model.coverage], ["pom.xml"])
+            self.assertTrue(model.extraction_failure)
             self.assertTrue(model.provider_failure)
             self.assertTrue(model.topology_failure)
             self.assertTrue(model.buf_failure)
             report = await analyze(model, Pillar.LOGICAL)
             self.assertIs(report.status, PillarStatus.INCOMPLETE)
+            self.assertTrue(all(row.failure_reason for row in report.analysis.results))
             self.assertNotIn("private-secret", json.dumps(report.to_dict()))
             import asyncio
 
@@ -566,8 +570,8 @@ class CaptureAvailabilityTests(unittest.IsolatedAsyncioTestCase):
                 "orchestrator.pipeline.ingestion._extract_facts",
                 new=AsyncMock(side_effect=ValueError("independent failure")),
             ):
-                with self.assertRaisesRegex(ValueError, "independent failure"):
-                    await build_application_model(source)
+                model = await build_application_model(source)
+            self.assertEqual(model.extraction_failure, "Extraction failed (ValueError).")
 
 
 class CapturedProtoTests(unittest.TestCase):

@@ -1,13 +1,15 @@
 """One captured source inventory supplies all independent analysis pillars."""
 
 import hashlib
+import re
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from orchestrator.core.analysis.basis import source_limitations
 from orchestrator.core.analysis.cache import ExtractionCache
-from orchestrator.core.analysis.probes import local_probe_lines
+from orchestrator.core.analysis.probes import container_image_lines, local_probe_lines
 from orchestrator.core.analysis.proto_declarations import ProtoDeclarations
 from orchestrator.core.application import (
     ApplicationModel,
@@ -17,6 +19,7 @@ from orchestrator.core.application import (
 )
 from orchestrator.core.capture import CapturedInputs, _inventory, capture
 from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
+from orchestrator.core.communication.python_http import python_http
 from orchestrator.core.communication.topology import extract_topology
 from orchestrator.core.contracts.buf import BufFacts, extract_buf
 from orchestrator.core.contracts.generation import (
@@ -31,6 +34,10 @@ from orchestrator.core.contracts.protobuf import ProtoBundle, extract_protobuf
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.config import CONFIG_NAMES, read_config
+from orchestrator.core.discovery.configuration_destinations import (
+    configuration_destinations,
+    literal_endpoint,
+)
 from orchestrator.core.discovery.deployment import (
     DeploymentContext,
     ServiceContext,
@@ -42,10 +49,13 @@ from orchestrator.core.discovery.maven import projects
 from orchestrator.core.discovery.services import Service, discover_services, owner
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.inputs import source_inputs
-from orchestrator.core.java.models import JavaEndpoint
+from orchestrator.core.java.models import HttpReceiverKind, JavaEndpoint, JavaHttpDestination
 from orchestrator.core.persistence.databases import extract_databases
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
-from orchestrator.core.source import rule_path
+from orchestrator.core.results import Severity, Violation
+from orchestrator.core.rules import RuleId
+from orchestrator.core.source import rule_path, source_excerpt
+from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.execution import (
     CURRENT_EXECUTION,
     Execution,
@@ -56,6 +66,12 @@ from orchestrator.core.tooling.semgrep import run_semgrep_many
 from orchestrator.core.tooling.toolchain import tool_versions, verify_tools
 
 RULES = ("infra-rules.yml", "persistency-rules.yml")
+
+
+def _failure_reason(stage: str, exc: Exception) -> str:
+    # ScanError adapters sanitize diagnostics; parser exceptions may contain credentials.
+    reason = f"{stage} failed ({type(exc).__name__})"
+    return f"{reason}: {exc}" if isinstance(exc, ScanError) else reason + "."
 
 
 def rules_fingerprint() -> str:
@@ -259,7 +275,7 @@ async def _provider_contracts(
             root, services, cache=cache, manifest=generation_input, requests=requests
         )
     except Exception as exc:
-        provider_failure = f"Provider extraction failed ({type(exc).__name__}): {exc}"
+        provider_failure = _failure_reason("Provider extraction", exc)
     # Acquisition owns these obligations for both captures; selection only forwards them.
     contract_coverage = (
         *repository.coverage,
@@ -281,9 +297,7 @@ async def _buf_facts(root: Path, services: tuple[Service, ...]) -> tuple[BufFact
     try:
         buf = await extract_buf(root, services)
     except Exception as exc:
-        buf_failure = (
-            f"Protobuf extraction failed ({type(exc).__name__}); compatibility is unavailable."
-        )
+        buf_failure = _failure_reason("Protobuf extraction", exc)
         buf = BufFacts(coverage=(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, buf_failure),))
     return buf, buf_failure
 
@@ -320,11 +334,7 @@ async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFa
             buf_failure,
         )
     except Exception as exc:
-        if not captured.coverage:
-            raise
-        failure = (
-            f"Extraction failed ({type(exc).__name__}); captured inputs include unusable text."
-        )
+        failure = _failure_reason("Extraction", exc)
         facts = _BaselineFacts(ingestion_failures=(failure,), buf_failure=failure)
     return replace(
         facts,
@@ -393,11 +403,13 @@ async def _extract_facts(
     findings = cache.scans["infra-rules.yml"].findings
     probe_lines = {
         relative: local_probe_lines(relative, source_files.get(relative, ""))
+        | container_image_lines(relative, source_files.get(relative, ""))
         for relative in dict.fromkeys(f.path.relative_to(root).as_posix() for f in findings)
     }
     for finding in findings:
         relative = finding.path.relative_to(root).as_posix()
-        if finding.line in probe_lines[relative]:
+        # Java endpoint evidence must come from a qualified outbound HTTP site.
+        if relative.endswith(".java") or finding.line in probe_lines[relative]:
             continue
         violation = finding.to_violation(relative_to=root)
         hardcoded.append(
@@ -412,6 +424,111 @@ async def _extract_facts(
                     title=violation.issue,
                     category=violation.rule_id or "infra.hardcoded_endpoints",
                     entities=(ReportEntity("Source", f"{relative}:{finding.line}"),),
+                ),
+            )
+        )
+    destinations = set()
+    for call in java.http_calls:
+        if call.receiver not in {HttpReceiverKind.SUPPORTED, HttpReceiverKind.WEBCLIENT}:
+            continue
+        for evidence in (
+            call.destinations
+            or (JavaHttpDestination(call.destination, "proven", False, call.line),)
+            if call.destination
+            else call.destinations
+        ):
+            value = evidence.value
+            # Only a complete literal authority is evidence; a dynamic path may remain unknown.
+            if not re.match(r"^https?://[A-Za-z0-9_.-]+:[0-9]+(?:[/?#]|$)", value):
+                continue
+            try:
+                endpoint_url = urlsplit(value)
+                port = endpoint_url.port
+            except ValueError:
+                continue
+            if port is None:
+                continue
+            destination = f"{endpoint_url.scheme}://{endpoint_url.hostname}:{port}"
+            identity = (call.file, str(call.line), str(call.column), destination, evidence.kind)
+            if identity in destinations:
+                continue
+            destinations.add(identity)
+            content = source_files[call.file].splitlines()[call.line - 1].strip()
+            issue = (
+                f"Initializer destination coupling candidate: outbound HTTP call may use {destination}; mutable field value is unproven."
+                if evidence.kind == "initializer_candidate"
+                else f"Hardcoded destination coupling: outbound HTTP call uses {destination}."
+            )
+            hardcoded.append(
+                Violation(
+                    severity=Severity.WARNING,
+                    file=call.file,
+                    line_number=call.line,
+                    line_content=content,
+                    issue=issue,
+                    rule_id=RuleId.HARDCODED_ENDPOINT,
+                    presentation=FindingPresentation(
+                        identity=identity,
+                        title=issue,
+                        category=RuleId.HARDCODED_ENDPOINT,
+                        entities=(ReportEntity("Destination", destination),),
+                        sources=(
+                            *source_excerpt(source_files, call.file, call.line),
+                            *(
+                                source_excerpt(
+                                    source_files,
+                                    call.file,
+                                    evidence.line,
+                                    "mutable initializer candidate",
+                                )
+                                if evidence.kind == "initializer_candidate"
+                                and evidence.line != call.line
+                                else ()
+                            ),
+                        ),
+                    ),
+                )
+            )
+    configuration_evidence = configuration_destinations(source_files, services)
+    python_evidence = python_http(source_files, services)
+    endpoint_evidence = (*configuration_evidence.destinations, *python_evidence.destinations)
+    semantic_sites = {(d.file, d.line) for d in endpoint_evidence}
+    hardcoded = [v for v in hardcoded if (str(v.file), v.line_number) not in semantic_sites]
+    for endpoint in endpoint_evidence:
+        endpoint_destination = literal_endpoint(endpoint.value)
+        assert endpoint_destination is not None
+        identity = (
+            endpoint.file,
+            str(endpoint.line),
+            str(endpoint.column),
+            endpoint_destination,
+            endpoint.kind,
+        )
+        if identity in destinations:
+            continue
+        destinations.add(identity)
+        detail = (
+            "urllib request destination; Python provider/payload contracts remain unsupported"
+            if endpoint.kind == "python-urllib-call"
+            else "routing/configuration evidence does not establish an application call"
+        )
+        issue = f"Hardcoded destination coupling: {endpoint.kind} uses {endpoint_destination}; {detail}."
+        hardcoded.append(
+            Violation(
+                severity=Severity.WARNING,
+                file=endpoint.file,
+                line_number=endpoint.line,
+                line_content=source_files[endpoint.file].splitlines()[endpoint.line - 1].strip(),
+                issue=issue,
+                rule_id=RuleId.HARDCODED_ENDPOINT,
+                presentation=FindingPresentation(
+                    identity=identity,
+                    title=issue,
+                    category=RuleId.HARDCODED_ENDPOINT,
+                    entities=(ReportEntity("Destination", endpoint_destination),),
+                    sources=source_excerpt(
+                        source_files, endpoint.file, endpoint.line, endpoint.source or ""
+                    ),
                 ),
             )
         )
@@ -449,6 +566,7 @@ async def _extract_facts(
         configuration=configuration,
         databases=databases,
         hardcoded_endpoints=tuple(hardcoded),
+        endpoint_coverage=(*configuration_evidence.coverage, *python_evidence.coverage),
         provider_endpoints=_provider_endpoints(cache),
         java=java,
         proto_declarations=tuple(declarations),
@@ -474,11 +592,7 @@ async def _extract(
     try:
         model = await _extract_facts(root, captured, deployment)
     except Exception as exc:
-        if not captured.coverage:
-            raise
-        failure = (
-            f"Extraction failed ({type(exc).__name__}); captured inputs include unusable text."
-        )
+        failure = _failure_reason("Extraction", exc)
         model = ApplicationModel(
             services=(),
             calls=(),
@@ -496,6 +610,7 @@ async def _extract(
             provider_failure=failure,
             topology_failure=failure,
             buf_failure=failure,
+            extraction_failure=failure,
             ingestion_failures=(failure,),
         )
     return replace(
@@ -543,6 +658,8 @@ async def build_application_model(
         root = Path(temporary).resolve() / "candidate"
         root.mkdir()
         current.materialize(root)
+        if selected is not None:
+            load_context(root, root / selected)
         model = await _extract(root, current, selected)
         if previous is not None:
             old_root = Path(temporary).resolve() / "baseline"

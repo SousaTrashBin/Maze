@@ -24,6 +24,40 @@ from tests.support.ingestion import captured_model
 
 
 class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_source_bound_python_and_routing_evidence_reaches_reports(self):
+        from orchestrator.core.capabilities import CapabilityStatus
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            root = Path(directory)
+            (root / "voucher").mkdir()
+            (root / "voucher/requirements.txt").write_text("tornado\n")
+            (root / "voucher/server.py").write_text(
+                'import urllib.request as http\ndef call(branch):\n url = "http://orders:8080/items" if branch else "http://other:8081/items"\n http.urlopen(http.Request(url))\n'
+            )
+            (root / "ui").mkdir()
+            (root / "ui/Dockerfile").write_text(
+                "FROM nginx\nCOPY nginx.conf /etc/nginx/nginx.conf\n"
+            )
+            (root / "ui/nginx.conf").write_text(
+                "proxy_pass http://orders:8080;\nproxy_pass http://orders:8080;\n"
+            )
+            (root / "pod.yaml").write_text(
+                "kind: Pod\nspec: {containers: [{name: worker, image: 'registry:5000/image', env: [{name: URL, value: 'http://logging:9200'}]}]}\n"
+            )
+            model = await captured_model(root)
+            self.assertIsNone(model.extraction_failure)
+            self.assertEqual({s.root for s in model.services}, {"voucher", "ui"})
+            result = await HardcodedEndpointsValidator().validate(model)
+            self.assertEqual(len(result.violations), 5)
+            self.assertEqual(len({v.presentation.identity for v in result.violations}), 5)
+            self.assertFalse(
+                any(c.file.name in {"server.py", "nginx.conf", "pod.yaml"} for c in model.calls)
+            )
+            self.assertTrue(
+                all(c.status is CapabilityStatus.UNSUPPORTED for c in model.rest.capabilities)
+            )
+            self.assertTrue(result.coverage)
+
     async def test_repeated_endpoint_declarations_group_without_dropping_locations(self) -> None:
         require_semgrep()
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
@@ -47,6 +81,55 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 sorted(len(group.findings) for group in issue_groups(AnalysisReport((distinct,)))),
                 [1, 2],
+            )
+
+    async def test_image_fields_are_not_endpoints_but_adjacent_configuration_is(self):
+        require_semgrep()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            root = Path(directory)
+            (root / "compose.yaml").write_text(
+                "services:\n  app:\n    image: '10.1.2.3:5000/team/app'\n"
+                "    environment:\n      ENDPOINT: http://10.1.2.3:9000/api\n"
+                "  worker:\n    image: 10.1.2.3:5000/team/worker\n"
+            )
+            (root / "deployment.yaml").write_text(
+                "apiVersion: apps/v1\nkind: Deployment\nspec:\n  template:\n    spec:\n"
+                '      containers:\n      - name: app\n        "image": "10.1.2.3:5000/team/app"\n'
+                "        env:\n        - name: ENDPOINT\n          value: http://localhost:9000/api\n"
+            )
+            result = await HardcodedEndpointsValidator().validate(await captured_model(root))
+            self.assertEqual(len(result.violations), 2)
+            self.assertTrue(all("image" not in f.line_content for f in result.violations))
+            self.assertEqual(
+                {f.file for f in result.violations}, {"compose.yaml", "deployment.yaml"}
+            )
+
+    async def test_container_image_semantics_preserve_other_image_endpoints_and_flow_siblings(self):
+        require_semgrep()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            root = Path(directory)
+            (root / "application.yaml").write_text("clients:\n  image: http://10.2.3.4:9000/api\n")
+            (root / "application.properties").write_text("image: http://10.2.3.4:9002/api\n")
+            (root / "compose.yaml").write_text(
+                'services:\n  app: {image: "10.1.2.3:5000/team/app"}\n'
+                '  worker: {image: "10.1.2.3:5000/team/worker", environment: {ENDPOINT: "http://10.2.3.4:9001/api"}}\n'
+            )
+            (root / "deployment.yaml").write_text(
+                "apiVersion: apps/v1\nkind: Deployment\nspec:\n  template:\n    spec:\n"
+                '      containers:\n      - {name: app, image: "10.1.2.3:5000/team/app"}\n'
+                '      - {name: worker, image: "10.1.2.3:5000/team/worker", env: [{name: ENDPOINT, value: "http://10.2.3.4:9003/api"}]}\n'
+            )
+            model = await captured_model(root)
+            self.assertIsNone(model.extraction_failure)
+            result = await HardcodedEndpointsValidator().validate(model)
+            self.assertEqual(
+                sorted((f.file, f.line_number) for f in result.violations),
+                [
+                    ("application.properties", 1),
+                    ("application.yaml", 2),
+                    ("compose.yaml", 3),
+                    ("deployment.yaml", 8),
+                ],
             )
 
     def test_legacy_root_services_preserve_ownership_and_source_locations(self) -> None:

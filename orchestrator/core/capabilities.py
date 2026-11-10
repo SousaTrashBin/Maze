@@ -48,6 +48,7 @@ class ExtractionCapability:
 
 _SOURCE_LANGUAGES = {
     ".java": "Java",
+    ".conf": "Nginx",
     ".kt": "Kotlin",
     ".scala": "Scala",
     ".py": "Python",
@@ -92,6 +93,8 @@ def extraction_capabilities(
         relative = file.relative_to(target)
         if any(part in IGNORED or part.startswith(".") for part in relative.parts[:-1]):
             continue
+        if file.suffix == ".conf" and "proxy_pass" not in file.read_text(encoding="utf-8"):
+            continue
         service = owner(relative.as_posix(), services)
         if service is not None:
             sources[service].setdefault(_SOURCE_LANGUAGES[file.suffix], relative.as_posix())
@@ -105,7 +108,11 @@ def extraction_capabilities(
                         CoverageReason.UNSUPPORTED_SOURCE,
                         source_file,
                         1,
-                        f"{language} service source has no HTTP/messaging source extractor; cross-service calls and payloads are not checked.",
+                        "Python has bounded urllib destination evidence only; provider, payload, API-versioning and messaging adapters are unsupported."
+                        if language == "Python"
+                        else "Nginx has bounded proxy_pass destination evidence only; provider, payload, API-versioning and messaging adapters are unsupported."
+                        if language == "Nginx"
+                        else f"{language} service source has no HTTP/messaging source extractor; cross-service providers, calls, payloads and API versioning are not checked.",
                     )
                 )
         status = (
@@ -118,9 +125,9 @@ def extraction_capabilities(
         detail = (
             "Spring/Quarkus Java HTTP and Kafka declarations are modeled within documented bounds; unsupported constructs may remain."
             if status is CapabilityStatus.BOUNDED
-            else f"No adapter models {', '.join(sorted(languages))} source calls or payloads."
+            else f"No contract/provider/payload/API-versioning/messaging adapter models {', '.join(sorted(languages))}; Python urllib endpoint evidence, when present, does not imply contract support."
             if languages
-            else "No supported source files were found; configuration-only dependencies may still be analyzed."
+            else "No supported source files were found; provider, payload, API-versioning and messaging adapters are unavailable; configuration-only dependencies may still be analyzed."
         )
         for check_id in EXTRACTION_CHECK_IDS:
             capabilities.append(

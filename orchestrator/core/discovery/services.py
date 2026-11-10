@@ -6,6 +6,7 @@ from pathlib import Path
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.discovery.compose import read_compose
+from orchestrator.core.discovery.dockerfile import read_dockerfile
 
 IGNORED = frozenset(
     {
@@ -83,14 +84,23 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
                 )
                 if packaging:
                     roots.add(directory)
-            elif marker == "requirements.txt" and (directory / "main.py").is_file():
-                roots.add(directory)
-            elif (
-                marker == "Dockerfile"
-                and not same_root
-                and ((directory / "src").is_dir() or any(directory.glob("*.py")))
+            elif marker == "requirements.txt" and any(
+                (directory / entry).is_file() for entry in ("main.py", "app.py", "server.py")
             ):
                 roots.add(directory)
+            elif marker == "Dockerfile":
+                source_backed = (
+                    (directory / "src").is_dir()
+                    or any(directory.glob("*.py"))
+                    or any(directory.glob("*.go"))
+                )
+                recipe = read_dockerfile(target, path)
+                configuration_backed = any(
+                    copy.source.endswith(".conf") and (target / copy.source).is_file()
+                    for copy in recipe.copies
+                )
+                if source_backed or configuration_backed:
+                    roots.add(directory)
     if not roots and (target / "src").is_dir() and not (target / "pyproject.toml").is_file():
         roots.add(target)
     selection = cache.deployment_context if cache is not None else None

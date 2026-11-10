@@ -246,7 +246,7 @@ def read_dockerfile(
                 target = destination
                 if not is_directory and tokens[-1].endswith("/"):
                     target = posixpath.join(destination, posixpath.basename(source))
-                elif not is_directory and not destination.endswith(".jar"):
+                elif not is_directory and not destination.endswith((".jar", ".conf")):
                     stage.artifact_limits.append("dockerfile_copy_unresolved")
                     continue
                 stage.copies.extend(ArtifactCopy(s, target, is_directory) for s in sources)

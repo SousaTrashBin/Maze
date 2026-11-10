@@ -91,6 +91,7 @@ class ApplicationModel:
     configuration: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     databases: DatabaseExtraction = DatabaseExtraction((), ())
     hardcoded_endpoints: tuple[Violation, ...] = ()
+    endpoint_coverage: tuple[CoverageIssue, ...] = ()
     provider_endpoints: tuple[JavaEndpoint, ...] = ()
     java: JavaFacts = JavaFacts()
     proto_declarations: tuple[ProtoDeclarationFact, ...] = ()
@@ -99,6 +100,7 @@ class ApplicationModel:
     provider_failure: str | None = None
     buf_failure: str | None = None
     topology_failure: str | None = None
+    extraction_failure: str | None = None
     ingestion_failures: tuple[str, ...] = ()
     application_inventory: tuple[BuildModule, ...] = ()
     source_fingerprint: str = ""
