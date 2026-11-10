@@ -108,6 +108,7 @@ def load_layers(root: Path, paths: tuple[Path, ...]) -> tuple[ComposeLayer, ...]
                     "command",
                     "entrypoint",
                     "working_dir",
+                    "healthcheck",
                 ):
                     if key in declaration:
                         declaration[key] = project(declaration[key], str(name) + "." + key)
@@ -168,6 +169,10 @@ def merge_layers(layers: tuple[ComposeLayer, ...]) -> dict[str, Any]:
             }:
                 raise ValueError("Unsupported Compose service override fields")
             merged = base | declaration
+            if isinstance(base.get("healthcheck"), dict) and isinstance(
+                declaration.get("healthcheck"), dict
+            ):
+                merged["healthcheck"] = base["healthcheck"] | declaration["healthcheck"]
             if "environment" in declaration:
                 merged["environment"] = _environment(base.get("environment")) | _environment(
                     declaration["environment"]

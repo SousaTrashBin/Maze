@@ -11,6 +11,7 @@ from typing import Any
 from orchestrator.core.discovery.compose_environment import interpolate
 from orchestrator.core.discovery.container_launch import java_launch, launch_tokens
 from orchestrator.core.discovery.dockerfile_artifacts import ArtifactCopy, copied_sources
+from orchestrator.core.discovery.health import HealthCheck, HealthState, compose_health
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +24,7 @@ class DockerfileFacts:
     copies: tuple[ArtifactCopy, ...] = ()
     artifact_limits: tuple[str, ...] = ()
     configuration_limits: tuple[str, ...] = ()
+    health: HealthCheck = HealthCheck()
 
 
 @dataclass(slots=True)
@@ -36,6 +38,7 @@ class _Stage:
     copies: list[ArtifactCopy] = field(default_factory=list)
     artifact_limits: list[str] = field(default_factory=list)
     configuration_limits: list[str] = field(default_factory=list)
+    health: HealthCheck = HealthCheck()
 
 
 def build_arguments(value: Any) -> dict[str, str | None]:
@@ -101,7 +104,7 @@ def read_dockerfile(
     stage: _Stage | None = None
     alias: str | None = None
     stage_count = 0
-    for line in re.sub(r"\\\r?\n", " ", text).splitlines():
+    for number, line in enumerate(re.sub(r"\\\r?\n", " ", text).splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -128,12 +131,18 @@ def read_dockerfile(
                     list(inherited.copies),
                     list(inherited.artifact_limits),
                     list(inherited.configuration_limits),
+                    inherited.health,
                 )
                 if inherited
                 else _Stage({}, {}, [])
             )
             if base is None:
                 stage.limits.append("dockerfile_base")
+            if not inherited:
+                stage.health = HealthCheck(
+                    HealthState.ABSENT if base == "scratch" else HealthState.UNKNOWN,
+                    path.relative_to(root).as_posix(),
+                )
             stages[str(stage_count)] = stage
             stage_count += 1
             alias = None
@@ -255,6 +264,27 @@ def read_dockerfile(
                 stage.copies.extend(ArtifactCopy(s, target, is_directory) for s in sources)
                 if len(stage.copies) > 4096:
                     raise ValueError("Dockerfile COPY lineage exceeds supported size")
+        elif instruction == "HEALTHCHECK" and stage is not None:
+            file = path.relative_to(root).as_posix()
+            location = 0 if re.search(r"\\\r?\n", text) else number
+            if value == "NONE":
+                stage.health = HealthCheck(HealthState.DISABLED, file, location)
+            else:
+                match = re.fullmatch(r"(?:--[\w-]+=[^\s]+\s+)*CMD\s+(.+)", value)
+                test: str | list[Any] | None = None
+                if match:
+                    command = match[1]
+                    try:
+                        if command.startswith("["):
+                            raw = json.loads(command)
+                            test = ["CMD", *raw] if isinstance(raw, list) else None
+                        else:
+                            test = command
+                    except ValueError:
+                        test = None
+                stage.health = compose_health(
+                    {"test": test} if test is not None else None, HealthCheck(), file, location
+                )
         elif instruction == "RUN" and stage is not None:
             stage.configuration_limits.append("dockerfile_configuration_mutation")
         elif instruction == "ADD" and stage is not None:
@@ -287,4 +317,5 @@ def read_dockerfile(
         tuple(stage.copies),
         tuple(sorted(set(stage.artifact_limits))),
         tuple(sorted(set(stage.configuration_limits))),
+        stage.health,
     )

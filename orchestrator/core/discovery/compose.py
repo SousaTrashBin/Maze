@@ -25,6 +25,7 @@ from orchestrator.core.discovery.dockerfile import (
     read_dockerfile,
 )
 from orchestrator.core.discovery.dockerfile_artifacts import artifact_ownership
+from orchestrator.core.discovery.health import HealthCheck, compose_health
 from orchestrator.core.discovery.image_recipes import image_key, image_recipes
 from orchestrator.core.discovery.quarkus_images import quarkus_images
 from orchestrator.core.presentation import SourceExcerpt
@@ -76,6 +77,7 @@ class ComposeService:
     network_limits: tuple[str, ...] = ()
     deployment_limits: tuple[str, ...] = ()
     startup_dependencies: tuple[str, ...] = ()
+    health: HealthCheck = HealthCheck()
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,6 +425,23 @@ def read_compose(target: Path, *, cache: ExtractionCache | None = None) -> Compo
                 isinstance(name, str) for name in depends_on
             ):
                 raise ValueError("Compose depends_on must name services")
+            health = facts.health if facts else HealthCheck(file=relative.as_posix())
+            if "healthcheck" in declaration:
+                health_file = next(
+                    (
+                        layer.file
+                        for layer in reversed(layers)
+                        if "healthcheck" in (layer.data.get("services", layer.data).get(name) or {})
+                    ),
+                    relative.as_posix(),
+                )
+                health = compose_health(declaration["healthcheck"], health, health_file)
+                if any(
+                    field.startswith(name + ".healthcheck")
+                    for layer in layers
+                    for field in layer.unresolved_fields
+                ):
+                    health = HealthCheck(file=health_file)
             services.append(
                 ComposeService(
                     name,
@@ -464,6 +483,7 @@ def read_compose(target: Path, *, cache: ExtractionCache | None = None) -> Compo
                     if build_root is not None
                     else None,
                     dockerfile=docker_inputs[0] if docker_inputs else None,
+                    health=health,
                     configuration_limits=docker_limits
                     + tuple(
                         key

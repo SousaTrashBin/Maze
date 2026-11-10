@@ -25,6 +25,7 @@ from orchestrator.core.discovery.dockerfile import (
     read_dockerfile,
 )
 from orchestrator.core.discovery.dockerfile_artifacts import artifact_ownership
+from orchestrator.core.discovery.health import HealthCheck, container_probes
 from orchestrator.core.discovery.image_recipes import image_key, image_recipes
 from orchestrator.core.discovery.kubernetes_ingress import KubernetesIngressRoute, ingress_routes
 from orchestrator.core.discovery.kubernetes_mounts import (
@@ -63,6 +64,7 @@ class KubernetesWorkload:
     mounts: tuple[ConfigurationMount, ...] = ()
     environment_unknown_prefixes: tuple[str, ...] = ()
     working_directory: str | None = None
+    health: tuple[HealthCheck, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -467,6 +469,7 @@ def read_kubernetes(
                     mounts,
                     unknown_prefixes,
                     directory,
+                    container_probes(container, resource.file),
                 )
             )
     services = []
