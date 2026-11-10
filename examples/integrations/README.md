@@ -37,7 +37,8 @@ These hand-authored fragments are regression evidence. They do not establish
 representative accuracy, runtime correctness, energy estimates, or a performance
 ranking. Dynamic ground-truth collection is maintained outside this repository.
 
-Direct resilience extraction remains deferred research capability, not an extra
-logical check or gate. The repository list and OTel collector under
+Version-bounded direct resilience extraction feeds the model-only core check.
+Both timeout and circuit breaker must be proven absent for a warning; unknown
+versions, configuration, annotations and transports retain coverage. The repository list and OTel collector under
 [examples/evaluation](../evaluation/) are retained provenance outside normal
 scanning; MAZE does not fetch those repositories or start trace collection.
