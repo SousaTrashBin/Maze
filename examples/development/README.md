@@ -22,7 +22,7 @@ There are no path-based validator compatibility interfaces, prepared-model repla
 
 ## Model authority and preservation
 
-The authority map below distinguishes raw source evidence from normalized application facts. Preserve these distinctions when adding or removing model fields.
+The [field authority table](../../docs/refactor/REFACTOR_PLAN.md#stored-applicationmodel-field-authority-p03-01-2026-11-01) classifies all 37 currently stored ApplicationModel fields. Keep it current under the assigned model task; do not delete a fact because its name resembles another representation.
 
 | Representation | Authority | Preserve the distinction |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ The authority map below distinguishes raw source evidence from normalized applic
 | ServiceCall / DeploymentContext / ArchitectureExtraction | Possible application calls / selected static context / retained engine relationship evidence | Deployment, storage and unqualified engine relationships do not automatically become call edges. |
 | Failures / coverage / identity | Completion truth / bounded support / captured source-rule-tool provenance | A clean independent check cannot conceal failed ingestion, and repeated independent gaps must not be blindly deduplicated. |
 
-`java`, `java_inputs` and `protobuf` currently have retained evidence/test uses rather than direct pillar readers; preserve them until an explicitly assigned change establishes their disposition. P03-05 removed normal resilience acquisition/storage; standalone source-only helpers and dedicated research tests remain available. Default/supporting checks do not claim resilience analysis, and security/energy remain unavailable placeholders. P07-03 removed disconnected source-link discovery and remote URL metadata. Source paths/excerpts remain readable; optional Git metadata is limited to revision provenance.
+`java`, `java_inputs` and `protobuf` currently have retained evidence/test uses rather than direct pillar readers; preserve them until an explicitly assigned change establishes their disposition. Candidate ingestion acquires version-bounded Feign/Quarkus resilience once. The model-only core check warns only when response timeout and circuit breaker are both proven absent; unknown clients/configuration retain coverage. Security/energy remain unavailable placeholders. P07-03 removed disconnected source-link discovery and remote URL metadata. Source paths/excerpts remain readable; optional Git metadata is limited to revision provenance.
 
 ApplicationModel copies and freezes source_files, source_hashes, tool_versions and both levels of configuration at construction (P03-02), including dictionaries supplied through caller-owned read-only views. Ingestion supplies source_hashes directly from captured bytes, including inputs without usable text excerpts; hashes do not imply complete analysis. Ingestion owns candidate/baseline contract acquisition coverage; contract_facts forwards the selected stored tuple without synthesizing or deduplicating generation issues (P03-03). Declared-preferred evolution and generated-preferred supported REST keep independent source origins. Baseline ingestion retains independently qualified contracts and Buf descriptors through a private projection (P03-04); Semgrep, application topology and persistence run for the candidate only. Keep canonical JSON strings and independent decode copies; introduce no schema engine or mutable model graph. Pillars and renderers consume finalized facts without discovering files or consulting host environment.
 
@@ -43,5 +43,5 @@ P09-02 removes the unconsumed Python helpers `architecture_from_dict`,
 `verify_binding_agreement`, and `verify_resilience` without aliases or re-exports.
 Keep `parse_engine_output`, source qualification, `verify_architecture` and
 `verify_serializers`: their malformed/forged-evidence controls remain useful.
-Standalone `extract_resilience` and its source-only research tests remain deferred
-capability; this removal adds no normal resilience analysis.
+`extract_resilience` now supplies typed candidate model facts once during ingestion.
+Its bounded source tests remain; validators never reopen target files.
