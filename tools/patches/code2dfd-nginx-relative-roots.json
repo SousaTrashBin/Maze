@@ -1,0 +1,7 @@
+{
+  "file": "technology_specific_extractors/nginx/ngn_entry.py",
+  "before_sha256": "94754744bea89c9ed9ffe0cbc5e9be75594bceb4c91f6ae8d2f517bef230ecfc",
+  "after_sha256": "f8a90ed4f43f85a17073421ce0431a7215912bc61f732b43efcf896cb092a345",
+  "original": "                docker_path = os.path.dirname(results[r][\"path\"])\n                if docker_path and local_repo_path:\n                    docker_path = os.path.relpath(docker_path, start=local_repo_path)",
+  "replacement": "                docker_path = os.path.dirname(results[r][\"path\"]) or \".\"\n                if os.path.isabs(docker_path) and local_repo_path:\n                    docker_path = os.path.relpath(docker_path, start=local_repo_path)"
+}

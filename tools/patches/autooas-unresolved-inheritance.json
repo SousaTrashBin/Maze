@@ -1,0 +1,7 @@
+{
+  "file": "src/main/java/com/github/jrcodeza/schema/generator/ComponentSchemaTransformer.java",
+  "before_sha256": "767e6d8dade88622f0344ae43d64d6178363a088184d1fbbb1786cc856461d3f",
+  "after_sha256": "e89e1b31de56b34712c253c88766eeddb90849d821ddc3711aa3cf40c3fdf604",
+  "original": "                                               CtType<?> superclass, CtType<?> actualClass) {\n        if (schemaGeneratorHelper.isInPackagesToBeScanned(superclass)) {",
+  "replacement": "                                               CtType<?> superclass, CtType<?> actualClass) {\n        // Source-only models cannot supply properties of unavailable ancestors.\n        if (superclass == null) return schema;\n        if (schemaGeneratorHelper.isInPackagesToBeScanned(superclass)) {"
+}

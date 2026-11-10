@@ -83,7 +83,7 @@
     ]
   },
   "code2dfd": {
-    "version": "77aa436524c1034f98b46c4ca06cad559999f66e+maze-resttemplate-endpoints.1",
+    "version": "77aa436524c1034f98b46c4ca06cad559999f66e+maze-source-reliability.2",
     "upstream": "https://github.com/tuhh-softsec/code2DFD",
     "fork": "https://github.com/SousaTrashBin/code2DFD",
     "url": "https://codeload.github.com/SousaTrashBin/code2DFD/tar.gz/77aa436524c1034f98b46c4ca06cad559999f66e",
@@ -92,11 +92,35 @@
       {
         "path": "tools/patches/code2dfd-resttemplate-endpoints.json",
         "sha256": "3c57307c62a2a359ee2cc66267eecdcb6c11b92dfaca6a3a5913a8adef52d828"
+      },
+      {
+        "path": "tools/patches/code2dfd-mapping-comments.json",
+        "sha256": "e9710ee766035c5ad957f42ed2b7d6f4f9df2a9f16afe955d11e628c6c2cf337"
+      },
+      {
+        "path": "tools/patches/code2dfd-oauth-mapping-comments.json",
+        "sha256": "70c51bb210fe951a906634c564d20d77b9b2c537a83c04116bc7eca73f77dc99"
+      },
+      {
+        "path": "tools/patches/code2dfd-docker-node-identity.json",
+        "sha256": "fe86ca5b6314ffb3f32bc5cd25f2a466db408e7012fb4d985639dac2a1de2b82"
+      },
+      {
+        "path": "tools/patches/code2dfd-docker-node-witnesses.json",
+        "sha256": "c06f27e073bc252ea9018b550da01e56034b7b95bd11430780e69d09e48848ef"
+      },
+      {
+        "path": "tools/patches/code2dfd-nginx-relative-roots.json",
+        "sha256": "d9ccd3af897d6030596fb3ec23f4dbb6692314cfbe1550ce13fbda10d8c5f25d"
+      },
+      {
+        "path": "tools/patches/code2dfd-nginx-source-files.json",
+        "sha256": "a04ec51b6cd2d1a6fb618d17df95a3b6aa1571151448e7410b8c224f26396bed"
       }
     ]
   },
   "autooas": {
-    "version": "4ccf5df77471e209733dae1e8be1c674dfceeba5",
+    "version": "4ccf5df77471e209733dae1e8be1c674dfceeba5+maze-source-reliability.2",
     "upstream": "https://github.com/MSA-API-Management/AutoOAS",
     "fork": "https://github.com/SousaTrashBin/AutoOAS",
     "url": "https://codeload.github.com/SousaTrashBin/AutoOAS/tar.gz/4ccf5df77471e209733dae1e8be1c674dfceeba5",
@@ -423,6 +447,15 @@
         "name": "validation-api-2.0.1.Final.jar"
       }
     ],
-    "patches": []
+    "patches": [
+      {
+        "path": "tools/patches/autooas-unresolved-inheritance.json",
+        "sha256": "daf3f2d04b611caa3936227e6602e39d4e13d801fb569e95a68138612e99c614"
+      },
+      {
+        "path": "tools/patches/autooas-inheritance-coverage.json",
+        "sha256": "22f02b83569b70873d99ffea1c3b98c2dc3fdb3c9969b7ca15fd9c0a6b23395a"
+      }
+    ]
   }
 }

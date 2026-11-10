@@ -27,6 +27,69 @@ from tests.support.environment import tool_environment
 
 
 class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_nested_schema_unavailable_ancestor_keeps_localized_coverage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            subject(root)
+            source = root / "spring/src/main/java/example/Payload.java"
+            source.write_text(
+                "package example; public class Payload { public Nested child; "
+                "public static class Nested extends missing.External { public String name; } }"
+            )
+            generated = await generate_autooas(
+                root, ("spring/src/main/java",), "spring", "/", "default"
+            )
+            schemas = json.loads(generated.document)["components"]["schemas"]
+            self.assertIn("child", schemas["Payload"]["properties"])
+            self.assertIn("name", schemas["Nested"]["properties"])
+            self.assertTrue(
+                any(
+                    "Unavailable schema ancestor" in gap
+                    and "Nested" in gap
+                    and "missing.External" in gap
+                    for gap in generated.coverage
+                )
+            )
+
+    async def test_unavailable_schema_ancestors_preserve_owned_fields_and_coverage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            subject(root)
+            for framework in ("spring", "quarkus"):
+                source = root / framework / "src/main/java/example"
+                for variant in ("direct", "recursive", "interface", "local"):
+                    with self.subTest(framework=framework, variant=variant):
+                        (source / "Parent.java").write_text(
+                            "package example; public class Parent"
+                            + (" extends missing.External" if variant == "recursive" else "")
+                            + " { public String id; }\n"
+                        )
+                        (source / "Payload.java").write_text(
+                            "package example; public interface Payload extends missing.External "
+                            "{ String getName(); }\n"
+                            if variant == "interface"
+                            else "package example; public class Payload extends "
+                            + ("missing.External" if variant == "direct" else "Parent")
+                            + " { public String name; }\n"
+                        )
+                        generated = await generate_autooas(
+                            root, (f"{framework}/src/main/java",), framework, "/", "default"
+                        )
+                        document = json.loads(generated.document)
+                        self.assertIn("/items", document["paths"])
+                        schemas = document["components"]["schemas"]
+                        self.assertIn('"name"', json.dumps(schemas["Payload"]))
+                        if variant in {"recursive", "local"}:
+                            self.assertIn("allOf", schemas["Payload"])
+                            self.assertIn("id", schemas["Parent"]["properties"])
+                        coverage = " ".join(generated.coverage)
+                        if variant == "local":
+                            self.assertNotIn("Unavailable schema ancestor", coverage)
+                        else:
+                            self.assertIn("Unavailable schema ancestor", coverage)
+                            self.assertIn("missing.External", coverage)
+            self.assertFalse(list(root.rglob("*.class")))
+
     async def test_installed_provider_preserves_access_ignore_false_and_records(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

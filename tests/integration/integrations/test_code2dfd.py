@@ -22,6 +22,107 @@ from tests.support.environment import require_semgrep, tool_environment
 
 
 class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_same_root_nginx_recipes_keep_distinct_source_witnesses(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            subject(root)
+            (root / "docker-compose.yml").write_text("services: {}\n")
+            frontend = root / "frontend"
+            frontend.mkdir()
+            (frontend / "package.json").write_text('{"name":"frontend"}')
+            recipes = {"Dockerfile", "Dockerfile.dev"}
+            for recipe in recipes:
+                (frontend / recipe).write_text("FROM nginx:stable-alpine\n")
+            facts = await extract_code2dfd(root, discover_services(root))
+            nodes = [n for n in facts.nodes if n.root == "frontend"]
+            self.assertEqual({n.file for n in nodes}, {f"frontend/{r}" for r in recipes})
+            self.assertEqual(len(nodes), 2)
+            self.assertTrue(all(n.service == "frontend" for n in nodes))
+
+    async def test_same_named_nginx_nodes_keep_distinct_docker_ownership(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            subject(root)
+            (root / "docker-compose.yml").write_text("services: {}\n")
+            for name in ("frontend-a", "frontend-b"):
+                directory = root / name
+                directory.mkdir()
+                filename = "Dockerfile" if name == "frontend-a" else "Dockerfile.frontend"
+                (directory / filename).write_text("FROM nginx:stable-alpine\n")
+                if name == "frontend-b":
+                    (directory / "Dockerfile").write_text("FROM busybox\n")
+                (directory / "package.json").write_text(json.dumps({"name": name}))
+            facts = await extract_code2dfd(root, discover_services(root))
+            nodes = [node for node in facts.nodes if node.name == "web-app"]
+            self.assertEqual({node.root for node in nodes}, {"frontend-a", "frontend-b"})
+            self.assertEqual(len(nodes), 2)
+            for node in nodes:
+                self.assertEqual(node.service, node.root)
+                filename = "Dockerfile" if node.root == "frontend-a" else "Dockerfile.frontend"
+                self.assertEqual(node.file, f"{node.root}/{filename}")
+
+    async def test_mapping_paths_ignore_quoted_comments_in_both_producers(self):
+        command = tool_command("code2dfd")
+        script = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from technology_specific_extractors.resttemplate.rst_entry import extract_endpoint_part as rest
+from technology_specific_extractors.spring_oauth.soa_entry import extract_endpoint_part as oauth
+rows = json.loads(sys.argv[2])
+print(json.dumps([[parse(line) for line in rows] for parse in (rest, oauth)]))
+"""
+        rows = [
+            '@GetMapping // path "/wrong"',
+            '@GetMapping /* value="/wrong" */',
+            '@GetMapping("/right") // path "/wrong"',
+            '@GetMapping(path="/right", produces="application/json")',
+            '@GetMapping(value="/right")',
+        ]
+        process = await asyncio.create_subprocess_exec(
+            *command[:-1],
+            "-c",
+            script,
+            str(Path(command[-1]).parent),
+            json.dumps(rows),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await process.communicate()
+        self.assertEqual(process.returncode, 0, stderr.decode())
+        self.assertEqual(json.loads(stdout), [["", "", "/right", "/right", "/right"]] * 2)
+
+    async def test_mapping_comments_preserve_class_path_and_http_witness(self):
+        from tests.support.paths import FIXTURES
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            shutil.copytree(FIXTURES / "microservices", root, dirs_exist_ok=True)
+            controller = root / "payments/src/main/java/Routes.java"
+            controller.write_text(
+                "import org.springframework.web.bind.annotation.*;\n"
+                '@RestController\n@RequestMapping("/api/v1/items")\nclass Routes {\n'
+                "@PreAuthorize(\"hasRole('USER')\")\n"
+                "@GetMapping // MAP operation responsibility: Retrieval Operation\n"
+                'String get() { return "ok"; }\n}\n'
+            )
+            client = "orders/src/main/java/CommentClient.java"
+            (root / client).write_text(
+                "import org.springframework.web.client.RestTemplate;\n"
+                "class CommentClient { void call(RestTemplate restTemplate) {\n"
+                'restTemplate.getForObject("http://payments/api/v1/items", String.class);\n'
+                "} }\n"
+            )
+            before = fingerprint(root)
+            facts = await extract_code2dfd(root, discover_services(root))
+            witnesses = {
+                (w.file, w.line)
+                for flow in facts.flows
+                if flow.source == "orders" and flow.destination == "payments"
+                for w in flow.locations
+            }
+            self.assertIn((client, 3), witnesses)
+            self.assertEqual(fingerprint(root), before)
+
     async def test_real_engine_enriches_graph_and_survives_source_removal(self):
         require_semgrep()
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
