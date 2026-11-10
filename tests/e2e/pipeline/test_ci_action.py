@@ -14,6 +14,57 @@ from tests.support.paths import FIXTURES, PROJECT_ROOT
 
 
 class ConsumerActionTests(unittest.TestCase):
+    def test_public_cli_without_output_uses_fresh_directories_outside_source(self):
+        with tempfile.TemporaryDirectory(prefix="maze-default-output-") as temporary:
+            root = Path(temporary)
+            target = root / "source"
+            shutil.copytree(FIXTURES / "labeled/integrations/spring-aligned-clean", target)
+            original = {
+                p.relative_to(target): p.read_bytes() for p in target.rglob("*") if p.is_file()
+            }
+            environment = tool_environment() | {
+                "TMPDIR": str(root),
+                "TMP": str(root),
+                "TEMP": str(root),
+            }
+            outputs = []
+            for _ in range(2):
+                scanned = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "orchestrator.pipeline",
+                        "run",
+                        "--target",
+                        str(target),
+                        "--no-color",
+                    ],
+                    cwd=PROJECT_ROOT,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(scanned.returncode, 0, scanned.stdout + scanned.stderr)
+                fresh = set(root.glob("maze-reports-*")) - set(outputs)
+                self.assertEqual(len(fresh), 1)
+                output = fresh.pop()
+                outputs.append(output)
+                self.assertIn(output.name, scanned.stdout)
+                payload = json.loads((output / "report.json").read_text())
+                self.assertTrue(payload["analysis_complete"])
+                self.assertTrue(payload["decision"]["allowed"])
+                self.assertEqual(len(payload["reports"]), 3)
+                self.assertEqual(len(payload["reports"][0]["results"]), 21)
+                self.assertTrue((output / "report.txt").is_file())
+                self.assertTrue((output / "summary.md").is_file())
+            self.assertNotEqual(*outputs)
+            self.assertTrue((outputs[0] / "report.json").is_file())
+            self.assertEqual(
+                {p.relative_to(target): p.read_bytes() for p in target.rglob("*") if p.is_file()},
+                original,
+            )
+
     def test_real_source_scan_keeps_target_untouched_and_publishes_three_pillars(self):
         with tempfile.TemporaryDirectory(prefix="maze-action-") as temporary:
             root = Path(temporary)

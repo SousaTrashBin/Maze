@@ -4,7 +4,7 @@ import asyncio
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
@@ -17,6 +17,65 @@ from tests.support.reports import reports
 
 
 class RunTests(unittest.IsolatedAsyncioTestCase):
+    async def test_omitted_output_keeps_failed_reports_in_a_unique_printed_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            outputs = []
+            for _ in range(2):
+                args = parser().parse_args(["run", "--target", str(root / "source")])
+                self.assertIsNone(args.output)
+                text = StringIO()
+                with (
+                    patch("orchestrator.pipeline.cli.tempfile.gettempdir", return_value=str(root)),
+                    patch(
+                        "orchestrator.pipeline.ingestion.build_application_model",
+                        new=AsyncMock(side_effect=ValueError("bad input")),
+                    ),
+                    redirect_stdout(text),
+                ):
+                    self.assertEqual(await execute(args), 1)
+                directories = set(root.glob("maze-reports-*")) - set(outputs)
+                self.assertEqual(len(directories), 1)
+                output = directories.pop()
+                outputs.append(output)
+                self.assertIn(output.name, text.getvalue())
+                for name in ("report.json", "report.txt", "summary.md"):
+                    self.assertTrue((output / name).is_file())
+                payload = json.loads((output / "report.json").read_text())
+                self.assertTrue(payload["decision"]["operational_failure"])
+            self.assertNotEqual(*outputs)
+            self.assertTrue((outputs[0] / "report.json").is_file())
+
+    async def test_unsafe_default_output_is_rejected_before_allocation_or_capture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for tree in ("candidate", "baseline"):
+                args = parser().parse_args(
+                    [
+                        "run",
+                        "--target",
+                        str(root / "candidate"),
+                        "--baseline",
+                        str(root / "baseline"),
+                    ]
+                )
+                with (
+                    self.subTest(tree=tree),
+                    patch(
+                        "orchestrator.pipeline.cli.tempfile.gettempdir",
+                        return_value=str(root / tree / "tmp"),
+                    ),
+                    patch("orchestrator.pipeline.cli.tempfile.mkdtemp") as allocate,
+                    patch(
+                        "orchestrator.pipeline.ingestion.build_application_model", new=AsyncMock()
+                    ) as capture,
+                    self.assertRaisesRegex(ValueError, "choose --output"),
+                ):
+                    await execute(args)
+                allocate.assert_not_called()
+                capture.assert_not_called()
+                self.assertEqual(list(root.iterdir()), [])
+
     async def test_report_mode_suppresses_findings_but_never_operational_failure(self):
         model = application_model(target_name="fixture")
         finding = Violation(
