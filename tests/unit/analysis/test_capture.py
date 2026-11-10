@@ -53,6 +53,11 @@ class CaptureTests(unittest.TestCase):
             before = capture(root)
             for name in (
                 "image.png",
+                "report.docx",
+                "table.XLSX",
+                "slides.PpTx",
+                "font.otf",
+                "font.EOT",
                 "Api.class",
                 "node_modules/dependency/package.json",
                 "build/Generated.java",

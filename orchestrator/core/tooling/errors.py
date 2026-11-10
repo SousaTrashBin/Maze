@@ -2,4 +2,4 @@
 
 
 class ScanError(RuntimeError):
-    """The scanner could not complete a trustworthy analysis."""
+    """Safe public reason why the scanner could not complete trustworthy analysis."""
