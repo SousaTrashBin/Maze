@@ -45,24 +45,24 @@ class ConsoleSession:
         if status is not None:
             status.start()
         else:
-            self.reporter._line("START " + name, stream, style="dim")
-        outcome = "DONE"
+            self.reporter._line("Starting: " + name, stream, style="dim")
+        outcome = "Completed"
         try:
             yield
         except BaseException as exc:
             outcome = (
-                "CANCELLED"
+                "Cancelled"
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt))
-                else "FAILED"
+                else "Failed"
             )
             raise
         finally:
             if status is not None:
                 status.stop()
             self.reporter._line(
-                f"{outcome} {name} · {max(0, self.clock() - started):.1f}s",
+                f"{outcome}: {name} · {max(0, self.clock() - started):.1f}s",
                 stream,
-                style="dim" if outcome == "DONE" else "bold red",
+                style="dim" if outcome == "Completed" else "bold red",
             )
 
     def notices(self, notices: Sequence[DiagnosticNotice]) -> None:

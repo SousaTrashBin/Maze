@@ -140,6 +140,16 @@ def review_observations(group: IssueGroup, *, detailed: bool) -> tuple[Violation
         if f.issue != title
         and not (
             not detailed
+            and group.check_id == LogicalCheckId.HARDCODED_ENDPOINTS
+            and f.presentation is not None
+            and f.presentation.identity is not None
+            and len(f.presentation.identity) == 5
+            and f.presentation.identity[4] == "proven"
+            and f.issue
+            == f"Hardcoded destination coupling: outbound HTTP call uses {f.presentation.identity[3]}."
+        )
+        and not (
+            not detailed
             and _compact_cycle(group)
             and f.issue
             == "Cyclic service dependency detected; this does not prove a runtime deadlock."

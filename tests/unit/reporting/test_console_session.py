@@ -22,10 +22,10 @@ class ConsoleSessionTests(unittest.TestCase):
             with session.stage("Analyze"):
                 raise ValueError("broken")
         text = output.getvalue()
-        self.assertIn("START Prepare inputs", text)
-        self.assertIn("DONE Prepare inputs", text)
+        self.assertIn("Starting: Prepare inputs", text)
+        self.assertIn("Completed: Prepare inputs", text)
         self.assertIn("1.5s", text)
-        self.assertIn("FAILED Analyze", text)
+        self.assertIn("Failed: Analyze", text)
         self.assertNotIn("\x1b", text)
 
     def test_cancellation_is_not_completed_and_is_not_swallowed(self):
@@ -34,8 +34,8 @@ class ConsoleSessionTests(unittest.TestCase):
         with self.assertRaises(asyncio.CancelledError):
             with session.stage("Prepare"):
                 raise asyncio.CancelledError
-        self.assertIn("CANCELLED Prepare", output.getvalue())
-        self.assertNotIn("DONE Prepare", output.getvalue())
+        self.assertIn("Cancelled: Prepare", output.getvalue())
+        self.assertNotIn("Completed: Prepare", output.getvalue())
 
     def test_tty_status_is_stopped_on_failure_but_ci_never_redraws(self):
         class Terminal(StringIO):

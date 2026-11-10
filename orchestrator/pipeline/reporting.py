@@ -41,6 +41,8 @@ def render_run(
         stream,
         style="bold",
     )
+    if logical and logical.analysis is not None and reporter.view is ReportView.OVERVIEW:
+        reporter._attention(logical.analysis, stream)
     reporter._line("Basis       Captured source; runtime deployment unverified", stream)
     reporter._line(
         "Coverage    "
@@ -80,9 +82,13 @@ def render_run(
             stream,
         )
         reporter.render(
-            logical.analysis, stream=stream, include_summary=False, include_footer=False
+            logical.analysis,
+            stream=stream,
+            include_summary=False,
+            include_footer=False,
+            include_failures=False,
         )
-    reporter._line("Reports     " + str(output), stream)
+    reporter._path_line("Reports", str(output), stream)
 
 
 def require_fresh_output(directory: Path) -> None:

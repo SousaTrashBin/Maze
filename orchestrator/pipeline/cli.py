@@ -98,11 +98,11 @@ async def execute(args: argparse.Namespace) -> int:
     model = None
     cancellation: asyncio.CancelledError | None = None
     try:
-        with session.stage("Capture and parse application inputs"):
+        with session.stage("Reading application sources"):
             model = await build_application_model(
                 target, baseline, deployment_context=args.deployment_context
             )
-        with session.stage("Analyze captured application"):
+        with session.stage("Checking captured sources"):
             reports = tuple(
                 [
                     await analyze(
