@@ -19,10 +19,15 @@ through `MAZE_TEST_WORKERS` (default 4), not a recommendation for every host.
 Use a fresh output directory outside candidate and baseline sources:
 
 ```bash
-MAZE_ANALYZER_WORKERS=4 MAZE_SEMGREP_JOBS=1 \
+MAZE_SEMGREP_JOBS=1 \
   uv run --locked --no-sync python -m orchestrator.pipeline run \
   --target /path/to/application --output /tmp/maze-output
 ```
+
+Analysis defaults to at most four analyzer workers, bounded by the process's
+available CPU count. Set `MAZE_ANALYZER_WORKERS=1` for serial execution or a smaller
+memory budget; an explicit positive value overrides the default. Semgrep's job
+count remains independently controlled by `MAZE_SEMGREP_JOBS`.
 
 Both concurrency settings require positive integers. The invocation shares its
 analyzer process budget; Java/provider extraction merges results in service
@@ -30,11 +35,25 @@ inventory order. Semgrep batches hardcoded-endpoint/database rules, retaining
 separate findings. Worker counts must preserve source/tool identities, findings,
 coverage and the decision. They never enable target builds or execution.
 
-Set `MAZE_TIMINGS_DIR` outside candidate/baseline sources to record tool, queue,
-validator and pipeline durations in JSONL files. Diagnostics omit analyzer
-arguments/source text and do not enter report identities. Nested timings overlap;
-do not sum them as independent wall time. They are separate from `report.json`,
-`report.txt` and `summary.md`.
+Use `--view debug` to save performance diagnostics automatically under
+`<output>/performance/<pid>.jsonl`. Set `MAZE_TIMINGS_DIR` to select a different
+directory or enable timings in any view; it takes precedence over the debug
+directory and must be outside candidate/baseline sources.
+
+Records include capture/materialization, discovery/deployment, Semgrep, Java,
+REST, configuration/routing, resilience, providers, topology, databases, protobuf,
+fingerprints, source/tool verification, overall ingestion and logical analysis.
+Baselines have an additional enclosing phase. Individual tool calls and validators
+retain their own records. Each record has a monotonic start time, elapsed and tool
+queue seconds, status and PID. These cover ingestion and analysis; report rendering
+and publication are outside these phase timings. Nested and parallel timings
+overlap; do not sum them as independent wall time. Tool queue time excludes waiting
+to enter the service worker pool.
+
+Diagnostics omit analyzer arguments/source text and do not enter report identities
+or change JSON results. They remain separate from `report.json`, `report.txt` and
+`summary.md`. Logging errors cannot replace a pending analysis failure/cancellation;
+a logging error after successful work still fails the invocation explicitly.
 
 ## Compare measurements
 
