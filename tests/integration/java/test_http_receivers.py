@@ -3,6 +3,7 @@
 import os
 import shutil
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from orchestrator.core.analysis.cache import ExtractionCache
@@ -27,6 +28,134 @@ from tests.support.ingestion import captured_model
 
 
 class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_review_condition_writes_and_helper_prefix_preserve_uncertainty(self):
+        from orchestrator.core.application import ApplicationModel, ContractDocument
+        from orchestrator.core.contracts.protobuf import ProtoBundle
+        from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
+            HardcodedEndpointsValidator,
+        )
+
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            cases = {
+                "ConditionMutation": 'String url="http://payments:8080/items"; if ((url=unknown) != null) {} rest.getForObject(url,String.class);',
+                "BranchUse": 'String url="http://payments:8080/items"; if ((url=unknown) != null) { rest.getForObject(url,String.class); }',
+            }
+            for name, body in cases.items():
+                (target / f"orders/src/main/java/{name}.java").write_text(
+                    "import org.springframework.web.client.RestTemplate; class "
+                    + name
+                    + " { RestTemplate rest; void f(String unknown) {"
+                    + body
+                    + "} }"
+                )
+            helper = 'import org.springframework.web.client.RestTemplate; class Helper { RestTemplate rest; private static String endpoint() { return "http://payments:8080/items/" + System.getenv("ID"); } void f() { rest.getForObject(endpoint(),String.class); } }'
+            (target / "orders/src/main/java/Helper.java").write_text(helper)
+            services = discover_services(target)
+            java = await extract_java(target, services)
+            for name in cases:
+                call = next(c for c in java.http_calls if c.file.endswith(name + ".java"))
+                self.assertFalse(call.destinations)
+            rest = with_java_facts(extract_rest(target, services, java), java)
+            call = next(o for o in rest.operations if o.file.endswith("Helper.java"))
+            self.assertTrue(call.path_uncertain)
+            schema = {
+                "openapi": "3.0.3",
+                "info": {"title": "Payments", "version": "1"},
+                "paths": {"/items/{id}": {"get": {"responses": {"200": {"description": "OK"}}}}},
+            }
+            model = ApplicationModel(
+                services,
+                (),
+                (ContractDocument.from_schema("payments", schema),),
+                (),
+                rest,
+                ProtoBundle((), (), False),
+                java=java,
+            )
+            result = await RestCompatibilityValidator().validate(model)
+            self.assertFalse(
+                any(
+                    v.file.endswith("Helper.java") and v.severity.value == "ERROR"
+                    for v in result.violations
+                )
+            )
+            endpoints = await HardcodedEndpointsValidator().validate(model)
+            for name in cases:
+                self.assertTrue(any(g.file.endswith(name + ".java") for g in endpoints.coverage))
+
+    async def test_loop_uses_qualified_http_site_without_response_contract(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Loop.java").write_text(
+                "import org.springframework.web.client.RestTemplate;\nclass Loop {\n RestTemplate rest;\n void send(String url) {\n  for (int i = 0; i < 2; i++) rest.exchange(url, null, null, new Object());\n }\n}\n"
+            )
+            model = await prepare(target)
+            result = await ChattyCallsValidator().validate(model)
+            self.assertTrue(any(v.file.endswith("Loop.java") for v in result.violations))
+            self.assertTrue(any(c.file.endswith("Loop.java") for c in result.coverage))
+
+    async def test_conditional_generic_exchange_retains_method_path_candidate(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Rebook.java").write_text(
+                'import org.springframework.web.client.RestTemplate;\nimport org.springframework.http.HttpMethod;\nclass Rebook {\n RestTemplate rest;\n void send(boolean branch, String id) {\n  String url;\n  if (branch) url = "http://payments/items/" + id;\n  else url = "http://payments/items/" + id;\n  rest.exchange(url, HttpMethod.POST, null, new Object());\n }\n}\n'
+            )
+            (target / "payments/openapi.yaml").write_text(
+                'openapi: 3.0.3\ninfo: {title: Payments, version: "1"}\npaths:\n  /items/{id}:\n    delete:\n      responses: {"200": {description: OK}}\n'
+            )
+            model = await prepare(target)
+            call = next(o for o in model.rest.operations if o.file.endswith("Rebook.java"))
+            self.assertEqual(call.method, "POST")
+            self.assertEqual(call.destination, "payments")
+            self.assertTrue(call.path_uncertain)
+            result = await RestCompatibilityValidator().validate(model)
+            self.assertTrue(
+                any("candidate" in v.issue.lower() and "POST" in v.issue for v in result.violations)
+            )
+
+            matching = replace(
+                model, rest=replace(model.rest, operations=(replace(call, method="DELETE"),))
+            )
+            self.assertFalse((await RestCompatibilityValidator().validate(matching)).violations)
+            unresolved = replace(
+                model,
+                rest=replace(
+                    model.rest, operations=(replace(call, path="/unknown/{maze_dynamic}"),)
+                ),
+            )
+            uncertain = await RestCompatibilityValidator().validate(unresolved)
+            self.assertFalse(uncertain.violations)
+            self.assertTrue(uncertain.coverage)
+
+    async def test_finite_destinations_and_mutable_initializer_provenance(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Finite.java").write_text(
+                'import org.springframework.web.client.RestTemplate;\nclass Finite {\n RestTemplate rest;\n String mutable = "http://payments:8080/items";\n void send(boolean condition, String unknown) {\n  String url;\n  if (condition) url = "http://payments:8080/items";\n  else url = "http://orders:8081/items";\n  rest.getForObject(url, String.class);\n  rest.getForObject(mutable, String.class);\n  if (condition) url = unknown;\n  rest.getForObject(url, String.class);\n }\n}\n'
+            )
+            branches = "\n".join(
+                f'if (choice == {i}) url = "http://host{i}:8080/items";' for i in range(9)
+            )
+            (target / "orders/src/main/java/Overflow.java").write_text(
+                'class Overflow { org.springframework.web.client.RestTemplate rest; void call(int choice) { String url = "http://base:8080/items";'
+                + branches
+                + " rest.getForObject(url, String.class); } }"
+            )
+            (target / "orders/src/main/java/LoopMutation.java").write_text(
+                'class LoopMutation { org.springframework.web.client.RestTemplate rest; void send(boolean flag, String unknown) { String url="http://payments:8080/items"; while(flag) { rest.getForObject(url, String.class); url = unknown; } } }'
+            )
+            facts = await extract_java(target, discover_services(target))
+            mutated = next(c for c in facts.http_calls if c.file.endswith("LoopMutation.java"))
+            self.assertFalse(mutated.destinations)
+            overflow = next(c for c in facts.http_calls if c.file.endswith("Overflow.java"))
+            self.assertFalse(overflow.destinations)
+            calls = [c for c in facts.http_calls if c.file.endswith("Finite.java")]
+            self.assertEqual(
+                {d.value for d in calls[0].destinations},
+                {"http://payments:8080/items", "http://orders:8081/items"},
+            )
+            self.assertTrue(all(d.kind == "proven" for d in calls[0].destinations))
+            self.assertEqual(calls[1].destinations[0].kind, "initializer_candidate")
+            self.assertIsNone(calls[1].destination)
+            self.assertFalse(calls[2].destinations)
+
     async def test_destination_verification_rejects_source_changes_after_witness_read(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             (target / "orders/src/main/java/Caller.java").write_text(
