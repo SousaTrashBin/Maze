@@ -32,6 +32,7 @@ class RuleId(StrEnum):
     OPENAPI_TOOLING = "maze:openapi-tooling-declared"
     CI_DECLARATION = "maze:ci-declaration-review"
     GATEWAY_DECLARATION = "maze:gateway-declaration-review"
+    HEALTH_DECLARATION = "maze:health-declaration-review"
     PROTO_SYNTAX = "maze:protobuf-syntax-declared"
     PROTO_PACKAGE = "maze:protobuf-package-declared"
     PROTO_JAVA_PACKAGE = "maze:protobuf-java-package-declared"
@@ -49,6 +50,11 @@ class RuleDefinition:
 
 
 RULES: dict[str, RuleDefinition] = {
+    RuleId.HEALTH_DECLARATION: RuleDefinition(
+        "Deployment health declarations should be reviewed",
+        "Review the selected container's probe purpose and disabled checks; declarations do not prove runtime health.",
+        40,
+    ),
     RuleId.CI_DECLARATION: RuleDefinition(
         "Local CI declarations should be reviewed",
         "Check external pipeline ownership; declaration presence does not prove hosted success.",

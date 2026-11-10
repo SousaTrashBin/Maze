@@ -25,6 +25,7 @@ class LogicalCheckId(StrEnum):
     CONTROLLER_LAYERING = "contract.controller_layering"
     CI_DECLARATIONS = "infra.ci_declarations"
     GATEWAY_DECLARATIONS = "infra.gateway_declarations"
+    HEALTH_DECLARATIONS = "infra.health_declarations"
 
 
 _SUPPORTING = frozenset(
@@ -35,6 +36,7 @@ _SUPPORTING = frozenset(
         LogicalCheckId.CONTROLLER_LAYERING,
         LogicalCheckId.CI_DECLARATIONS,
         LogicalCheckId.GATEWAY_DECLARATIONS,
+        LogicalCheckId.HEALTH_DECLARATIONS,
     }
 )
 _CORE = frozenset(LogicalCheckId) - _SUPPORTING

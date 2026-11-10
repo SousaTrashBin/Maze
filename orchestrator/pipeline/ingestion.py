@@ -47,6 +47,7 @@ from orchestrator.core.discovery.deployment import (
     context_coverage,
     load_context,
 )
+from orchestrator.core.discovery.health import extract_health
 from orchestrator.core.discovery.inventory import BuildModule, ProjectInventory, project_inventory
 from orchestrator.core.discovery.maven import projects
 from orchestrator.core.discovery.services import Service, discover_services, owner
@@ -575,6 +576,7 @@ async def _extract_facts(
         hardcoded_endpoints=tuple(hardcoded),
         routing=routing,
         resilience=resilience,
+        health=extract_health(root, services, cache),
         declarations=declaration_facts(
             source_files, services, configuration, cache.deployment_context
         ),
