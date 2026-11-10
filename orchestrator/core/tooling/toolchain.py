@@ -147,10 +147,15 @@ async def run_tool(
     *args: str,
     accepted: tuple[int, ...] = (0,),
     cwd: Path | None = None,
-    timeout: float = TIMEOUT_SECONDS,
+    timeout: float | None = None,
 ) -> bytes:
     async with analyzer_slot(name):
-        returncode, stdout = await capture(*tool_command(name), *args, timeout=timeout, cwd=cwd)
+        returncode, stdout = await capture(
+            *tool_command(name),
+            *args,
+            timeout=TIMEOUT_SECONDS if timeout is None else timeout,
+            cwd=cwd,
+        )
         if returncode not in accepted:
             raise ScanError(f"{name} failed with exit code {returncode}; analysis is incomplete.")
         if returncode == 100 and not stdout.strip():
