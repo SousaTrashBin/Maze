@@ -40,3 +40,40 @@ class SetupDownloadTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                 download(entry, cache)
             self.assertEqual(list(cache.iterdir()), [])
+
+
+class SourcePatchTests(unittest.TestCase):
+    def test_pinned_source_patch_is_repeatable_and_rejects_mismatches(self):
+        import json
+        from unittest.mock import patch
+
+        from scripts.setup_tools import patch_source
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "installed/core.py"
+            source.parent.mkdir()
+            source.write_text("before\n")
+            payload = json.dumps(
+                {
+                    "file": "core.py",
+                    "before_sha256": hashlib.sha256(b"before\n").hexdigest(),
+                    "after_sha256": hashlib.sha256(b"after\n").hexdigest(),
+                    "original": "before",
+                    "replacement": "after",
+                }
+            ).encode()
+            (root / "patch.json").write_bytes(payload)
+            entry = {"path": "patch.json", "sha256": hashlib.sha256(payload).hexdigest()}
+            with patch("scripts.setup_tools.ROOT", root):
+                patch_source(source.parent, entry)
+                self.assertEqual(source.read_text(), "after\n")
+                patch_source(source.parent, entry)
+                self.assertEqual(source.read_text(), "after\n")
+                source.write_text("unexpected source\n")
+                with self.assertRaisesRegex(ValueError, "source checksum"):
+                    patch_source(source.parent, entry)
+                self.assertEqual(source.read_text(), "unexpected source\n")
+                (root / "patch.json").write_bytes(payload + b" ")
+                with self.assertRaisesRegex(ValueError, "patch checksum"):
+                    patch_source(source.parent, entry)

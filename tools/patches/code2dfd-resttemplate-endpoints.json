@@ -1,0 +1,7 @@
+{
+  "file": "technology_specific_extractors/resttemplate/rst_entry.py",
+  "before_sha256": "fa2517840a5d64e3ee84af39f80595c50c7894c335ae9b74044e7338d49c2bb7",
+  "after_sha256": "3e987aaee99cde3fb29c9c617abced4213a52450fa13565b5e7fef11af152018",
+  "original": "        information_flows[id][\"endpoint\"] = i[2]",
+  "replacement": "        tagged_values.append((\"Endpoint\", i[2]))"
+}
