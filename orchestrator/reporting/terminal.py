@@ -21,7 +21,7 @@ from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.results import AnalysisReport, Severity, Violation
 from orchestrator.core.rules import rule_definition
 from orchestrator.reporting.explanations import COVERAGE_LABELS, finding_scope
-from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.grouping import ReportView, overview_category
 from orchestrator.reporting.safety import terminal_text
 from orchestrator.reporting.snippets import (
     SourceFrame,
@@ -494,8 +494,23 @@ class TextReporter:
         if self._console(stream).width >= 80:
             table.add_column("Scope / location", ratio=2, overflow="fold")
         table.add_column("Count", justify="right", min_width=3)
+        section = None
         for review in model.groups:
             group = review.group
+            key = (group.severity, overview_category(group))
+            if key != section:
+                section = key
+                table.add_row(
+                    "",
+                    self._cell(
+                        "WARN" if group.severity is Severity.WARNING else group.severity.value,
+                        stream,
+                    ),
+                    self._cell(overview_category(group), stream),
+                    *([""] if self._console(stream).width >= 80 else []),
+                    "",
+                    style="bold",
+                )
             title = Text.assemble(
                 *(
                     (terminal_text(part.text), "bold bright_red" if part.emphasis else "")
@@ -544,6 +559,13 @@ class TextReporter:
             if len(locations) > 1:
                 location += f" (+{len(locations) - 1} more locations)"
             compact_labels = {
+                "Raw findings",
+                "Source sites",
+                "Destination",
+                "Remaining sites",
+                "Example site 1",
+                "Example site 2",
+                "Example site 3",
                 "Starting service",
                 "Total paths",
                 "Example path 1",

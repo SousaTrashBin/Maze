@@ -8,7 +8,7 @@ from pathlib import Path
 from orchestrator.core.results import AnalysisReport, Violation
 from orchestrator.core.rules import rule_definition
 from orchestrator.reporting.explanations import COVERAGE_LABELS, finding_scope
-from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.grouping import ReportView, overview_category
 from orchestrator.reporting.snippets import finding_message
 from orchestrator.reporting.view_model import (
     SEVERITY_HEADINGS,
@@ -105,9 +105,12 @@ class MarkdownReporter:
         shown_rules: set[str] = set()
         for review in model.groups:
             group = review.group
-            if section is not group.severity:
-                section = group.severity
-                heading = SEVERITY_HEADINGS[section]
+            key = group.severity if detailed else (group.severity, overview_category(group))
+            if section != key:
+                section = key
+                heading = SEVERITY_HEADINGS[group.severity]
+                if not detailed:
+                    heading += " · " + overview_category(group)
                 result += f"### {heading}\n\n"
             result += self._render_group(
                 review, view=view, detailed=detailed, shown_rules=shown_rules

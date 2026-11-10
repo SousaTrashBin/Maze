@@ -159,6 +159,21 @@ def review_observations(group: IssueGroup, *, detailed: bool) -> tuple[Violation
 
 def review_entities(group: IssueGroup, *, detailed: bool = True) -> tuple[ReportEntity, ...]:
     """Place comparison sides together; keep unknown/custom entities intact."""
+    if not detailed and group.identity[0] == "overview-destination":
+        sites = sorted(
+            {
+                f"{f.file}:{f.line_number}:{f.presentation.identity[2]}"
+                for f in group.findings
+                if f.presentation and f.presentation.identity
+            }
+        )
+        return (
+            ReportEntity("Raw findings", str(len(group.findings))),
+            ReportEntity("Source sites", str(len(sites))),
+            *(ReportEntity("Destination", destination) for destination in group.identity[3:]),
+            *(ReportEntity(f"Example site {i}", site) for i, site in enumerate(sites[:3], 1)),
+            ReportEntity("Remaining sites", str(max(0, len(sites) - 3))),
+        )
     if not detailed and group.identity[0] == "overview-chain":
         paths = sorted({e.value for e in group.entities if e.label == "Dependency path"})
         return (
@@ -486,6 +501,13 @@ def explain(group: IssueGroup) -> ReviewExplanation:
     category = group.categories[0] if len(group.categories) == 1 else ""
     check = group.check_id
     service = _entity_value(group, "Service")
+    if group.identity[0] == "overview-destination":
+        return ReviewExplanation(
+            "Literal destination inventory: " + ", ".join(group.identity[3:]),
+            "Captured literal destinations identify configuration and source references.",
+            "Review the source sites and all listed alternatives against the selected deployment.",
+            "This inventory does not establish harmful coupling, runtime reachability or intent.",
+        )
     if check == LogicalCheckId.REST_COMPATIBILITY:
         return _explain_rest_compatibility(group, category)
     if check == LogicalCheckId.GRPC_COMPATIBILITY:
