@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import sys
+import tempfile
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -24,7 +25,11 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     run = result.add_subparsers(dest="stage", required=True).add_parser("run", allow_abbrev=False)
     run.add_argument("--target", required=True, type=Path)
-    run.add_argument("--output", required=True, type=Path)
+    run.add_argument(
+        "--output",
+        type=Path,
+        help="Report directory (default: a fresh maze-reports-* directory in system temporary storage)",
+    )
     run.add_argument("--baseline", type=Path)
     run.add_argument("--deployment-context", type=Path)
     run.add_argument(
@@ -80,16 +85,23 @@ async def execute(args: argparse.Namespace) -> int:
     from orchestrator.pipeline.ingestion import build_application_model
 
     target = args.target.resolve()
-    output = args.output.resolve()
+    output = (
+        args.output.resolve() if args.output is not None else Path(tempfile.gettempdir()).resolve()
+    )
     baseline = args.baseline.resolve() if args.baseline is not None else None
     if output.is_relative_to(target) or (baseline is not None and output.is_relative_to(baseline)):
-        raise ValueError("Reports must be outside candidate and baseline source trees")
-    require_fresh_output(output)
+        raise ValueError(
+            "Reports must be outside candidate and baseline source trees; choose --output elsewhere"
+        )
+    if args.output is not None:
+        require_fresh_output(output)
     settings = LogicalAnalysisSettings(
         args.chain_length,
         args.hub_degree,
         LogicalScope.CORE_AND_SUPPORTING_CHECKS,
     )
+    if args.output is None:
+        output = Path(tempfile.mkdtemp(prefix="maze-reports-", dir=output))
     reporter = TextReporter(view=args.view, use_color=not args.no_color and sys.stdout.isatty())
     session = ConsoleSession(reporter)
     policy = DecisionPolicy(

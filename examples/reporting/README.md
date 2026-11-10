@@ -2,6 +2,8 @@
 
 MAZE publishes one unified result in three files:
 
+`--output` is optional. Omit it to create a unique `maze-reports-*` folder in system temporary storage; MAZE prints the folder's location and keeps it after exit. The operating system may later clean it up. Use `--output PATH` for a permanent location outside candidate/baseline sources; existing completed reports are rejected rather than overwritten.
+
 | File | Contents |
 | --- | --- |
 | `report.json` | Every finding, check status, coverage gap, pillar status, captured-input identity and CI decision |
