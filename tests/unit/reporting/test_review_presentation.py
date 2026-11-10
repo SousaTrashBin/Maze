@@ -446,9 +446,9 @@ class ReviewPresentationTests(unittest.TestCase):
         self.assertIn("Coverage    Partial", output)
         self.assertIn("--view detailed", output)
         markdown = MarkdownReporter().render(incomplete)
-        self.assertNotIn("Skipped", markdown)
-        self.assertNotIn("No baseline", markdown)
-        self.assertNotIn("### Analysis limits", markdown)
+        self.assertIn("Skipped: Diff", markdown)
+        self.assertIn("No baseline", markdown)
+        self.assertIn("### Analysis limits", markdown)
         self.assertNotIn("Unknown body", markdown)
         for view in (ReportView.DETAILED, ReportView.DEBUG):
             detailed = StringIO()

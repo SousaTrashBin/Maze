@@ -78,6 +78,12 @@ COVERAGE_LABELS = {
 }
 
 
+COVERAGE_REVIEW = {
+    CoverageReason.MISSING_GENERATION_INPUT: "resolve provider sources and configuration; select --deployment-context when needed.",
+    CoverageReason.MISSING_CONTRACT: "supply the owned provider contract or resolve provider generation inputs.",
+}
+
+
 def finding_scope(finding: Violation, check: str) -> str | None:
     if finding.line_number:
         return None

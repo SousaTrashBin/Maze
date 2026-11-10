@@ -22,6 +22,12 @@ SEVERITY_HEADINGS = {
     Severity.INFO: "Information — supporting observations",
 }
 
+OVERVIEW_SECTIONS = (
+    "Contract and correctness concerns",
+    "Architecture and protection concerns",
+    "Destination inventory",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class CheckReview:
@@ -42,6 +48,26 @@ class GroupReview:
     @property
     def has_sources(self) -> bool:
         return any(frame.sources for frame in self.evidence.frames)
+
+    @property
+    def overview_entities(self) -> tuple[ReportEntity, ...]:
+        """Keep contextual metadata without repeating the heading or primary sources."""
+        title = "".join(part.text for part in self.title)
+        locations = tuple(dict.fromkeys((f.file, f.line_number) for f in self.group.findings))
+        primary = {file + (f":{line}" if line else "") for file, line in locations[:3]}
+        return tuple(
+            entity
+            for entity in self.entities
+            if not (
+                entity.label == "Raw findings"
+                and entity.value == str(len(self.group.findings))
+                or entity.label in {"Declaration", "Diagnostic location"}
+                and entity.value in primary
+                or entity.label == "Destination"
+                and entity.value in title
+                or entity.value in {part.text for part in self.title}
+            )
+        )
 
 
 @dataclass(frozen=True, slots=True)

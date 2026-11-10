@@ -159,7 +159,8 @@ class SourcePresentationTests(unittest.TestCase):
                 self.assertNotIn("3 │", plain)
                 self.assertLessEqual(max(map(len, plain.splitlines())), 48)
             markdown = MarkdownReporter(root).render(
-                AnalysisReport((ValidationResult(validator_name="Test", violations=(finding,)),))
+                AnalysisReport((ValidationResult(validator_name="Test", violations=(finding,)),)),
+                ReportView.DETAILED,
             )
             self.assertIn("2 | " + source, markdown)
             self.assertEqual(finding.to_dict(), original)

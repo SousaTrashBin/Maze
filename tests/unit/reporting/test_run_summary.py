@@ -262,6 +262,14 @@ class RunSummaryTests(unittest.TestCase):
                             "Run         " + ("Completed" if complete else "Incomplete"), text
                         )
                         self.assertTrue((directory / "summary.md").read_text())
+                        markdown = (directory / "summary.md").read_text()
+                        self.assertEqual(markdown.count("Run: **"), 1)
+                        self.assertIn(
+                            f"Run: **{'Completed' if complete else 'Incomplete'}**", markdown
+                        )
+                        self.assertIn("Coverage: **Partial**", markdown)
+                        for report in payload["reports"]:
+                            self.assertIn(f"| {report['pillar']} | {report['status']} |", markdown)
                         for report in payload["reports"][1:]:
                             self.assertIsNone(report["metrics"])
                             self.assertEqual(report["results"], [])

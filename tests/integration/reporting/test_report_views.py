@@ -390,7 +390,7 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("count", output)
                     self.assertIn("active", output)
                     self.assertIn("╭─", output)
-                self.assertIn("#### ERROR:", (directory / "summary.md").read_text())
+                self.assertRegex((directory / "summary.md").read_text(), r"(?m)^#### G\d+ ERROR:")
             self.assertTrue(all(payload == saved[0] for payload in saved))
             self.assertEqual([report.to_dict() for report in reports], original)
 

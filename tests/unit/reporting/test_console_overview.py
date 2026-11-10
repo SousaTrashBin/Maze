@@ -1,6 +1,7 @@
 """Compact console output preserves evidence without printing every source frame."""
 
 import os
+import re
 import unittest
 from dataclasses import asdict, replace
 from io import StringIO
@@ -18,6 +19,7 @@ from orchestrator.core.presentation import (
 )
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
 from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.markdown import MarkdownReporter
 from orchestrator.reporting.terminal import TextReporter
 from orchestrator.reporting.view_model import report_view
 
@@ -67,6 +69,181 @@ def render(report, view=ReportView.OVERVIEW, width=120):
 
 
 class ConsoleOverviewTests(unittest.TestCase):
+    def test_markdown_ids_and_sections_match_terminal_without_reassigning_severity(self):
+        original = sample_report(1).results[0].violations[0]
+        analysis = AnalysisReport(
+            tuple(
+                ValidationResult(
+                    validator_name=check,
+                    check_id=check,
+                    violations=(replace(original, severity=severity),),
+                )
+                for check, severity in (
+                    ("infra.hardcoded_endpoints", Severity.ERROR),
+                    ("graph.chatty_calls", Severity.WARNING),
+                    ("contract.rest_compatibility", Severity.WARNING),
+                )
+            )
+        )
+        before = asdict(analysis)
+        for view in ReportView:
+            markdown = MarkdownReporter().render(analysis, view)
+            model = report_view(analysis, view)
+            for review in model.groups:
+                self.assertIn(f"#### {review.group_id} {review.group.severity.value}:", markdown)
+                self.assertIn(review.explanation.review, markdown)
+                self.assertIn(review.explanation.review, render(analysis, view, width=240))
+            self.assertEqual(len(re.findall(r"^#### G\d+ ", markdown, re.M)), len(model.groups))
+        overview = MarkdownReporter().render(analysis)
+        self.assertLess(overview.index("G002 WARNING:"), overview.index("G001 ERROR:"))
+        self.assertEqual(
+            overview,
+            MarkdownReporter().render(replace(analysis, results=tuple(reversed(analysis.results)))),
+        )
+        large = MarkdownReporter().render(sample_report(110))
+        self.assertEqual(len(re.findall(r"^#### G\d+ ", large, re.M)), 110)
+        self.assertIn("G110 WARNING:", large)
+        self.assertEqual(asdict(analysis), before)
+
+    def test_markdown_overview_uses_terminal_evidence_limits_and_full_views_are_lossless(self):
+        analysis = sample_report(8)
+        peers = tuple(f"peer{i}" for i in range(20))
+        findings = tuple(
+            replace(
+                f,
+                presentation=replace(
+                    f.presentation,
+                    identity=("shared",),
+                    entities=(ReportEntity("Peers", ", ".join(peers), peers),),
+                ),
+            )
+            for f in analysis.results[0].violations
+        )
+        analysis = replace(analysis, results=(replace(analysis.results[0], violations=findings),))
+        before = asdict(analysis)
+        text = render(analysis)
+        markdown = MarkdownReporter().render(analysis)
+        for output in (text, markdown):
+            self.assertIn("8 findings", output)
+            self.assertEqual(output.count("Observation "), 1)
+            self.assertIn("7 more observations", output)
+            self.assertIn("5 more locations", output)
+            self.assertIn("20 entries; --view detailed", output)
+            self.assertNotIn("dangerous();", output)
+        for view in (ReportView.DETAILED, ReportView.DEBUG):
+            full = MarkdownReporter().render(analysis, view)
+            for i in range(8):
+                self.assertIn(f"Observation {i}", full)
+                self.assertIn(f"Example{i}.java", full)
+            for peer in peers:
+                self.assertIn(peer, full)
+            self.assertIn("dangerous();", full)
+        self.assertEqual(asdict(analysis), before)
+
+    def test_markdown_failures_are_early_and_consolidated_limits_follow_findings(self):
+        analysis = sample_report(1)
+        coverage = (
+            CoverageIssue(CoverageReason.MISSING_GENERATION_INPUT, "provider", 0, "Unknown prefix"),
+        )
+        analysis = replace(
+            analysis,
+            results=(
+                replace(analysis.results[0], coverage=coverage),
+                ValidationResult(validator_name="Other", coverage=coverage),
+                ValidationResult(validator_name="Schema", failure_reason="Tool unavailable"),
+                ValidationResult(validator_name="REST", failure_reason="Tool unavailable"),
+                ValidationResult(validator_name="Evolution", skipped_reason="No baseline"),
+                ValidationResult(validator_name="Capture", failure_reason="Different tool failure"),
+            ),
+        )
+        text = render(analysis, width=240)
+        markdown = MarkdownReporter().render(analysis)
+        self.assertLess(markdown.index("Tool unavailable"), markdown.index("G001"))
+        self.assertLess(markdown.index("G001"), markdown.index("### Analysis limits"))
+        self.assertEqual(markdown.count("Tool unavailable"), 1)
+        for output in (text, markdown):
+            self.assertLess(
+                output.index("Different tool failure"), output.index("Tool unavailable")
+            )
+        reordered = replace(analysis, results=tuple(reversed(analysis.results)))
+        self.assertEqual(text, render(reordered, width=240))
+        self.assertEqual(markdown, MarkdownReporter().render(reordered))
+        for output in (text, markdown):
+            self.assertIn("1 location(s)", output)
+            self.assertIn("Skipped: Evolution", output)
+            self.assertIn("No baseline", output)
+            self.assertIn("select --deployment-context when needed", output)
+            self.assertNotIn("Unknown prefix", output)
+
+    def test_markdown_retains_ids_paths_and_escaped_repository_text_in_every_view(self):
+        analysis = sample_report(1)
+        finding = analysis.results[0].violations[0]
+        path = "services/注文 service/" + "long/" * 20 + "api file``.java"
+        finding = replace(
+            finding,
+            file=path,
+            issue="<script>alert(1)</script> **fake**",
+            presentation=replace(finding.presentation, sources=()),
+        )
+        analysis = replace(analysis, results=(replace(analysis.results[0], violations=(finding,)),))
+        for view in ReportView:
+            markdown = MarkdownReporter().render(analysis, view)
+            self.assertIn("#### G001 WARNING:", markdown)
+            self.assertIn(path + ":2", markdown)
+            self.assertNotIn("<script>", markdown)
+            self.assertIn("&lt;script&gt;", markdown)
+            self.assertIn(r"\*\*fake\*\*", markdown)
+        for width in (60, 80, 120):
+            output = render(analysis, width=width)
+            self.assertNotIn("\x1b", output)
+            self.assertTrue(all(cell_len(line) <= width for line in output.splitlines()))
+
+    def test_markdown_completion_is_separate_from_findings_and_coverage(self):
+        warning = sample_report(1).results[0].violations[0]
+        cases = (
+            (AnalysisReport(()), "Unavailable", "Partial"),
+            (
+                AnalysisReport((ValidationResult(validator_name="Clean"),)),
+                "Completed",
+                "No recorded gaps",
+            ),
+            (
+                AnalysisReport(
+                    (
+                        ValidationResult(
+                            validator_name="Errors",
+                            violations=(replace(warning, severity=Severity.ERROR),),
+                        ),
+                    )
+                ),
+                "Completed",
+                "No recorded gaps",
+            ),
+            (
+                AnalysisReport(
+                    (ValidationResult(validator_name="Scanner", failure_reason="Unavailable"),)
+                ),
+                "Incomplete",
+                "Partial",
+            ),
+            (
+                AnalysisReport(
+                    (ValidationResult(validator_name="Evolution", skipped_reason="No baseline"),)
+                ),
+                "Completed",
+                "Partial",
+            ),
+        )
+        for analysis, state, coverage in cases:
+            for view in ReportView:
+                with self.subTest(state=state, view=view):
+                    before = asdict(analysis)
+                    markdown = MarkdownReporter().render(analysis, view)
+                    self.assertIn(f"Run: **{state}**", markdown)
+                    self.assertIn(f"Coverage: **{coverage}**", markdown)
+                    self.assertNotIn("Analysis passed", markdown)
+                    self.assertEqual(asdict(analysis), before)
+
     def test_grouped_findings_keep_source_association_without_duplicate_frames(self):
         report = sample_report(2)
         findings = tuple(

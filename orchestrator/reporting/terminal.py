@@ -15,12 +15,16 @@ from rich.rule import Rule
 from rich.syntax import Syntax
 from rich.text import Text
 
-from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.diagnostics import DiagnosticNotice, normalize_message
 from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.results import AnalysisReport, Severity, Violation
 from orchestrator.core.rules import rule_definition
-from orchestrator.reporting.explanations import COVERAGE_LABELS, ENDPOINT_REVIEW_NOTE, finding_scope
+from orchestrator.reporting.explanations import (
+    COVERAGE_LABELS,
+    COVERAGE_REVIEW,
+    ENDPOINT_REVIEW_NOTE,
+    finding_scope,
+)
 from orchestrator.reporting.grouping import ReportView, overview_category
 from orchestrator.reporting.safety import terminal_text
 from orchestrator.reporting.snippets import (
@@ -30,6 +34,7 @@ from orchestrator.reporting.snippets import (
     source_frames,
 )
 from orchestrator.reporting.view_model import (
+    OVERVIEW_SECTIONS,
     SEVERITY_HEADINGS,
     GroupReview,
     ReportViewModel,
@@ -426,7 +431,7 @@ class TextReporter:
         if not failures:
             return
         self._line("Analyzer failures", stream, style="bold red")
-        for message, checks in failures.items():
+        for message, checks in sorted(failures.items()):
             self._line(message, stream, indent="  ", style="bright_red")
             self._line("Affected checks: " + ", ".join(sorted(checks)), stream, indent="    ")
         if failures:
@@ -458,18 +463,8 @@ class TextReporter:
                 stream,
                 indent="  ",
             )
-            if reason is CoverageReason.MISSING_GENERATION_INPUT:
-                self._line(
-                    "Next: resolve provider sources and configuration; select --deployment-context when needed.",
-                    stream,
-                    indent="    ",
-                )
-            elif reason is CoverageReason.MISSING_CONTRACT:
-                self._line(
-                    "Next: supply the owned provider contract or resolve provider generation inputs.",
-                    stream,
-                    indent="    ",
-                )
+            if reason in COVERAGE_REVIEW:
+                self._line("Next: " + COVERAGE_REVIEW[reason], stream, indent="    ")
         for skipped_reason, checks in sorted(skipped.items()):
             self._line("Skipped: " + ", ".join(sorted(checks)), stream, indent="  ")
             self._line(skipped_reason, stream, indent="    ")
@@ -512,11 +507,7 @@ class TextReporter:
             )
             return
         # Reorder display sections only; IDs and grouping stay assigned by the shared model.
-        for section in (
-            "Contract and correctness concerns",
-            "Architecture and protection concerns",
-            "Destination inventory",
-        ):
+        for section in OVERVIEW_SECTIONS:
             reviews = tuple(r for r in model.groups if overview_category(r.group) == section)
             if not reviews:
                 continue
@@ -577,17 +568,7 @@ class TextReporter:
             self._line(
                 f"+{len(locations) - 3} more locations; --view detailed", stream, indent="  "
             )
-        for entity in review.entities:
-            if entity.label == "Raw findings":
-                continue
-            if entity.label in {"Declaration", "Diagnostic location"} and entity.value in {
-                self._location(file, line) for file, line in locations[:3]
-            }:
-                continue
-            if entity.label == "Destination" and entity.value in title.plain:
-                continue
-            if entity.value in {p.text for p in review.title}:
-                continue
+        for entity in review.overview_entities:
             if len(entity.items) > 4:
                 self._line(
                     f"{entity.label}: {len(entity.items)} entries; --view detailed",

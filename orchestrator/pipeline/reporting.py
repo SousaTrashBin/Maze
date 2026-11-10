@@ -146,8 +146,16 @@ def write_report(
                 "# MAZE · "
                 + prose(target_name)
                 + "\n\n"
-                + f"Decision: **{'PASS' if decision.allowed else 'BLOCKED'}**. "
+                + f"Run: **{'Completed' if _analysis_complete(reports, decision) else 'Incomplete'}**.\n\n"
+            )
+            markdown = MarkdownReporter()
+            if logical and logical.analysis is not None and view is ReportView.OVERVIEW:
+                summary += markdown._render_failures(logical.analysis)
+            summary += (
+                f"Decision: **{'PASS' if decision.allowed else 'BLOCKED'}**. "
                 + f"Enforcement: **{policy_mode}**.\n\n"
+                + f"Coverage: **{'No recorded gaps' if all(r.coverage_complete for r in reports) else 'Partial'}**. "
+                + f"Logical coverage: **{'No recorded gaps' if logical and logical.coverage_complete else 'Partial'}**.\n\n"
                 + "Analysis uses captured source; runtime deployment is unverified.\n\n"
                 + "| Pillar | Status |\n| --- | --- |\n"
                 + "".join(f"| {r.pillar.value} | {r.status.value} |\n" for r in reports)
@@ -158,7 +166,9 @@ def write_report(
             if logical and logical.reason:
                 summary += "\n" + prose(logical.reason) + "\n"
             if logical and logical.analysis is not None:
-                summary += "\n" + MarkdownReporter().render(logical.analysis, view)
+                summary += "\n" + markdown.render(
+                    logical.analysis, view, include_outcome=False, include_failures=False
+                )
             summary += "\nFull structured evidence: [report.json](report.json). Text: [report.txt](report.txt).\n"
             (staging / "summary.md").write_text(summary)
             require_fresh_output(directory)
