@@ -471,6 +471,13 @@ class JavaSourceMethod:
 
 
 @dataclass(frozen=True, slots=True)
+class JavaSourceSize:
+    file: str
+    code_lines: int | None
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
 class JavaFacts:
     dtos: tuple[JavaDto, ...] = ()
     responses: tuple[JavaResponse, ...] = ()
@@ -487,3 +494,4 @@ class JavaFacts:
     customizations: tuple[CoverageIssue, ...] = ()
     source_methods: tuple[JavaSourceMethod, ...] = ()
     grpc_calls: tuple[JavaGrpcCall, ...] = ()
+    source_sizes: tuple[JavaSourceSize, ...] = ()

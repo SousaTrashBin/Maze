@@ -25,6 +25,7 @@ public final class JavaFactsAnalyzer {
     for (Path path : inputs.sourceFiles()) {
       String file = inputs.root().relativize(path).toString().replace('\\', '/');
       var result = parser.parse(path);
+      SourceSizeExtractor.extract(file, result.getResult().orElse(null), result.isSuccessful(), facts);
       if (!result.isSuccessful() || result.getResult().isEmpty()) {
         facts.dtos.add(new FactDocument.ParseProblem(file, 1, "JavaParser could not parse source"));
         continue;

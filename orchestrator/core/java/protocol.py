@@ -28,6 +28,7 @@ from orchestrator.core.java.models import (
     JavaResponse,
     JavaResponseKind,
     JavaSourceMethod,
+    JavaSourceSize,
 )
 from orchestrator.core.java.serialization import SerializerKind
 from orchestrator.core.tooling.errors import ScanError
@@ -654,6 +655,51 @@ def _decode_dtos(
     return tuple(dtos), tuple(coverage)
 
 
+def _decode_source_sizes(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[JavaSourceSize, ...]:
+    rows = data.get("source_sizes")
+    if not isinstance(rows, list):
+        raise ScanError("JavaParser returned invalid source-size inventory")
+    facts = []
+    seen = set()
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"file", "code_lines", "status"}
+            or not isinstance(row["file"], str)
+            or not row["file"]
+            or Path(row["file"]).is_absolute()
+            or ".." in Path(row["file"]).parts
+            or not isinstance(row["status"], str)
+            or row["status"] not in {"measured", "generated", "ambiguous_generation", "parse_error"}
+            or (
+                row["status"] == "measured"
+                and (type(row["code_lines"]) is not int or row["code_lines"] < 0)
+            )
+            or (row["status"] != "measured" and row["code_lines"] is not None)
+        ):
+            raise ScanError("JavaParser returned invalid source-size facts")
+        path = (directory / row["file"]).resolve()
+        if not path.is_relative_to(target) or not path.is_file():
+            raise ScanError("JavaParser source-size witness escapes source")
+        relative = path.relative_to(target).as_posix()
+        if relative in seen or not relative.endswith(".java"):
+            raise ScanError("Duplicate or invalid source-size witness")
+        seen.add(relative)
+        if row["code_lines"] is not None and row["code_lines"] > len(
+            path.read_text(encoding="utf-8").split("\n")
+        ):
+            raise ScanError("JavaParser source-size count exceeds physical source")
+        if owner(relative, services) == service.name:
+            facts.append(JavaSourceSize(relative, row["code_lines"], row["status"]))
+    return tuple(facts)
+
+
 def decode_java(
     data: Any,
     target: Path,
@@ -672,6 +718,7 @@ def decode_java(
     source_methods = _decode_source_methods(data, target, directory, service, services)
     http_calls = _decode_http_calls(data, target, directory, service, services)
     grpc_calls = _decode_grpc_calls(data, target, directory, service, services)
+    source_sizes = _decode_source_sizes(data, target, directory, service, services)
     clients, client_methods, coverage, customizations = _decode_capabilities(
         data, target, directory, service, services
     )
@@ -700,4 +747,5 @@ def decode_java(
         customizations,
         source_methods,
         grpc_calls,
+        source_sizes,
     )
