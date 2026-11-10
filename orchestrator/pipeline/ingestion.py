@@ -20,6 +20,8 @@ from orchestrator.core.application import (
 from orchestrator.core.capture import CapturedInputs, _inventory, capture
 from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
 from orchestrator.core.communication.python_http import python_http
+from orchestrator.core.communication.resilience import extract_resilience
+from orchestrator.core.communication.routing import extract_routing
 from orchestrator.core.communication.topology import extract_topology
 from orchestrator.core.contracts.buf import BufFacts, extract_buf
 from orchestrator.core.contracts.generation import (
@@ -372,6 +374,8 @@ async def _extract_facts(
         cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
         cache.rest = replace(cache.rest, coverage=(*cache.rest.coverage, *source_limitations(root)))
         configuration = {item.root: read_config(root / item.root, cache=cache) for item in services}
+        routing = extract_routing(root, source_files, services, configuration, cache=cache)
+        resilience = extract_resilience(root, services, java, cache.rest, cache=cache)
         contracts, contract_coverage, provider_failure = await _provider_contracts(
             root, services, cache, inventory, configuration
         )
@@ -566,6 +570,8 @@ async def _extract_facts(
         configuration=configuration,
         databases=databases,
         hardcoded_endpoints=tuple(hardcoded),
+        routing=routing,
+        resilience=resilience,
         endpoint_coverage=(*configuration_evidence.coverage, *python_evidence.coverage),
         provider_endpoints=_provider_endpoints(cache),
         java=java,

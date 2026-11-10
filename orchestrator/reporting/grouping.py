@@ -40,6 +40,21 @@ def finding_order(finding: Violation) -> tuple[str, int, str, str, str, tuple[st
     )
 
 
+def overview_category(group: IssueGroup) -> str:
+    if group.check_id == LogicalCheckId.HARDCODED_ENDPOINTS:
+        return "Destination inventory"
+    if group.check_id.startswith("contract."):
+        return "Correctness candidates"
+    return "Architecture/protection candidates"
+
+
+def _destination_site(finding: Violation) -> tuple[str, str, str, str]:
+    evidence = finding.presentation
+    assert evidence is not None and evidence.identity is not None
+    identity = evidence.identity
+    return (finding.file, str(finding.line_number), identity[2], identity[4])
+
+
 def issue_groups(report: AnalysisReport, *, overview: bool = False) -> tuple[IssueGroup, ...]:
     """Only explicitly structured identities may combine findings.
 
@@ -50,6 +65,14 @@ def issue_groups(report: AnalysisReport, *, overview: bool = False) -> tuple[Iss
     groups = []
     for result in report.results:
         buckets: dict[tuple[Severity, tuple[str, ...]], list[Violation]] = {}
+        alternatives: dict[tuple[str, str, str, str], set[str]] = {}
+        if overview and result.check_id == LogicalCheckId.HARDCODED_ENDPOINTS:
+            for finding in result.violations:
+                evidence = finding.presentation
+                if evidence and evidence.identity and len(evidence.identity) == 5:
+                    alternatives.setdefault(_destination_site(finding), set()).add(
+                        evidence.identity[3]
+                    )
         for index, finding in enumerate(sorted(result.violations, key=finding_order)):
             evidence = finding.presentation
             identity = (
@@ -59,6 +82,25 @@ def issue_groups(report: AnalysisReport, *, overview: bool = False) -> tuple[Iss
             )
             if overview and evidence and evidence.identity:
                 if (
+                    result.check_id == LogicalCheckId.HARDCODED_ENDPOINTS
+                    and len(evidence.identity) == 5
+                ):
+                    owners = tuple(
+                        sorted(
+                            {
+                                e.value
+                                for e in evidence.entities
+                                if e.label in {"Service", "Consumer", "Source owner"}
+                            }
+                        )
+                    )
+                    identity = (
+                        "overview-destination",
+                        owners[0] if len(owners) == 1 else finding.file,
+                        evidence.identity[4],
+                        *sorted(alternatives[_destination_site(finding)]),
+                    )
+                elif (
                     result.check_id == LogicalCheckId.MESSAGE_CHAINS
                     and finding.rule_id == RuleId.CHAIN
                 ):
@@ -108,6 +150,15 @@ def issue_groups(report: AnalysisReport, *, overview: bool = False) -> tuple[Iss
             groups,
             key=lambda g: (
                 rank[g.severity],
+                (
+                    {
+                        "Correctness candidates": 0,
+                        "Architecture/protection candidates": 1,
+                        "Destination inventory": 2,
+                    }[overview_category(g)]
+                    if overview
+                    else 0
+                ),
                 min(rule_definition(f.rule_id or "").priority for f in g.findings),
                 tuple(sorted({f.rule_id or "" for f in g.findings})),
                 g.check_id,

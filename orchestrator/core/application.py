@@ -13,6 +13,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from orchestrator.core.communication.resilience import ClientResilience
+    from orchestrator.core.communication.routing import RouteTrace
     from orchestrator.core.contracts.generation import GeneratedContract
 
 from orchestrator.core.communication.http import RestExtraction
@@ -91,6 +93,8 @@ class ApplicationModel:
     configuration: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     databases: DatabaseExtraction = DatabaseExtraction((), ())
     hardcoded_endpoints: tuple[Violation, ...] = ()
+    routing: tuple[RouteTrace, ...] = ()
+    resilience: tuple[ClientResilience, ...] = ()
     endpoint_coverage: tuple[CoverageIssue, ...] = ()
     provider_endpoints: tuple[JavaEndpoint, ...] = ()
     java: JavaFacts = JavaFacts()
