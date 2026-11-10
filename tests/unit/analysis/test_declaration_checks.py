@@ -131,3 +131,36 @@ class DeclarationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(fact.witnesses)
         self.assertTrue(fact.coverage)
         self.assertNotIn("SECRET_CANARY", str(fact))
+
+    def test_malformed_ci_commands_retain_uncertainty_even_with_valid_sibling(self):
+        for file, text in (
+            (
+                ".github/workflows/test.yml",
+                "on: push\njobs:\n  bad:\n    runs-on: ubuntu-latest\n    steps: [{run: null}]\n",
+            ),
+            (
+                ".github/workflows/test.yml",
+                "on: push\njobs:\n  bad:\n    runs-on: ubuntu-latest\n    steps: [{run: 42}]\n",
+            ),
+            (".gitlab-ci.yml", "bad: {script: []}\n"),
+            (".gitlab-ci.yml", "bad: {script: null}\n"),
+            (".gitlab-ci.yml", 'bad: {script: "echo first", script: null}\n'),
+            (
+                ".github/workflows/test.yml",
+                'on: push\njobs:\n  bad:\n    runs-on: ubuntu-latest\n    steps: [{run: "echo first", run: null}]\n',
+            ),
+        ):
+            with self.subTest(file=file, text=text):
+                fact = declaration_facts({file: text}, (), {}, None)[0]
+                self.assertFalse(fact.witnesses)
+                self.assertTrue(fact.coverage)
+                if file == ".gitlab-ci.yml":
+                    mixed = text + 'good: {script: "echo safe"}\n'
+                else:
+                    mixed = (
+                        text
+                        + '  good:\n    runs-on: ubuntu-latest\n    steps: [{run: "echo safe"}]\n'
+                    )
+                fact = declaration_facts({file: mixed}, (), {}, None)[0]
+                self.assertTrue(fact.witnesses)
+                self.assertTrue(fact.coverage)

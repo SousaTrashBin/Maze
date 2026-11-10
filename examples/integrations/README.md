@@ -42,3 +42,41 @@ Both timeout and circuit breaker must be proven absent for a warning; unknown
 versions, configuration, annotations and transports retain coverage. The repository list and OTel collector under
 [examples/evaluation](../evaluation/) are retained provenance outside normal
 scanning; MAZE does not fetch those repositories or start trace collection.
+
+
+## Supporting declaration and size checks
+
+`--include-supporting-checks` selects 21 checks: the unchanged 13 core checks,
+the four existing OpenAPI/protobuf/validation/layering checks, and these four
+optional identities. They use ingestion facts and never reopen target files.
+
+| Check | Source evidence and unit | Bounds |
+| --- | --- | --- |
+| `infra.ci_declarations` | Direct `.github/workflows/*.yml`/`*.yaml`, root GitLab CI and root `Jenkinsfile`; declaration file/line witnesses | Bounded job/command structure only. Malformed or externally composed declarations retain coverage; no script/include execution or hosted-success claim. |
+| `infra.gateway_declarations` | Nginx build-connected destinations, Spring Gateway configuration, selected routing relationships and local Ingress declarations | Routing declarations do not establish application calls or selected runtime behavior. Missing local gateways are review candidates; a gateway is not mandatory. |
+| `infra.health_declarations` | Selected source-owned Compose/Docker container health declarations and separate Kubernetes liveness/readiness/startup probes | Disabled, absent, declared and unknown states remain distinct. Image ancestry, overrides and exact container ownership matter; sidecars do not supply application probes. No commands or endpoints are executed. |
+| `infra.service_size` | Owned conventional production Java physical code-token lines and source-file counts | Shared/test/vendor/known generated inputs are excluded from this metric; ambiguity retains coverage. At least two fully measurable application services and a complete nonzero population are required. |
+
+Only direct workflow YAML is captured from the otherwise excluded `.github`
+tree. Declaration reports publish safe identities/witnesses, not full CI/probe
+commands, environment values or remote include URLs. A valid sibling declaration
+can remain visible while malformed siblings retain uncertainty. Effective Compose
+health overrides supersede obsolete interpolation gaps; unavailable effective
+values remain unknown. Docker health metadata does not substitute for Kubernetes
+probes. Missing source spans use line zero rather than guessed positions.
+
+Size counting uses the pinned JavaParser token range, including physical lines
+inside multiline literals. Whole-file generation markers can exclude generated
+files; member/ambiguous markers retain uncertainty. Production paths outside
+`src/main/java` remain unsupported for this metric. Known excluded path segments
+are `test`, `tests`, `vendor`, `vendored`, `third_party`, `third-party`, `generated`,
+`generated-sources` and `gen`; these exclusions do not filter other analyses.
+
+Mega-service smell candidates exceed 39% of measured application code lines.
+Nano-service smell candidates have both lines below floor(0.5 × average lines)
+and file counts below floor(0.5 × average files). Reports expose per-service
+measurements, counted/excluded inputs, population, totals and thresholds. The
+labels are MARS-inspired, but this metric/population differs from MARS extraction;
+counts are not interchangeable. There are no size-threshold options or service-name
+blacklists. Candidate counts are not precision/recall, runtime health or energy
+measurements. Unknown inputs and unjudged source cases remain unscored.

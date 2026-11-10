@@ -56,6 +56,23 @@ def _mask(match: re.Match[str]) -> str:
     return re.sub(r"[^\n]", " ", match[0])
 
 
+def _string(node: Node | None) -> bool:
+    return (
+        isinstance(node, ScalarNode)
+        and node.tag == "tag:yaml.org,2002:str"
+        and bool(node.value.strip())
+    )
+
+
+def _commands(node: Node | None) -> bool:
+    return (
+        _string(node)
+        or isinstance(node, SequenceNode)
+        and bool(node.value)
+        and all(_string(n) for n in node.value)
+    )
+
+
 def _ci(files: Mapping[str, str]) -> DeclarationFact:
     witnesses = []
     coverage = []
@@ -70,6 +87,7 @@ def _ci(files: Mapping[str, str]) -> DeclarationFact:
         kind = "github-actions" if github else "jenkins" if file == "Jenkinsfile" else "gitlab-ci"
         known = False
         external = False
+        uncertain = False
         line = 1
         try:
             if kind == "jenkins":
@@ -109,7 +127,12 @@ def _ci(files: Mapping[str, str]) -> DeclarationFact:
                         or key.startswith(".")
                     ):
                         continue
-                    fields = _mapping(job)
+                    try:
+                        fields = _mapping(job)
+                    except ValueError:
+                        uncertain = True
+                        continue
+                    job_known = False
                     external |= any(k in fields for k in ("uses", "trigger", "extends"))
                     steps = fields.get("steps")
                     if (
@@ -119,20 +142,29 @@ def _ci(files: Mapping[str, str]) -> DeclarationFact:
                         and "on" in top
                     ):
                         for step in steps.value:
-                            values = _mapping(step)
-                            if any(isinstance(values.get(k), ScalarNode) for k in ("run", "uses")):
+                            try:
+                                values = _mapping(step)
+                            except ValueError:
+                                uncertain = True
+                                continue
+                            commands = [k for k in ("run", "uses") if k in values]
+                            if len(commands) == 1 and _string(values[commands[0]]):
                                 known = True
+                                job_known = True
                                 line = job.start_mark.line + 1
-                    elif not github and isinstance(
-                        fields.get("script"), (ScalarNode, SequenceNode)
-                    ):
+                            else:
+                                uncertain = True
+                    elif not github and _commands(fields.get("script")):
                         known = True
+                        job_known = True
                         line = job.start_mark.line + 1
+                    if not job_known:
+                        uncertain = True
         except (yaml.YAMLError, ValueError):
             known = False
         if known:
             witnesses.append(DeclarationWitness(file, line, kind))
-        if not known or external:
+        if not known or external or uncertain:
             coverage.append(
                 _gap(
                     file,

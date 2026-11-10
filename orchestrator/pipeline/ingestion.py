@@ -50,6 +50,7 @@ from orchestrator.core.discovery.deployment import (
 from orchestrator.core.discovery.health import extract_health
 from orchestrator.core.discovery.inventory import BuildModule, ProjectInventory, project_inventory
 from orchestrator.core.discovery.maven import projects
+from orchestrator.core.discovery.service_size import service_sizes
 from orchestrator.core.discovery.services import Service, discover_services, owner
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.inputs import source_inputs
@@ -577,6 +578,7 @@ async def _extract_facts(
         routing=routing,
         resilience=resilience,
         health=extract_health(root, services, cache),
+        service_sizes=service_sizes(services, inventory.modules, java, cache.java_inputs),
         declarations=declaration_facts(
             source_files, services, configuration, cache.deployment_context
         ),

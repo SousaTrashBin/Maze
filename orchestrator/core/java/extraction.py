@@ -33,6 +33,7 @@ from orchestrator.core.java.models import (
     JavaRequest,
     JavaResponse,
     JavaSourceMethod,
+    JavaSourceSize,
 )
 from orchestrator.core.java.protocol import decode_java
 from orchestrator.core.java.serialization import SerializerKind, serializer_context
@@ -116,6 +117,7 @@ async def _extract_java(
     customizations: list[CoverageIssue] = []
     source_methods: list[JavaSourceMethod] = []
     grpc_calls: list[JavaGrpcCall] = []
+    source_sizes: list[JavaSourceSize] = []
     coverage: list[CoverageIssue] = []
     controllers: list[JavaController] = []
     endpoints: list[JavaEndpoint] = []
@@ -145,6 +147,8 @@ async def _extract_java(
         facts = decode_java(
             data, target, directory, service, services, serializer, serializer_evidence
         )
+        if {s.file for s in facts.source_sizes} != {s.path for s in analysis_inputs.sources}:
+            raise ScanError("JavaParser source-size inventory disagrees with owned inputs")
         return facts
 
     with execution_scope(cache.execution if cache is not None else None):
@@ -165,6 +169,7 @@ async def _extract_java(
         customizations.extend(facts.customizations)
         source_methods.extend(facts.source_methods)
         grpc_calls.extend(facts.grpc_calls)
+        source_sizes.extend(facts.source_sizes)
     if cache is None or cache.target != target or cache.captured_hashes is None:
         verify_inputs(target, inputs, services)
     return JavaFacts(
@@ -183,6 +188,7 @@ async def _extract_java(
         tuple(customizations),
         tuple(source_methods),
         tuple(grpc_calls),
+        tuple(source_sizes),
     )
 
 

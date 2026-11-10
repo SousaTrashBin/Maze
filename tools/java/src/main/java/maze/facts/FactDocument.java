@@ -21,6 +21,11 @@ final class FactDocument {
   @SerializedName("grpc_calls")
   final List<GrpcCall> grpcCalls = new ArrayList<>();
 
+  @SerializedName("source_sizes")
+  final List<SourceSize> sourceSizes = new ArrayList<>();
+
+  record SourceSize(String file, @SerializedName("code_lines") Integer codeLines, String status) {}
+
   @SerializedName("source_methods")
   final List<SourceMethod> sourceMethods = new ArrayList<>();
 

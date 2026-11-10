@@ -33,6 +33,7 @@ class RuleId(StrEnum):
     CI_DECLARATION = "maze:ci-declaration-review"
     GATEWAY_DECLARATION = "maze:gateway-declaration-review"
     HEALTH_DECLARATION = "maze:health-declaration-review"
+    SERVICE_SIZE = "maze:service-size-review"
     PROTO_SYNTAX = "maze:protobuf-syntax-declared"
     PROTO_PACKAGE = "maze:protobuf-package-declared"
     PROTO_JAVA_PACKAGE = "maze:protobuf-java-package-declared"
@@ -50,6 +51,11 @@ class RuleDefinition:
 
 
 RULES: dict[str, RuleDefinition] = {
+    RuleId.SERVICE_SIZE: RuleDefinition(
+        "Relative service size should be reviewed",
+        "Review owned Java measurement and population; MARS-inspired candidates do not establish architectural defects.",
+        40,
+    ),
     RuleId.HEALTH_DECLARATION: RuleDefinition(
         "Deployment health declarations should be reviewed",
         "Review the selected container's probe purpose and disabled checks; declarations do not prove runtime health.",

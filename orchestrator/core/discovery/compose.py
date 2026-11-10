@@ -436,12 +436,6 @@ def read_compose(target: Path, *, cache: ExtractionCache | None = None) -> Compo
                     relative.as_posix(),
                 )
                 health = compose_health(declaration["healthcheck"], health, health_file)
-                if any(
-                    field.startswith(name + ".healthcheck")
-                    for layer in layers
-                    for field in layer.unresolved_fields
-                ):
-                    health = HealthCheck(file=health_file)
             services.append(
                 ComposeService(
                     name,

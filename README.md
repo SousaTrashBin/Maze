@@ -20,7 +20,9 @@ Use a fresh output directory outside both candidate and baseline sources.
 
 The command writes `report.json`, `report.txt` and `summary.md`. JSON retains the complete results, coverage, three pillar reports and decision. Use `--view overview|detailed|debug` to select presentation detail. `--no-color` disables terminal colors.
 
-All thirteen core logical checks run by default: hardcoded endpoints, bounded direct-client resilience, shared persistence/libraries, API versioning, REST/gRPC compatibility, provider documentation drift, OpenAPI evolution, cycles, message chains, hubs and chatty loop calls. `--include-supporting-checks` adds seven declaration/tooling checks, including bounded CI, gateway and selected-container health declaration review. These are bounded static observations, not proof of runtime correctness or energy efficiency.
+All thirteen core logical checks run by default: hardcoded endpoints, bounded direct-client resilience, shared persistence/libraries, API versioning, REST/gRPC compatibility, provider documentation drift, OpenAPI evolution, cycles, message chains, hubs and chatty loop calls. `--include-supporting-checks` adds eight supporting checks, including bounded CI, gateway, selected-container health and MARS-inspired Java service-size review. These are bounded static observations, not proof of runtime correctness or energy efficiency.
+
+The [supporting declaration and size checks](examples/integrations/README.md#supporting-declaration-and-size-checks) report bounded review evidence. Missing local CI/gateway declarations and absent or disabled selected-container health declarations are warnings, not proof of architectural or runtime failure. Java size candidates require a complete measured population and expose their inputs and fixed thresholds.
 
 Optional inputs and policy:
 

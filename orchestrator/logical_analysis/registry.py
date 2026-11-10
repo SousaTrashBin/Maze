@@ -33,6 +33,7 @@ from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
     HardcodedEndpointsValidator,
 )
 from orchestrator.logical_analysis.infrastructure.health import HealthDeclarationValidator
+from orchestrator.logical_analysis.infrastructure.service_size import ServiceSizeValidator
 from orchestrator.logical_analysis.infrastructure.shared_libraries import SharedLibrariesValidator
 from orchestrator.logical_analysis.infrastructure.shared_persistency import (
     SharedPersistencyValidator,
@@ -70,6 +71,7 @@ def build_validators(
                 CiDeclarationValidator(),
                 GatewayDeclarationValidator(),
                 HealthDeclarationValidator(),
+                ServiceSizeValidator(),
             )
         )
     validators.extend(
