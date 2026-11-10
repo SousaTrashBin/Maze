@@ -20,7 +20,7 @@ Use a fresh output directory outside both candidate and baseline sources.
 
 The command writes `report.json`, `report.txt` and `summary.md`. JSON retains the complete results, coverage, three pillar reports and decision. Use `--view overview|detailed|debug` to select presentation detail. `--no-color` disables terminal colors.
 
-All thirteen core logical checks run by default: hardcoded endpoints, bounded direct-client resilience, shared persistence/libraries, API versioning, REST/gRPC compatibility, provider documentation drift, OpenAPI evolution, cycles, message chains, hubs and chatty loop calls. `--include-supporting-checks` adds four declaration/tooling checks. These are bounded static observations, not proof of runtime correctness or energy efficiency.
+All thirteen core logical checks run by default: hardcoded endpoints, bounded direct-client resilience, shared persistence/libraries, API versioning, REST/gRPC compatibility, provider documentation drift, OpenAPI evolution, cycles, message chains, hubs and chatty loop calls. `--include-supporting-checks` adds six declaration/tooling checks, including bounded CI and gateway declaration review. These are bounded static observations, not proof of runtime correctness or energy efficiency.
 
 Optional inputs and policy:
 

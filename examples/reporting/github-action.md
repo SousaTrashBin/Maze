@@ -30,7 +30,7 @@ Enforcement is enabled by default. Logical errors and failed/incomplete analysis
 | `view` | `overview` | `overview`, `detailed` or `debug` |
 | `chain-length` | `4` | Minimum dependency-chain threshold, at least 2 |
 | `hub-degree` | `5` | Hub threshold, at least 1 |
-| `include-supporting-checks` | `false` | Include four supporting declaration/tooling checks |
+| `include-supporting-checks` | `false` | Include six supporting declaration/tooling checks |
 | `require-complete-coverage` | `false` | Block on logical coverage gaps and skips |
 | `policy-mode` | `enforce` | `enforce` or `report` |
 | `cache` | `true` | Reuse verified analyzer downloads and analyzer compilation |
