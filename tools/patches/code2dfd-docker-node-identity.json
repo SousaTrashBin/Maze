@@ -1,0 +1,7 @@
+{
+  "file": "core/dfd_extraction.py",
+  "before_sha256": "91baa17acf3797e9004f046f4619dd7104e13403fde84747d60656bda430702a",
+  "after_sha256": "164bd9c517fd9f5e620214f61ce9b8a146bc536a28914c28119a009cac6312a1",
+  "original": "merge_items(nodes, (\"name\",), (\"pom_path\", \"gradle_path\"))",
+  "replacement": "merge_items(nodes, (\"name\",), (\"pom_path\", \"gradle_path\", \"docker_path\", \"docker_file\"))"
+}

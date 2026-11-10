@@ -21,6 +21,12 @@ class ReviewExplanation:
     uncertainty: str = ""
 
 
+ENDPOINT_REVIEW_NOTE = (
+    "Literal addresses are coupling candidates. Service DNS and deliberate routing may be "
+    "intentional; resolve all alternatives against the selected deployment."
+)
+
+
 @dataclass(frozen=True, slots=True)
 class ReportSummary:
     outcome: str
@@ -492,6 +498,56 @@ def _explain_chatty_calls(group: IssueGroup) -> ReviewExplanation:
     )
 
 
+def _explain_endpoints(group: IssueGroup) -> ReviewExplanation:
+    kinds = {
+        f.presentation.identity[4]
+        if f.presentation and f.presentation.identity and len(f.presentation.identity) == 5
+        else None
+        for f in group.findings
+    }
+    destinations = (
+        group.identity[3:]
+        if group.identity[0] == "overview-destination"
+        else tuple(sorted({e.value for e in group.entities if e.label == "Destination"}))
+    )
+    title = "Literal address coupling candidate"
+    review = (
+        "Check the source and all reported alternatives against the selected deployment before "
+        "changing an address. An intentional stable service DNS name or external address may be appropriate."
+    )
+    uncertainty = (
+        "A literal address alone does not establish harmful coupling, runtime reachability, "
+        "deployed ownership or intent."
+    )
+    if kinds == {"nginx-routing"}:
+        title = "Routing declaration coupling candidate"
+        review = (
+            "Review this proxy route, its intended upstream and any path/port changes against "
+            "the selected deployment. An intentional stable service DNS name may be appropriate."
+        )
+        uncertainty = "This routing declaration does not establish an application call, runtime reachability or intent."
+    elif kinds == {"kubernetes-environment"}:
+        title = "Deployment destination coupling candidate"
+        review = (
+            "Check the selected workload and environment declaration against the intended "
+            "deployment. An intentional stable service DNS name may be appropriate."
+        )
+        uncertainty = "This configuration declaration does not establish an application call, runtime reachability or intent."
+    elif kinds == {"initializer_candidate"}:
+        title = "Unproven initializer coupling candidate"
+        review = (
+            "Trace assignments and resolve all reported alternatives before changing a destination. "
+            "An intentional stable service DNS name may be appropriate if that value is used."
+        )
+        uncertainty = "The mutable initializer is unproven as the call destination; runtime use and intent remain unknown."
+    return ReviewExplanation(
+        title + ": " + (", ".join(destinations) if destinations else group.title),
+        "Literal references are candidates for reviewing deployment coupling.",
+        review,
+        uncertainty,
+    )
+
+
 def explain(group: IssueGroup) -> ReviewExplanation:
     """Use exact structured entities, falling back when a subject is unavailable.
 
@@ -501,13 +557,8 @@ def explain(group: IssueGroup) -> ReviewExplanation:
     category = group.categories[0] if len(group.categories) == 1 else ""
     check = group.check_id
     service = _entity_value(group, "Service")
-    if group.identity[0] == "overview-destination":
-        return ReviewExplanation(
-            "Literal destination inventory: " + ", ".join(group.identity[3:]),
-            "Captured literal destinations identify configuration and source references.",
-            "Review the source sites and all listed alternatives against the selected deployment.",
-            "This inventory does not establish harmful coupling, runtime reachability or intent.",
-        )
+    if check == LogicalCheckId.HARDCODED_ENDPOINTS:
+        return _explain_endpoints(group)
     if check == LogicalCheckId.REST_COMPATIBILITY:
         return _explain_rest_compatibility(group, category)
     if check == LogicalCheckId.GRPC_COMPATIBILITY:
@@ -545,11 +596,6 @@ def explain(group: IssueGroup) -> ReviewExplanation:
             "Shared libraries can couple module changes.",
             "Review the listed artifact and module responsibilities. Shared utility code may be intentional; check versioning and release independence.",
             "Modules may be libraries rather than services; API compatibility is not established.",
-        ),
-        LogicalCheckId.HARDCODED_ENDPOINTS: (
-            "Hardcoded destination coupling may make environment changes harder.",
-            "Inspect the captured source. Check whether the endpoint is environment-specific or an intentional stable service DNS name or external address.",
-            "Service ownership and a common endpoint identity are not retained by this check.",
         ),
         LogicalCheckId.API_VERSIONING: (
             "Consumers may need an explicit strategy for API evolution.",

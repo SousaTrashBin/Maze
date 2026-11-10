@@ -17,6 +17,8 @@ from orchestrator.core.java.models import (
     JavaEndpoint,
     JavaFacts,
     JavaField,
+    JavaGrpcCall,
+    JavaGrpcKind,
     JavaHttpCall,
     JavaHttpDestination,
     JavaLoopCall,
@@ -151,6 +153,77 @@ def _decode_http_calls(
             )
 
     return tuple(http_calls)
+
+
+def _decode_grpc_calls(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[JavaGrpcCall, ...]:
+    import re
+
+    rows = data.get("grpc_calls")
+    if not isinstance(rows, list):
+        raise ScanError("JavaParser returned invalid gRPC facts")
+    facts = []
+    seen = set()
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or set(row)
+            != {"file", "line", "column", "name", "kind", "service_type", "deadline_line"}
+            or not isinstance(row["file"], str)
+            or Path(row["file"]).is_absolute()
+            or ".." in Path(row["file"]).parts
+            or any(type(row[k]) is not int or row[k] < 1 for k in ("line", "column"))
+            or not isinstance(row["kind"], str)
+            or row["kind"] not in {"channel", "stub", "rpc"}
+            or any(
+                not isinstance(row[k], str)
+                or not re.fullmatch(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*", row[k])
+                for k in ("name", "service_type")
+            )
+            or not re.fullmatch(r"[A-Za-z_$][\w$]*", row["name"])
+            or row["kind"] == "channel"
+            and (
+                row["service_type"] != "io.grpc.ManagedChannelBuilder"
+                or row["name"] not in {"forAddress", "forTarget"}
+            )
+            or row["kind"] != "channel"
+            and not row["service_type"].endswith("Grpc")
+            or row["kind"] == "stub"
+            and row["name"] not in {"newStub", "newBlockingStub", "newFutureStub"}
+            or row["deadline_line"] is not None
+            and (
+                type(row["deadline_line"]) is not int
+                or not 1 <= row["deadline_line"] <= row["line"]
+                or row["kind"] != "rpc"
+            )
+        ):
+            raise ScanError("JavaParser returned invalid gRPC provenance")
+        path = (directory / row["file"]).resolve()
+        if not path.is_relative_to(target) or not path.is_file():
+            raise ScanError("JavaParser gRPC witness escapes source")
+        # JavaParser counts physical lines and UTF-16 code units, including inside literals.
+        lines = path.read_text(encoding="utf-8").split("\n")
+        line = lines[row["line"] - 1] if row["line"] <= len(lines) else ""
+        tail = line.encode("utf-16-le")[2 * (row["column"] - 1) :].decode(
+            "utf-16-le", errors="replace"
+        )
+        if not re.match(re.escape(row["name"]) + r"(?![\w$])", tail):
+            raise ScanError("JavaParser gRPC witness disagrees with source")
+        relative = path.relative_to(target).as_posix()
+        identity = (relative, row["line"], row["column"])
+        if identity in seen:
+            raise ScanError("Duplicate JavaParser gRPC witness")
+        seen.add(identity)
+        if owner(relative, services) == service.name:
+            facts.append(
+                JavaGrpcCall(**(row | {"file": relative, "kind": JavaGrpcKind(row["kind"])}))
+            )
+    return tuple(facts)
 
 
 def _decode_capabilities(
@@ -598,6 +671,7 @@ def decode_java(
         raise ScanError("JavaParser returned invalid facts")
     source_methods = _decode_source_methods(data, target, directory, service, services)
     http_calls = _decode_http_calls(data, target, directory, service, services)
+    grpc_calls = _decode_grpc_calls(data, target, directory, service, services)
     clients, client_methods, coverage, customizations = _decode_capabilities(
         data, target, directory, service, services
     )
@@ -625,4 +699,5 @@ def decode_java(
         clients,
         customizations,
         source_methods,
+        grpc_calls,
     )

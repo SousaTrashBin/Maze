@@ -1,0 +1,7 @@
+{
+  "file": "maze_headless.py",
+  "before_sha256": "845b80ddd7d6acbc3314e4d8f5d0f1abfe3560808689d503a3d87eb21198fc00",
+  "after_sha256": "98fdec346c3aee98dd02b295175273c0f5bc79f246d1052f15838e3278833b90",
+  "original": "        file, line = location(trace, root)\n        nodes.append({'name': name, 'root': str(Path(marker).parent) if marker else None,\n                      'stereotypes': sorted(set(raw.get('stereotype_instances') or ())),\n                      'file': file, 'line': line})\n",
+  "replacement": "        file, line = location(trace, root)\n        docker_root = raw.get('docker_path') if not marker and raw.get('docker_file') else None\n        if docker_root is not None:\n            file, line = location({'file': raw.get('docker_file'), 'line': 0}, root)\n        nodes.append({'name': name, 'root': str(Path(marker).parent) if marker else docker_root,\n                      'stereotypes': sorted(set(raw.get('stereotype_instances') or ())),\n                      'file': file, 'line': line})\n"
+}

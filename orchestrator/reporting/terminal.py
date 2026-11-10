@@ -15,12 +15,13 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
+from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.diagnostics import DiagnosticNotice, normalize_message
 from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.results import AnalysisReport, Severity, Violation
 from orchestrator.core.rules import rule_definition
-from orchestrator.reporting.explanations import COVERAGE_LABELS, finding_scope
+from orchestrator.reporting.explanations import COVERAGE_LABELS, ENDPOINT_REVIEW_NOTE, finding_scope
 from orchestrator.reporting.grouping import ReportView, overview_category
 from orchestrator.reporting.safety import terminal_text
 from orchestrator.reporting.snippets import (
@@ -500,13 +501,16 @@ class TextReporter:
             key = (group.severity, overview_category(group))
             if key != section:
                 section = key
+                heading = overview_category(group)
+                if group.check_id == LogicalCheckId.HARDCODED_ENDPOINTS:
+                    heading += "\n" + ENDPOINT_REVIEW_NOTE
                 table.add_row(
                     "",
                     self._cell(
                         "WARN" if group.severity is Severity.WARNING else group.severity.value,
                         stream,
                     ),
-                    self._cell(overview_category(group), stream),
+                    self._cell(heading, stream),
                     *([""] if self._console(stream).width >= 80 else []),
                     "",
                     style="bold",

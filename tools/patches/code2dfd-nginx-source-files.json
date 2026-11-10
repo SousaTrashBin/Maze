@@ -1,0 +1,7 @@
+{
+  "file": "technology_specific_extractors/nginx/ngn_entry.py",
+  "before_sha256": "f8a90ed4f43f85a17073421ce0431a7215912bc61f732b43efcf896cb092a345",
+  "after_sha256": "1c2079ab16acb89ae22a6fe806120e4494349f51df1cc5ea1f6c1d93c88ef4ad",
+  "original": "                microservices[id][\"docker_path\"] = docker_path",
+  "replacement": "                microservices[id][\"docker_path\"] = docker_path\n                microservices[id][\"docker_file\"] = results[r][\"path\"]"
+}

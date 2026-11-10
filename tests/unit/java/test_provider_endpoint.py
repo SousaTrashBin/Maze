@@ -37,6 +37,7 @@ class ProviderEndpointTests(unittest.TestCase):
                     "dtos",
                     "responses",
                     "http_calls",
+                    "grpc_calls",
                     "clients",
                     "coverage",
                     "customizations",
