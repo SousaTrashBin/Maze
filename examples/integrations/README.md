@@ -46,9 +46,10 @@ scanning; MAZE does not fetch those repositories or start trace collection.
 
 ## Supporting declaration and size checks
 
-`--include-supporting-checks` selects 21 checks: the unchanged 13 core checks,
-the four existing OpenAPI/protobuf/validation/layering checks, and these four
-optional identities. They use ingestion facts and never reopen target files.
+Every run selects all 21 checks: the 13 cross-service/infrastructure checks,
+the four OpenAPI/protobuf/validation/layering checks, and these four declaration/
+size checks. There is no check-selection switch. All use ingestion facts and never
+reopen target files.
 
 | Check | Source evidence and unit | Bounds |
 | --- | --- | --- |

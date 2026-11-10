@@ -30,7 +30,6 @@ Enforcement is enabled by default. Logical errors and failed/incomplete analysis
 | `view` | `overview` | `overview`, `detailed` or `debug` |
 | `chain-length` | `4` | Minimum dependency-chain threshold, at least 2 |
 | `hub-degree` | `5` | Hub threshold, at least 1 |
-| `include-supporting-checks` | `false` | Include eight supporting declaration/tooling/size checks |
 | `require-complete-coverage` | `false` | Block on logical coverage gaps and skips |
 | `policy-mode` | `enforce` | `enforce` or `report` |
 | `cache` | `true` | Reuse verified analyzer downloads and analyzer compilation |
@@ -40,3 +39,7 @@ Baseline comparison uses a checkout supplied by the calling workflow. MAZE does 
 Outputs are `reports-path`, `artifact-id`, `source-revision`, `analysis-complete`, `coverage-complete` and `gate-allowed`. Completion, coverage and acceptance are separate: a completed analysis may have partial coverage or block the change. Security and energy remain `NOT_IMPLEMENTED` with null metrics.
 
 [Report details](README.md) explains the views and their coverage limits.
+
+All 21 logical checks run by default. The former `include-supporting-checks` input
+and CLI switch are removed; remove them from existing invocations. Warnings alone
+remain allowed, and coverage/strict-coverage semantics are unchanged.
