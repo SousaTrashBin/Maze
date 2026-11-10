@@ -22,6 +22,7 @@ class DockerfileFacts:
     command: tuple[str, ...] | None = None
     copies: tuple[ArtifactCopy, ...] = ()
     artifact_limits: tuple[str, ...] = ()
+    configuration_limits: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -34,6 +35,7 @@ class _Stage:
     command: tuple[str, ...] | None = None
     copies: list[ArtifactCopy] = field(default_factory=list)
     artifact_limits: list[str] = field(default_factory=list)
+    configuration_limits: list[str] = field(default_factory=list)
 
 
 def build_arguments(value: Any) -> dict[str, str | None]:
@@ -125,6 +127,7 @@ def read_dockerfile(
                     inherited.command,
                     list(inherited.copies),
                     list(inherited.artifact_limits),
+                    list(inherited.configuration_limits),
                 )
                 if inherited
                 else _Stage({}, {}, [])
@@ -252,6 +255,8 @@ def read_dockerfile(
                 stage.copies.extend(ArtifactCopy(s, target, is_directory) for s in sources)
                 if len(stage.copies) > 4096:
                     raise ValueError("Dockerfile COPY lineage exceeds supported size")
+        elif instruction == "RUN" and stage is not None:
+            stage.configuration_limits.append("dockerfile_configuration_mutation")
         elif instruction == "ADD" and stage is not None:
             stage.artifact_limits.append("dockerfile_copy_unresolved")
         elif instruction in {"ENTRYPOINT", "CMD"} and stage is not None:
@@ -281,4 +286,5 @@ def read_dockerfile(
         stage.command,
         tuple(stage.copies),
         tuple(sorted(set(stage.artifact_limits))),
+        tuple(sorted(set(stage.configuration_limits))),
     )

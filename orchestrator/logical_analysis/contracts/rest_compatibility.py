@@ -182,7 +182,71 @@ class RestCompatibilityValidator(BaseValidator):
         findings: list[Violation] = []
         extracted = model.rest
         coverage: list[CoverageIssue] = [*extracted.coverage, *repository.coverage]
-        for call in extracted.operations:
+        operations = list(extracted.operations)
+        for trace in model.routing:
+            sources = tuple(source for hop in trace.hops for source in hop.sources)
+            if (
+                trace.limits
+                or trace.provider is None
+                or trace.listener_port is None
+                or trace.target_port is None
+                or any(not hop.sources for hop in trace.hops)
+            ):
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.UNSUPPORTED,
+                        trace.file,
+                        trace.line,
+                        "Routing trace unresolved: "
+                        + ", ".join(trace.limits or ("incomplete hop/listener evidence",)),
+                    )
+                )
+                continue
+            if trace.target_port != trace.listener_port:
+                findings.append(
+                    Violation(
+                        severity=Severity.ERROR,
+                        file=trace.file,
+                        line_number=trace.line,
+                        line_content="",
+                        issue=f"Selected route targets port {trace.target_port}, but owned provider {trace.provider} is configured to listen on {trace.listener_port}.",
+                        rule_id=RuleId.REST_PORT,
+                        presentation=FindingPresentation(
+                            identity=(trace.file, str(trace.line), trace.provider, "listener port"),
+                            title="Deployment/provider listener disagreement",
+                            category="listener port",
+                            entities=(
+                                ReportEntity("Producer", trace.provider),
+                                ReportEntity("Target port", str(trace.target_port)),
+                                ReportEntity("Listener port", str(trace.listener_port)),
+                            ),
+                            sources=sources,
+                        ),
+                    )
+                )
+                continue
+            if trace.method is None:
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.UNSUPPORTED,
+                        trace.file,
+                        trace.line,
+                        "Routing preserves an unknown incoming HTTP method; method and payload compatibility are unresolved.",
+                    )
+                )
+            operations.append(
+                RestOperation(
+                    "routing:" + trace.file,
+                    trace.provider,
+                    trace.file,
+                    trace.line,
+                    trace.method or "*",
+                    trace.path,
+                    routing_sources=sources,
+                    path_uncertain=trace.path_partial,
+                )
+            )
+        for call in operations:
             public_request = call
             if call.contract_owner is not None:
                 call = replace(call, destination=call.contract_owner, path=call.contract_path)
@@ -250,7 +314,18 @@ class RestCompatibilityValidator(BaseValidator):
                     CoverageReason.DYNAMIC_DESTINATION,
                     "Conditional destination/path suffix is symbolic; only a route-family method candidate can be compared.",
                 )
-                if len(matches) == 1 and matches[0].operation is None and not unresolved:
+                if call.source.startswith("routing:") and not matches and not unresolved:
+                    error(
+                        f"Routing path candidate: {call.destination} does not declare the observed forwarded prefix {call.path}; incoming suffix remains unknown.",
+                        category="missing route",
+                        severity=Severity.WARNING,
+                    )
+                if (
+                    call.method != "*"
+                    and len(matches) == 1
+                    and matches[0].operation is None
+                    and not unresolved
+                ):
                     error(
                         f"REST method disagreement candidate: {call.destination} route family {call.path} does not declare {call.method}; conditional destination and symbolic path remain uncertain.",
                         category="missing operation",
@@ -270,6 +345,8 @@ class RestCompatibilityValidator(BaseValidator):
                     "Multiple producer paths match the consumer path.",
                 )
                 continue
+            if call.method == "*":
+                continue
             path_item = matches[0].item
             operation = matches[0].operation
             if operation is None:
@@ -278,6 +355,8 @@ class RestCompatibilityValidator(BaseValidator):
                         f"{call.destination} does not declare {call.method} {call.path}.",
                         category="missing operation",
                     )
+                continue
+            if call.source.startswith("routing:"):
                 continue
             parameters: dict[tuple[str, str], dict[str, Any]] = {}
             for parameter in [*path_item.get("parameters", []), *operation.get("parameters", [])]:
