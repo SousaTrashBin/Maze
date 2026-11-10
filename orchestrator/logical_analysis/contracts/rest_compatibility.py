@@ -245,6 +245,18 @@ class RestCompatibilityValidator(BaseValidator):
                     CoverageReason.UNKNOWN_SCHEMA,
                     "Producer path, operation or server base URL cannot be resolved; server variables are not inferred.",
                 )
+            if call.path_uncertain:
+                gap(
+                    CoverageReason.DYNAMIC_DESTINATION,
+                    "Conditional destination/path suffix is symbolic; only a route-family method candidate can be compared.",
+                )
+                if len(matches) == 1 and matches[0].operation is None and not unresolved:
+                    error(
+                        f"REST method disagreement candidate: {call.destination} route family {call.path} does not declare {call.method}; conditional destination and symbolic path remain uncertain.",
+                        category="missing operation",
+                        severity=Severity.WARNING,
+                    )
+                continue
             if not matches:
                 if not unresolved:
                     error(

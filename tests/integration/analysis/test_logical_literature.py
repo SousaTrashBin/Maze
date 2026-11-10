@@ -25,6 +25,46 @@ from tests.support.ingestion import captured_model
 
 
 class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_hardcoded_destinations_require_qualified_http_sites_and_literal_authorities(
+        self,
+    ):
+        from orchestrator.logical_analysis.infrastructure.hardcoded_endpoints import (
+            HardcodedEndpointsValidator,
+        )
+
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            path = target / "orders/src/main/java/Destinations.java"
+            path.write_text(
+                "import org.springframework.web.client.RestTemplate;\n"
+                "class Destinations {\n"
+                'static final String BASE = "http://payments:8080/";\n'
+                'static final String UNUSED = "http://unused:9000/";\n'
+                'String example = "http://127.0.0.9:9000/";\n'
+                'String configured = System.getenv("ENDPOINT");\n'
+                "RestTemplate rest;\n"
+                "void call(String suffix) {\n"
+                'rest.getForObject("http://127.0.0.1:8080/items", String.class);\n'
+                'rest.getForObject("https://localhost:8443/items", String.class);\n'
+                'rest.getForObject("http://payments:8080/items", String.class);\n'
+                "rest.getForObject(BASE + suffix, String.class);\n"
+                'rest.getForObject("http://" + "inventory:8081/" + suffix, String.class);\n'
+                'rest.getForObject(configured + "/items", String.class);\n'
+                'rest.getForObject("http://payments/items", String.class);\n'
+                'rest.getForObject("ftp://payments:9000/items", String.class);\n'
+                'rest.getForObject("http://${HOST}:8080/items", String.class);\n'
+                'rest.getForObject("http://payments:8080/items", String.class); rest.getForObject("http://payments:8080/items", String.class);\n'
+                "} }\n"
+            )
+            model = await captured_model(target)
+            self.assertIsNone(model.extraction_failure)
+            result = await HardcodedEndpointsValidator().validate(model)
+            findings = [f for f in result.violations if f.file.endswith(path.name)]
+            self.assertEqual([f.line_number for f in findings], [9, 10, 11, 12, 13, 18, 18])
+            self.assertTrue(
+                all("hardcoded destination coupling" in f.issue.lower() for f in findings)
+            )
+            self.assertEqual(len({f.presentation.identity for f in findings}), 7)
+
     async def test_effective_clients_keep_rest_and_graph_destinations_consistent(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             directory = target / "orders/src/main/java"

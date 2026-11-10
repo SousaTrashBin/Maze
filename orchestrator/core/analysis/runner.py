@@ -33,6 +33,18 @@ async def _run_validator(validator: BaseValidator, model: ApplicationModel) -> V
 async def run_validators(
     validators: Sequence[BaseValidator], model: ApplicationModel
 ) -> AnalysisReport:
+    if model.extraction_failure is not None:
+        return AnalysisReport(
+            tuple(
+                ValidationResult(
+                    validator_name=validator.name,
+                    check_id=validator.check_id,
+                    failure_reason=model.extraction_failure,
+                    coverage=model.coverage,
+                )
+                for validator in validators
+            )
+        )
     return AnalysisReport(
         tuple(await asyncio.gather(*(_run_validator(v, model) for v in validators)))
     )

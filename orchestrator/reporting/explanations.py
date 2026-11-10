@@ -159,6 +159,27 @@ def review_observations(group: IssueGroup, *, detailed: bool) -> tuple[Violation
 
 def review_entities(group: IssueGroup, *, detailed: bool = True) -> tuple[ReportEntity, ...]:
     """Place comparison sides together; keep unknown/custom entities intact."""
+    if not detailed and group.identity[0] == "overview-chain":
+        paths = sorted({e.value for e in group.entities if e.label == "Dependency path"})
+        return (
+            ReportEntity("Starting service", group.identity[1]),
+            ReportEntity("Total paths", str(len(group.findings))),
+            *(ReportEntity(f"Example path {i}", path) for i, path in enumerate(paths[:3], 1)),
+            ReportEntity("Remaining paths", str(max(0, len(paths) - 3))),
+        )
+    if not detailed and group.identity[0] == "overview-hub":
+        return (
+            ReportEntity("Service", group.identity[1]),
+            *(
+                ReportEntity(
+                    f"{f.presentation.category.split()[0].capitalize()} degree / threshold", e.value
+                )
+                for f in group.findings
+                if f.presentation
+                for e in f.presentation.entities
+                if e.label == "Degree / threshold"
+            ),
+        )
     order = (
         "Consumer",
         "Producer",
@@ -476,9 +497,25 @@ def explain(group: IssueGroup) -> ReviewExplanation:
     if check == LogicalCheckId.SHARED_PERSISTENCY:
         return _explain_shared_persistency(group)
     if check == LogicalCheckId.HUBLIKE_DEPENDENCY:
-        return _explain_hublike_dependency(category, service)
+        explanation = _explain_hublike_dependency(category, service)
+        if group.identity[0] == "overview-hub":
+            return ReviewExplanation(
+                f"{service or group.identity[1]} is a structural hub candidate.",
+                explanation.consequence,
+                explanation.review,
+                explanation.uncertainty,
+            )
+        return explanation
     if check == LogicalCheckId.MESSAGE_CHAINS:
-        return _explain_message_chains()
+        explanation = _explain_message_chains()
+        if group.identity[0] == "overview-chain":
+            return ReviewExplanation(
+                f"{group.identity[1]} starts {len(group.findings)} structural dependency-path candidates.",
+                explanation.consequence,
+                explanation.review,
+                explanation.uncertainty,
+            )
+        return explanation
     if check == LogicalCheckId.CHATTY_CALLS:
         return _explain_chatty_calls(group)
     guidance: dict[str, tuple[str, str, str]] = {
@@ -488,8 +525,8 @@ def explain(group: IssueGroup) -> ReviewExplanation:
             "Modules may be libraries rather than services; API compatibility is not established.",
         ),
         LogicalCheckId.HARDCODED_ENDPOINTS: (
-            "A literal endpoint may make environment changes harder.",
-            "Inspect the captured source. Check whether the endpoint is environment-specific or an intentional stable external address.",
+            "Hardcoded destination coupling may make environment changes harder.",
+            "Inspect the captured source. Check whether the endpoint is environment-specific or an intentional stable service DNS name or external address.",
             "Service ownership and a common endpoint identity are not retained by this check.",
         ),
         LogicalCheckId.API_VERSIONING: (

@@ -13,6 +13,39 @@ from tests.support.environment import tool_environment
 
 
 class WebClientDestinationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unknown_destination_keeps_qualified_fact_and_strict_decoder(self):
+        from orchestrator.core.discovery.services import discover_services
+        from orchestrator.core.java.extraction import extract_java
+        from orchestrator.core.java.protocol import _decode_http_calls
+        from orchestrator.core.tooling.errors import ScanError
+
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Unknown.java").write_text(
+                "import org.springframework.web.reactive.function.client.WebClient; class Unknown { void call(String url) { WebClient.create().get().uri(url).retrieve(); } }"
+            )
+            services = discover_services(target)
+            facts = await extract_java(target, services)
+            call = next(c for c in facts.http_calls if c.file.endswith("Unknown.java"))
+            self.assertEqual(call.receiver.value, "webclient")
+            self.assertIsNone(call.destination)
+            self.assertEqual(call.destinations, ())
+            service = next(s for s in services if s.name == "orders")
+            malformed = {
+                "file": "src/main/java/Unknown.java",
+                "line": 1,
+                "column": 1,
+                "name": "retrieve",
+                "receiver": "webclient",
+                "arguments": [],
+                "destination": None,
+                "method": None,
+                "destinations": [{"value": None, "kind": "proven", "path_known": True, "line": 1}],
+            }
+            with self.assertRaisesRegex(ScanError, "destination alternatives"):
+                _decode_http_calls(
+                    {"http_calls": [malformed]}, target, target / "orders", service, services
+                )
+
     async def test_factories_constants_templates_and_mutable_or_escaping_clients(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             source = target / "orders/src/main/java/WebCalls.java"

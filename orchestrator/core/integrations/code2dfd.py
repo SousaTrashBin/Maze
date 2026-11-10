@@ -426,7 +426,7 @@ async def extract_code2dfd(
             return facts
         except (ValueError, TypeError, KeyError, UnicodeError) as exc:
             raise ScanError(
-                "Code2DFD returned invalid or incomplete structural evidence: " + str(exc)
+                f"Code2DFD returned invalid or incomplete structural evidence ({type(exc).__name__})."
             ) from exc
 
 

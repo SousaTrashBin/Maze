@@ -72,7 +72,7 @@ final class ProgrammaticRequestFacts {
 
   static String method(MethodCallExpr call) {
     if (!call.getNameAsString().equals("exchange") || call.getArguments().size() != 4
-        || !call.getArgument(3).isClassExpr() || !call.getArgument(1).isFieldAccessExpr()) return null;
+        || !call.getArgument(1).isFieldAccessExpr()) return null;
     var selected = call.getArgument(1).asFieldAccessExpr();
     String name = selected.getNameAsString();
     return Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE").contains(name)

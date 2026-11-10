@@ -372,6 +372,14 @@ class HttpReceiverKind(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class JavaHttpDestination:
+    value: str
+    kind: str
+    path_known: bool
+    line: int
+
+
+@dataclass(frozen=True, slots=True)
 class JavaHttpCall:
     file: str
     line: int
@@ -381,6 +389,7 @@ class JavaHttpCall:
     arguments: tuple[str, ...]
     destination: str | None = None
     method: str | None = None
+    destinations: tuple[JavaHttpDestination, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

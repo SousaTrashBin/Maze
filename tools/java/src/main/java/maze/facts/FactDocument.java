@@ -109,6 +109,8 @@ final class FactDocument {
       Boolean present,
       List<String> media) {}
 
+  record HttpDestination(String value, String kind, @SerializedName("path_known") boolean pathKnown, int line) {}
+
   record HttpCall(
       String file,
       int line,
@@ -117,7 +119,8 @@ final class FactDocument {
       HttpReceiverKind receiver,
       List<String> arguments,
       String destination,
-      String method) {}
+      String method,
+      List<HttpDestination> destinations) {}
 
   record SourceMethod(
       String file,

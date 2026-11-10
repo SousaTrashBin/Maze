@@ -343,3 +343,29 @@ class ArchitectureEvidenceTests(unittest.TestCase):
                     damaged["schema_version"] = 1
                 with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                     parse_engine_output(damaged, root, services, "source")
+
+
+class ArchitectureFailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_raw_protocol_exception_is_not_published_as_scan_error(self):
+        from unittest.mock import AsyncMock, patch
+
+        from orchestrator.core.integrations.code2dfd import extract_code2dfd
+        from orchestrator.core.tooling.errors import ScanError
+
+        with tempfile.TemporaryDirectory() as temporary:
+            with (
+                patch(
+                    "orchestrator.core.integrations.code2dfd.run_tool",
+                    new=AsyncMock(return_value=b"{}"),
+                ),
+                patch(
+                    "orchestrator.core.integrations.code2dfd.parse_engine_output",
+                    side_effect=KeyError("password=private-secret"),
+                ),
+            ):
+                with self.assertRaises(ScanError) as raised:
+                    await extract_code2dfd(Path(temporary), ())
+        self.assertIn(
+            "Code2DFD returned invalid or incomplete structural evidence", str(raised.exception)
+        )
+        self.assertNotIn("private-secret", str(raised.exception))

@@ -83,11 +83,17 @@
     ]
   },
   "code2dfd": {
-    "version": "77aa436524c1034f98b46c4ca06cad559999f66e",
+    "version": "77aa436524c1034f98b46c4ca06cad559999f66e+maze-resttemplate-endpoints.1",
     "upstream": "https://github.com/tuhh-softsec/code2DFD",
     "fork": "https://github.com/SousaTrashBin/code2DFD",
     "url": "https://codeload.github.com/SousaTrashBin/code2DFD/tar.gz/77aa436524c1034f98b46c4ca06cad559999f66e",
-    "sha256": "a6453cc9e079bf06cd5997d22b0c2c5f72e0803681a52a0567df6f31f076cd2e"
+    "sha256": "a6453cc9e079bf06cd5997d22b0c2c5f72e0803681a52a0567df6f31f076cd2e",
+    "patches": [
+      {
+        "path": "tools/patches/code2dfd-resttemplate-endpoints.json",
+        "sha256": "3c57307c62a2a359ee2cc66267eecdcb6c11b92dfaca6a3a5913a8adef52d828"
+      }
+    ]
   },
   "autooas": {
     "version": "4ccf5df77471e209733dae1e8be1c674dfceeba5",
@@ -416,6 +422,7 @@
         "sha256": "9873b46df1833c9ee8f5bc1ff6853375115dadd8897bcb5a0dffb5848835ee6c",
         "name": "validation-api-2.0.1.Final.jar"
       }
-    ]
+    ],
+    "patches": []
   }
 }

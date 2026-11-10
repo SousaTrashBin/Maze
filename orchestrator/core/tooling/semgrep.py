@@ -163,6 +163,7 @@ async def _scan_process(target_dir: TargetPath, rules: tuple[Path, ...]) -> Semg
         "--verbose",
         "--metrics=off",
         "--strict",
+        "--max-target-bytes=0",
         # MAZE selects inputs; target ignore files must not hide captured facts.
         "--no-git-ignore",
         "--x-ignore-semgrepignore-files",

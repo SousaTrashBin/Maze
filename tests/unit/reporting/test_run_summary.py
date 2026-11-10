@@ -7,7 +7,10 @@ from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from orchestrator.core.analysis.checks import LogicalCheckId
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
+from orchestrator.core.rules import RuleId
 from orchestrator.pipeline.models import GateDecision, Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.reporting import render_run, write_report
 from orchestrator.reporting.grouping import ReportView
@@ -15,6 +18,56 @@ from orchestrator.reporting.terminal import TextReporter
 
 
 class RunSummaryTests(unittest.TestCase):
+    def test_run_header_counts_groups_for_selected_view(self):
+        violations = tuple(
+            Violation(
+                severity=Severity.WARNING,
+                file="Topology Graph",
+                line_number=0,
+                line_content=" -> ".join(path),
+                issue="Structural dependency candidate",
+                rule_id=RuleId.CHAIN,
+                presentation=FindingPresentation(
+                    identity=path,
+                    title="Dependency path",
+                    category="dependency path",
+                    entities=(ReportEntity("Dependency path", " → ".join(path)),),
+                ),
+            )
+            for path in (
+                ("orders", "billing", "inventory", "shipping"),
+                ("orders", "billing", "inventory", "stock"),
+            )
+        )
+        analysis = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="Chains",
+                    check_id=LogicalCheckId.MESSAGE_CHAINS,
+                    violations=violations,
+                ),
+            )
+        )
+        reports = (
+            PillarReport(Pillar.LOGICAL, PillarStatus.PASSED, "source", "rules", analysis=analysis),
+        )
+        for view, expected in (
+            (ReportView.OVERVIEW, "1 issue group · 2 findings"),
+            (ReportView.DETAILED, "2 issue groups · 2 findings"),
+            (ReportView.DEBUG, "2 issue groups · 2 findings"),
+        ):
+            output = StringIO()
+            render_run(
+                reports,
+                GateDecision(True, (Pillar.LOGICAL,), ()),
+                reporter=TextReporter(view=view),
+                stream=output,
+                policy_mode="enforce",
+                output=Path("/tmp/reports"),
+                target_name="fixture",
+            )
+            self.assertIn(expected, output.getvalue())
+
     def test_unavailable_pillars_keep_overall_coverage_partial_and_headings_safe(self):
         analysis = AnalysisReport((ValidationResult(validator_name="REST"),))
         reports = [

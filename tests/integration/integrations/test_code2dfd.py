@@ -13,7 +13,7 @@ from orchestrator.core.discovery.services import Service, discover_services
 from orchestrator.core.integrations.code2dfd import extract_code2dfd, parse_engine_output
 from orchestrator.core.source import source_identity as fingerprint
 from orchestrator.core.tooling.errors import ScanError
-from orchestrator.core.tooling.toolchain import run_tool
+from orchestrator.core.tooling.toolchain import run_tool, tool_command
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.ingestion import build_application_model as prepare
 from orchestrator.pipeline.models import Pillar
@@ -92,6 +92,87 @@ class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     for r in report.analysis.results
                 )
             )
+
+    async def test_parallel_resttemplate_routes_preserve_all_source_witnesses(self):
+        from tests.support.paths import FIXTURES
+
+        with (
+            tempfile.TemporaryDirectory(prefix="maze-flows-") as temporary,
+            patch.dict(os.environ, tool_environment()),
+        ):
+            target = Path(temporary).resolve() / "source"
+            shutil.copytree(FIXTURES / "microservices", target)
+            (target / "payments/src/main/java/Routes.java").write_text(
+                '@RestController\n@RequestMapping("/api/v1")\nclass Routes {\n'
+                '@GetMapping("/first")\nString first() { return "first"; }\n'
+                '@GetMapping("/second")\nString second() { return "second"; }\n}\n'
+            )
+            sources = set()
+            for name, route in (("FirstClient", "first"), ("SecondClient", "second")):
+                client = f"orders/src/main/java/{name}.java"
+                (target / client).write_text(
+                    "import org.springframework.web.client.RestTemplate;\n"
+                    f"class {name} {{ void call(RestTemplate restTemplate) {{\n"
+                    "restTemplate.getForObject(\n"
+                    f'"http://payments/api/v1/{route}", String.class);\n}} }}\n'
+                )
+                sources.add((client, 3))
+            before = fingerprint(target)
+            facts = await extract_code2dfd(target, discover_services(target))
+            witnesses = {
+                (w.file, w.line)
+                for flow in facts.flows
+                if flow.source == "orders" and flow.destination == "payments"
+                for w in flow.locations
+            }
+            self.assertTrue(sources <= witnesses, witnesses)
+            self.assertEqual(fingerprint(target), before)
+
+            (target / "orders/src/main/java/SecondClient.java").unlink()
+            client = target / "orders/src/main/java/FirstClient.java"
+            client.write_text(
+                "import org.springframework.web.client.RestTemplate;\n"
+                "class FirstClient { void call(RestTemplate restTemplate) {\n"
+                'restTemplate.getForObject(\n"http://payments/api/v1/first", String.class);\n'
+                'restTemplate.getForObject(\n"http://payments/api/v1/second", String.class);\n'
+                "} }\n"
+            )
+            command = tool_command("code2dfd")
+            # Observe the real producer before the public adapter removes tagged values.
+            script = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import maze_headless
+original = maze_headless.DFD_extraction
+raw = []
+def record(**kwargs):
+    result = original(**kwargs)
+    raw.extend(result[1].values())
+    return result
+maze_headless.DFD_extraction = record
+maze_headless.analyze(Path(sys.argv[2]))
+print(json.dumps([flow for flow in raw
+                 if flow['sender'] == 'orders' and flow['receiver'] == 'payments']))
+"""
+            before = fingerprint(target)
+            process = await asyncio.create_subprocess_exec(
+                *command[:-1],
+                "-c",
+                script,
+                str(Path(command[-1]).parent),
+                str(target),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await process.communicate()
+            self.assertEqual(process.returncode, 0, stderr.decode())
+            flows = json.loads(stdout)
+            self.assertEqual(len(flows), 1)
+            self.assertIn("tagged_values", flows[0], flows)
+            endpoints = {value for name, value in flows[0]["tagged_values"] if name == "Endpoint"}
+            self.assertTrue({"/api/v1/first", "/api/v1/second"} <= endpoints, endpoints)
+            self.assertEqual(fingerprint(target), before)
 
     async def test_engine_failure_and_timeout_are_not_clean_scans(self):
         with tempfile.TemporaryDirectory() as temporary:

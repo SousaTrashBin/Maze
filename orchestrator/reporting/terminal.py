@@ -544,6 +544,14 @@ class TextReporter:
             if len(locations) > 1:
                 location += f" (+{len(locations) - 1} more locations)"
             compact_labels = {
+                "Starting service",
+                "Total paths",
+                "Example path 1",
+                "Example path 2",
+                "Example path 3",
+                "Remaining paths",
+                "Incoming degree / threshold",
+                "Outgoing degree / threshold",
                 "Before",
                 "After",
                 "Provider contracts",
@@ -562,7 +570,9 @@ class TextReporter:
                 "Services",
             }
             for entity in review.entities:
-                if entity.value in title.plain or entity.value in locations:
+                if entity.label not in {"Total paths", "Remaining paths"} and (
+                    entity.value in title.plain or entity.value in locations
+                ):
                     continue
                 if entity.label in compact_labels or (
                     ambiguous

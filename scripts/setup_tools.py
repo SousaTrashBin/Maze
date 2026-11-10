@@ -88,6 +88,25 @@ def install_source_archive(
     return destination
 
 
+def patch_source(directory: Path, entry: dict[str, str]) -> None:
+    payload = (ROOT / entry["path"]).read_bytes()
+    if hashlib.sha256(payload).hexdigest() != entry["sha256"]:
+        raise ValueError("Analyzer patch checksum mismatch")
+    patch = json.loads(payload)
+    source = directory / patch["file"]
+    content = source.read_bytes()
+    identity = hashlib.sha256(content).hexdigest()
+    if identity == patch["after_sha256"]:
+        return
+    if identity != patch["before_sha256"]:
+        raise ValueError("Analyzer source checksum mismatch")
+    original, replacement = patch["original"].encode(), patch["replacement"].encode()
+    updated = content.replace(original, replacement)
+    if content.count(original) != 1 or hashlib.sha256(updated).hexdigest() != patch["after_sha256"]:
+        raise ValueError("Analyzer patched source checksum mismatch")
+    source.write_bytes(updated)
+
+
 def install_autooas(
     entry: dict[str, Any],
     java: Path,
@@ -98,6 +117,8 @@ def install_autooas(
     """Compile only the pinned analyzer, using checksum-locked tooling JARs."""
     directory = TOOLS / "autooas"
     source = install_source_archive("autooas/source", entry, download_cache)
+    for source_patch in entry["patches"]:
+        patch_source(source, source_patch)
     library = directory / "lib"
     library.mkdir(exist_ok=True)
     entries = entry["jars"]
@@ -115,7 +136,14 @@ def install_autooas(
             destination.write_bytes(download(dependency, download_cache))
         jars.append(destination)
     classes = directory / "classes"
-    key = build_cache.build_key("autooas", {**(context or {}), "source": entry["sha256"]})
+    key = build_cache.build_key(
+        "autooas",
+        {
+            **(context or {}),
+            "source": entry["sha256"],
+            "patches": json.dumps(entry["patches"], sort_keys=True),
+        },
+    )
     if build_cache.restore(compiled_cache, key, classes):
         return source_tool_identity(directory)
     if classes.exists():
@@ -240,6 +268,8 @@ def main() -> None:
         identities[helper.identity_key] = helper.class_fingerprint(TOOLS)
     for name in ("code2dfd",):
         destination = install_source_archive(name, lock[name], args.download_cache)
+        for source_patch in lock[name]["patches"]:
+            patch_source(destination, source_patch)
         subprocess.run(
             ["uv", "sync", "--locked", "--no-dev", "--directory", str(destination)],
             check=True,

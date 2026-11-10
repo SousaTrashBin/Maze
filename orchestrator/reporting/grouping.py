@@ -3,9 +3,10 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.presentation import ReportEntity
 from orchestrator.core.results import AnalysisReport, Severity, Violation
-from orchestrator.core.rules import rule_definition
+from orchestrator.core.rules import RuleId, rule_definition
 
 
 class ReportView(StrEnum):
@@ -39,11 +40,12 @@ def finding_order(finding: Violation) -> tuple[str, int, str, str, str, tuple[st
     )
 
 
-def issue_groups(report: AnalysisReport) -> tuple[IssueGroup, ...]:
+def issue_groups(report: AnalysisReport, *, overview: bool = False) -> tuple[IssueGroup, ...]:
     """Only explicitly structured identities may combine findings.
 
     Older/custom findings remain singleton groups, even if they share a file or
-    message. Severity and check identity are always separate. No top-N limit.
+    message. Overview graph groups retain every underlying finding. Severity and
+    check identity are always separate. No top-N limit.
     """
     groups = []
     for result in report.results:
@@ -55,6 +57,17 @@ def issue_groups(report: AnalysisReport) -> tuple[IssueGroup, ...]:
                 if evidence and evidence.identity is not None
                 else ("singleton", *map(str, finding_order(finding)), str(index))
             )
+            if overview and evidence and evidence.identity:
+                if (
+                    result.check_id == LogicalCheckId.MESSAGE_CHAINS
+                    and finding.rule_id == RuleId.CHAIN
+                ):
+                    identity = ("overview-chain", evidence.identity[0])
+                elif result.check_id == LogicalCheckId.HUBLIKE_DEPENDENCY and finding.rule_id in {
+                    RuleId.FAN_IN,
+                    RuleId.FAN_OUT,
+                }:
+                    identity = ("overview-hub", evidence.identity[0])
             buckets.setdefault((finding.severity, identity), []).append(finding)
         for (severity, identity), findings in buckets.items():
             evidence = findings[0].presentation

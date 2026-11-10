@@ -9,9 +9,11 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import AnalysisReport, Severity, ValidationResult, Violation
+from orchestrator.core.rules import RuleId
 from orchestrator.pipeline.cli import parser
 from orchestrator.pipeline.models import GateDecision, Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.reporting import write_report
@@ -48,6 +50,146 @@ def rendered(report: AnalysisReport, view: ReportView) -> str:
 
 
 class ReportViewTests(unittest.TestCase):
+    def test_graph_overview_groups_preserve_detailed_findings_and_notices(self):
+        chains = tuple(
+            replace(
+                finding(("orders", peer, "billing", "inventory"), "dependency path"),
+                rule_id=RuleId.CHAIN,
+                issue="Message-chain structural candidate; execution order is unknown.",
+                presentation=FindingPresentation(
+                    identity=("orders", peer, "billing", "inventory"),
+                    title="Message-chain dependency candidate",
+                    category="dependency path",
+                    entities=(
+                        ReportEntity("Dependency path", f"orders → {peer} → billing → inventory"),
+                    ),
+                ),
+            )
+            for peer in ("a", "b", "c", "d", "e")
+        )
+        hubs = tuple(
+            replace(
+                finding(("orders", direction), f"{direction} degree"),
+                rule_id=rule,
+                presentation=FindingPresentation(
+                    identity=("orders", direction),
+                    title="Hub-like dependency candidate",
+                    category=f"{direction} degree",
+                    entities=(
+                        ReportEntity("Service", "orders"),
+                        ReportEntity("Degree / threshold", value),
+                    ),
+                ),
+            )
+            for direction, rule, value in (
+                ("incoming", RuleId.FAN_IN, "6 / 5"),
+                ("outgoing", RuleId.FAN_OUT, "8 / 5"),
+            )
+        )
+        budget = replace(
+            finding(("budget",)),
+            rule_id=RuleId.CHAIN_BUDGET,
+            presentation=None,
+            issue="Chain search budget reached; additional chains may exist.",
+        )
+        analysis = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="Chains",
+                    check_id=LogicalCheckId.MESSAGE_CHAINS,
+                    violations=(*chains, budget),
+                    coverage=(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, budget.issue),),
+                ),
+                ValidationResult(
+                    validator_name="Hubs",
+                    check_id=LogicalCheckId.HUBLIKE_DEPENDENCY,
+                    violations=hubs,
+                ),
+            )
+        )
+        original = [r.to_dict() for r in analysis.results]
+        overview = report_view(analysis, ReportView.OVERVIEW)
+        self.assertEqual(len(overview.groups), 3)
+        self.assertEqual(sum(len(r.group.findings) for r in overview.groups), 8)
+        chain_review = next(r for r in overview.groups if len(r.group.findings) == 5)
+        self.assertEqual(
+            [e.value for e in chain_review.entities if e.label.startswith("Example path")],
+            [f"orders → {peer} → billing → inventory" for peer in ("a", "b", "c")],
+        )
+        self.assertIn(ReportEntity("Remaining paths", "2"), chain_review.entities)
+        for output in (
+            rendered(analysis, ReportView.OVERVIEW),
+            MarkdownReporter().render(analysis, ReportView.OVERVIEW),
+        ):
+            for expected in (
+                "5 structural",
+                "Remaining paths: 2",
+                "Incoming degree / threshold",
+                "6 / 5",
+                "Outgoing degree / threshold",
+                "8 / 5",
+                "budget reached",
+                "Coverage",
+            ):
+                self.assertIn(
+                    expected.lower(), re.sub(r"[ \t]+", " ", output.replace("`", "")).lower()
+                )
+        for view in (ReportView.DETAILED, ReportView.DEBUG):
+            self.assertEqual(len(report_view(analysis, view).groups), 8)
+            for chain in chains:
+                self.assertIn(
+                    chain.presentation.entities[0].value, MarkdownReporter().render(analysis, view)
+                )
+        reordered = replace(
+            analysis,
+            results=tuple(
+                replace(r, violations=tuple(reversed(r.violations)))
+                for r in reversed(analysis.results)
+            ),
+        )
+        self.assertEqual(
+            rendered(analysis, ReportView.OVERVIEW), rendered(reordered, ReportView.OVERVIEW)
+        )
+        self.assertEqual([r.to_dict() for r in analysis.results], original)
+        split = replace(
+            analysis,
+            results=(
+                replace(
+                    analysis.results[0],
+                    violations=(*chains, replace(chains[0], severity=Severity.ERROR)),
+                ),
+                analysis.results[1],
+            ),
+        )
+        self.assertEqual(len(report_view(split, ReportView.OVERVIEW).groups), 3)
+
+    def test_graph_remainder_survives_digits_in_starting_service_name(self):
+        chains = tuple(
+            replace(
+                finding(("orders2", peer, "billing", "inventory"), "dependency path"),
+                rule_id=RuleId.CHAIN,
+                presentation=FindingPresentation(
+                    identity=("orders2", peer, "billing", "inventory"),
+                    title="Message-chain dependency candidate",
+                    category="dependency path",
+                    entities=(
+                        ReportEntity("Dependency path", f"orders2 → {peer} → billing → inventory"),
+                    ),
+                ),
+            )
+            for peer in ("a", "b", "c", "d", "e")
+        )
+        analysis = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="Chains",
+                    check_id=LogicalCheckId.MESSAGE_CHAINS,
+                    violations=chains,
+                ),
+            )
+        )
+        self.assertIn("Remaining paths: 2", rendered(analysis, ReportView.OVERVIEW))
+
     def test_missing_provider_input_advice_uses_supported_source_context_option(self):
         detail = "Provider HTTP prefix is unresolved or composed."
         report = AnalysisReport(

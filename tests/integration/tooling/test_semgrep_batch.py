@@ -37,7 +37,7 @@ class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     await _scan_process(Path(temporary), (rule_path("infra-rules.yml"),))
 
-    async def test_size_skips_fail_closed_without_rejecting_intentional_exclusions(self):
+    async def test_oversized_source_is_scanned_and_forced_size_skips_fail_closed(self):
         from orchestrator.core.capture import capture as capture_inputs
         from orchestrator.pipeline.cli import execute, parser
 
@@ -48,44 +48,63 @@ class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
             root = Path(temporary)
             target = root / "source"
             target.mkdir()
-            config = target / "application.properties"
-            endpoint = "api.url=http://127.0.0.1:8080/orders\n"
+            config = target / "Client.java"
+            endpoint = 'class Client { String endpoint = "http://127.0.0.1:8080/orders"; }\n'
             config.write_text(endpoint)
             rules = tuple(rule_path(name) for name in RULES)
             original = await run_semgrep(target, rules[0])
             self.assertEqual(len(original.findings), 1)
-            excluded = target / "src/test/oversized.properties"
+            excluded = target / "src/test/Oversized.java"
             excluded.parent.mkdir(parents=True)
-            excluded.write_text("# padding\n" * 100100 + endpoint)
+            excluded.write_text("/*" + "padding " * 150000 + "*/\n" + endpoint)
             self.assertEqual(await run_semgrep(target, rules[0]), original)
 
             config.write_bytes(excluded.read_bytes())
             captured = capture_inputs(target)
-            self.assertIn("application.properties", captured.files)
+            self.assertIn("Client.java", captured.files)
             self.assertFalse(captured.coverage)
-            with self.assertRaisesRegex(ScanError, "size limit.*incomplete"):
-                await run_semgrep(target, rules[0])
+            self.assertGreater(config.stat().st_size, 1_000_000)
+            large = await run_semgrep(target, rules[0])
+            self.assertEqual(len(large.findings), 1)
+            self.assertEqual(large.findings[0].line, 2)
             cache = ExtractionCache(target)
-            with self.assertRaisesRegex(ScanError, "size limit.*incomplete"):
-                await run_semgrep_many(target, rules, cache=cache)
-            self.assertEqual(cache.scans, {})
+            await run_semgrep_many(target, rules, cache=cache)
+            self.assertEqual(cache.scans[rules[0].name], large)
+
+            from orchestrator.core.tooling.process import capture as real_capture
+
+            async def force_size_skip(*command, **kwargs):
+                limited = tuple(
+                    "--max-target-bytes=1000000" if arg == "--max-target-bytes=0" else arg
+                    for arg in command
+                )
+                return await real_capture(*limited, **kwargs)
+
+            with patch("orchestrator.core.tooling.semgrep.capture", new=force_size_skip):
+                with self.assertRaisesRegex(ScanError, "size limit.*incomplete"):
+                    await run_semgrep(target, rules[0])
+                cache = ExtractionCache(target)
+                with self.assertRaisesRegex(ScanError, "size limit.*incomplete"):
+                    await run_semgrep_many(target, rules, cache=cache)
+                self.assertEqual(cache.scans, {})
 
             for policy in ("enforce", "report"):
                 output = root / policy
-                status = await execute(
-                    parser().parse_args(
-                        [
-                            "run",
-                            "--target",
-                            str(target),
-                            "--output",
-                            str(output),
-                            "--policy-mode",
-                            policy,
-                            "--no-color",
-                        ]
+                with patch("orchestrator.core.tooling.semgrep.capture", new=force_size_skip):
+                    status = await execute(
+                        parser().parse_args(
+                            [
+                                "run",
+                                "--target",
+                                str(target),
+                                "--output",
+                                str(output),
+                                "--policy-mode",
+                                policy,
+                                "--no-color",
+                            ]
+                        )
                     )
-                )
                 self.assertEqual(status, 1)
                 report = json.loads((output / "report.json").read_text())
                 self.assertFalse(report["analysis_complete"])
@@ -95,7 +114,7 @@ class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
                     {p.name for p in output.iterdir()},
                     {"report.json", "report.txt", "summary.md"},
                 )
-            self.assertEqual(config.read_bytes(), captured.files["application.properties"])
+            self.assertEqual(config.read_bytes(), captured.files["Client.java"])
             config.write_text(endpoint)
             self.assertEqual(await run_semgrep(target, rules[0]), original)
 
