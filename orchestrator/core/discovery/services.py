@@ -124,12 +124,9 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
 
 def owner(path: str, services: tuple[Service, ...]) -> str | None:
     relative = Path(path)
+    ancestors = {relative, *relative.parents}
     matches = [
-        service
-        for service in services
-        if service.root == "."
-        or relative == Path(service.root)
-        or Path(service.root) in relative.parents
+        service for service in services if service.root == "." or Path(service.root) in ancestors
     ]
     return max(matches, key=lambda service: len(Path(service.root).parts)).name if matches else None
 

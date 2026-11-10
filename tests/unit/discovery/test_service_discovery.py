@@ -7,10 +7,32 @@ from unittest.mock import patch
 
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.config import read_config
-from orchestrator.core.discovery.services import discover_services, service_aliases
+from orchestrator.core.discovery.services import Service, discover_services, owner, service_aliases
 
 
 class ServiceDiscoveryTests(unittest.TestCase):
+    def test_owner_uses_deepest_root_without_prefix_or_inventory_leakage(self):
+        services = (
+            Service("fallback", "."),
+            Service("parent", "api"),
+            Service("child", "api/./nested/"),
+            Service("same-root-later", "api/nested"),
+        )
+        for path, expected in (
+            ("api", "parent"),
+            ("api/Main.java", "parent"),
+            ("api/nested/Main.java", "child"),
+            ("api/nested", "child"),
+            ("api-other/Main.java", "fallback"),
+            ("unowned/Main.java", "fallback"),
+            (".", "fallback"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(owner(path, services), expected)
+        self.assertIsNone(owner("api-other/Main.java", services[1:]))
+        self.assertIsNone(owner("api/Main.java", ()))
+        self.assertEqual(owner("api/Main.java", (Service("baseline", "api"),)), "baseline")
+
     def test_compose_roots_python_apps_and_runtime_config_boundaries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory)

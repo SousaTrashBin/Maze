@@ -13,12 +13,56 @@ from orchestrator.core.tooling.execution import (
     Execution,
     execution_scope,
     ordered_map,
+    timed,
     verify_timing_location,
 )
 from orchestrator.core.tooling.toolchain import run_tool
 
 
 class ExecutionTests(unittest.IsolatedAsyncioTestCase):
+    def test_default_workers_are_cpu_bounded_and_explicit_limits_win(self):
+        with patch.dict(os.environ):
+            os.environ.pop("MAZE_ANALYZER_WORKERS", None)
+            for cpus, expected in ((None, 1), (1, 1), (2, 2), (16, 4)):
+                with patch("os.process_cpu_count", return_value=cpus):
+                    self.assertEqual(Execution().workers, expected)
+            os.environ["MAZE_ANALYZER_WORKERS"] = "1"
+            self.assertEqual(Execution().workers, 1)
+
+    def test_invocation_timings_record_failure_and_do_not_leak_to_next_run(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ):
+            os.environ.pop("MAZE_TIMINGS_DIR", None)
+            output = Path(directory)
+            with execution_scope(Execution(timings_directory=output)):
+                with execution_scope(), timed("pipeline.capture"):
+                    pass
+                with self.assertRaises(asyncio.CancelledError), timed("pipeline.java"):
+                    raise asyncio.CancelledError
+            with timed("outside"):
+                pass
+            records = [
+                json.loads(line)
+                for path in output.glob("*.jsonl")
+                for line in path.read_text().splitlines()
+            ]
+            self.assertEqual(
+                [(r["name"], r["status"]) for r in records],
+                [("pipeline.capture", "ok"), ("pipeline.java", "failed")],
+            )
+            self.assertTrue(all(r["seconds"] >= 0 for r in records))
+            self.assertLessEqual(records[0]["started_seconds"], records[1]["started_seconds"])
+
+    def test_timing_write_failure_preserves_cancellation_and_other_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "file"
+            output.touch()
+            with patch.dict(os.environ, {"MAZE_TIMINGS_DIR": str(output)}):
+                for failure in (asyncio.CancelledError, ValueError):
+                    with self.assertRaises(failure), timed("failed"):
+                        raise failure
+                with self.assertRaises(OSError), timed("completed"):
+                    pass
+
     async def test_shared_limit_order_and_diagnostics(self):
         active = peak = 0
         create = asyncio.create_subprocess_exec

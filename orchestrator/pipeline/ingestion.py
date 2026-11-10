@@ -65,6 +65,7 @@ from orchestrator.core.tooling.execution import (
     CURRENT_EXECUTION,
     Execution,
     execution_scope,
+    timed,
     verify_timing_location,
 )
 from orchestrator.core.tooling.semgrep import run_semgrep_many
@@ -79,6 +80,7 @@ def _failure_reason(stage: str, exc: Exception) -> str:
     return f"{reason}: {exc}" if isinstance(exc, ScanError) else reason + "."
 
 
+@timed("pipeline.fingerprint")
 def rules_fingerprint() -> str:
     root = Path(__file__).resolve().parents[2]
     digest = hashlib.sha256()
@@ -94,6 +96,7 @@ def rules_fingerprint() -> str:
     return digest.hexdigest()
 
 
+@timed("pipeline.deployment")
 def _deployment(
     root: Path, cache: ExtractionCache, modules: tuple[BuildModule, ...]
 ) -> tuple[DeploymentContext | None, tuple[CoverageIssue, ...]]:
@@ -225,6 +228,7 @@ def _provider_endpoints(cache: ExtractionCache) -> tuple[JavaEndpoint, ...]:
     return tuple(dict.fromkeys(endpoints))
 
 
+@timed("pipeline.discovery")
 def _source_context(
     root: Path, captured: CapturedInputs, deployment: str | None = None
 ) -> tuple[ExtractionCache, ProjectInventory, tuple[Service, ...], tuple[CoverageIssue, ...]]:
@@ -321,15 +325,20 @@ async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFa
     try:
         cache, inventory, services, _ = _source_context(root, captured)
         with execution_scope(cache.execution):
-            java = await extract_java(root, services, cache=cache)
-            cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
-            configuration = {
-                item.root: read_config(root / item.root, cache=cache) for item in services
-            }
-            contracts, coverage, provider_failure = await _provider_contracts(
-                root, services, cache, inventory, configuration
-            )
-            buf, buf_failure = await _buf_facts(root, services)
+            with timed("pipeline.java"):
+                java = await extract_java(root, services, cache=cache)
+            with timed("pipeline.rest"):
+                cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
+            with timed("pipeline.configuration"):
+                configuration = {
+                    item.root: read_config(root / item.root, cache=cache) for item in services
+                }
+            with timed("pipeline.providers"):
+                contracts, coverage, provider_failure = await _provider_contracts(
+                    root, services, cache, inventory, configuration
+                )
+            with timed("pipeline.protobuf"):
+                buf, buf_failure = await _buf_facts(root, services)
         facts = _BaselineFacts(
             contracts,
             cache.generated_contracts,
@@ -372,25 +381,38 @@ async def _extract_facts(
     source_files = captured.text
     proto_files = {name: text for name, text in source_files.items() if name.endswith(".proto")}
     with execution_scope(cache.execution):
-        await run_semgrep_many(root, tuple(rule_path(rule) for rule in RULES), cache=cache)
-        java = await extract_java(root, services, cache=cache)
-        cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
-        cache.rest = replace(cache.rest, coverage=(*cache.rest.coverage, *source_limitations(root)))
-        configuration = {item.root: read_config(root / item.root, cache=cache) for item in services}
-        routing = extract_routing(root, source_files, services, configuration, cache=cache)
-        resilience = extract_resilience(
-            root, services, java, cache.rest, cache=cache, proto_files=proto_files
-        )
-        contracts, contract_coverage, provider_failure = await _provider_contracts(
-            root, services, cache, inventory, configuration
-        )
+        with timed("pipeline.semgrep"):
+            await run_semgrep_many(root, tuple(rule_path(rule) for rule in RULES), cache=cache)
+        with timed("pipeline.java"):
+            java = await extract_java(root, services, cache=cache)
+        with timed("pipeline.rest"):
+            cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
+            cache.rest = replace(
+                cache.rest, coverage=(*cache.rest.coverage, *source_limitations(root))
+            )
+        with timed("pipeline.configuration"):
+            configuration = {
+                item.root: read_config(root / item.root, cache=cache) for item in services
+            }
+            routing = extract_routing(root, source_files, services, configuration, cache=cache)
+        with timed("pipeline.resilience"):
+            resilience = extract_resilience(
+                root, services, java, cache.rest, cache=cache, proto_files=proto_files
+            )
+        with timed("pipeline.providers"):
+            contracts, contract_coverage, provider_failure = await _provider_contracts(
+                root, services, cache, inventory, configuration
+            )
         failures = [provider_failure] if provider_failure else []
-        graph = await extract_topology(root, services, cache.rest, java, cache=cache)
+        with timed("pipeline.topology"):
+            graph = await extract_topology(root, services, cache.rest, java, cache=cache)
         if cache.topology_failure:
             failures.append(cache.topology_failure)
-        databases = await extract_databases(root, services, cache=cache)
-        protobuf = extract_protobuf(root, services, source_files=proto_files)
-        buf, buf_failure = await _buf_facts(root, services)
+        with timed("pipeline.databases"):
+            databases = await extract_databases(root, services, cache=cache)
+        with timed("pipeline.protobuf"):
+            protobuf = extract_protobuf(root, services, source_files=proto_files)
+            buf, buf_failure = await _buf_facts(root, services)
         if buf_failure:
             failures.append(buf_failure)
     declarations = []
@@ -639,6 +661,7 @@ async def _extract(
     )
 
 
+@timed("pipeline.verify_capture")
 def _verify_capture(root: Path, captured: CapturedInputs) -> None:
     if root.resolve() != root or not root.is_dir():
         raise ValueError("Captured source changed during extraction")
@@ -659,29 +682,36 @@ async def build_application_model(
 ) -> ApplicationModel:
     target = target.resolve()
     verify_timing_location(target)
+    if baseline is not None:
+        verify_timing_location(baseline)
     selected = None
     if deployment_context is not None:
         path = (target / deployment_context).resolve()
         if not path.is_relative_to(target):
             raise ValueError("Deployment context must belong to the captured target")
         selected = path.relative_to(target).as_posix()
-    current = capture(target)
-    previous = capture(baseline) if baseline is not None else None
     with (
-        execution_scope(Execution()) as execution,
+        execution_scope() as execution,
         tempfile.TemporaryDirectory(prefix="maze-captured-") as temporary,
     ):
+        with timed("pipeline.capture"):
+            current = capture(target)
+            previous = capture(baseline) if baseline is not None else None
         root = Path(temporary).resolve() / "candidate"
         root.mkdir()
-        current.materialize(root)
+        with timed("pipeline.materialize"):
+            current.materialize(root)
         if selected is not None:
             load_context(root, root / selected)
-        model = await _extract(root, current, selected)
+        with timed("pipeline.extract"):
+            model = await _extract(root, current, selected)
         if previous is not None:
             old_root = Path(temporary).resolve() / "baseline"
             old_root.mkdir()
-            previous.materialize(old_root)
-            old = await _extract_baseline(old_root, previous)
+            with timed("pipeline.materialize"):
+                previous.materialize(old_root)
+            with timed("pipeline.baseline"):
+                old = await _extract_baseline(old_root, previous)
             model = replace(
                 model,
                 baseline_present=True,
@@ -702,5 +732,6 @@ async def build_application_model(
             )
             _verify_capture(old_root, previous)
         _verify_capture(root, current)
-        verify_tools(execution)
+        with timed("pipeline.verify_tools"):
+            verify_tools(execution)
     return model
