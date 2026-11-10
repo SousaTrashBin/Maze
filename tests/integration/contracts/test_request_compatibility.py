@@ -41,7 +41,7 @@ class RequestExtractionTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(operation.request_present)
             shutil.rmtree(target)
             with patch(
-                "orchestrator.core.java.extraction.run_tool",
+                "orchestrator.core.java.extraction.run_tool_batch",
                 side_effect=ScanError("Must reuse captured facts"),
             ):
                 result = await RestCompatibilityValidator().validate(model)

@@ -38,8 +38,8 @@ from orchestrator.core.java.models import (
 from orchestrator.core.java.protocol import decode_java
 from orchestrator.core.java.serialization import SerializerKind, serializer_context
 from orchestrator.core.tooling.errors import ScanError
-from orchestrator.core.tooling.execution import execution_scope, ordered_map
-from orchestrator.core.tooling.toolchain import TIMEOUT_SECONDS, run_tool, tool_command
+from orchestrator.core.tooling.execution import execution_scope
+from orchestrator.core.tooling.toolchain import TIMEOUT_SECONDS, run_tool_batch, tool_command
 
 if TYPE_CHECKING:
     from orchestrator.core.communication.http import RestExtraction
@@ -125,12 +125,17 @@ async def _extract_java(
     messages: list[JavaMessage] = []
     payloads: list[JavaPayload] = []
 
-    async def extract(item: tuple[Service, JavaAnalysisInputs]) -> JavaFacts:
-        service, analysis_inputs = item
-        directory = (target / service.root).resolve()
-        serializer, serializer_evidence = serializer_context(target, service, services, cache=cache)
-        with tempfile.TemporaryDirectory(prefix="maze-java-inputs-") as temporary:
-            boundary = Path(temporary) / "inputs.json"
+    serializers = [
+        serializer_context(target, service, services, cache=cache) for service in services
+    ]
+    jobs = []
+    with (
+        tempfile.TemporaryDirectory(prefix="maze-java-inputs-") as temporary,
+        execution_scope(cache.execution if cache is not None else None),
+    ):
+        for index, (service, analysis_inputs) in enumerate(zip(services, inputs, strict=True)):
+            directory = (target / service.root).resolve()
+            boundary = Path(temporary) / f"inputs-{index}.json"
             boundary.write_text(
                 json.dumps(
                     {
@@ -143,17 +148,18 @@ async def _extract_java(
                     }
                 )
             )
-            data: Any = json.loads(await run_tool("javaparser", str(directory), str(boundary)))
+            jobs.append((str(directory), str(boundary)))
+        extracted = await run_tool_batch("javaparser", tuple(jobs))
+    for service, analysis_inputs, (directory_path, _), serialization, payload in zip(
+        services, inputs, jobs, serializers, extracted, strict=True
+    ):
+        serializer, serializer_evidence = serialization
+        data: Any = json.loads(payload)
         facts = decode_java(
-            data, target, directory, service, services, serializer, serializer_evidence
+            data, target, Path(directory_path), service, services, serializer, serializer_evidence
         )
         if {s.file for s in facts.source_sizes} != {s.path for s in analysis_inputs.sources}:
             raise ScanError("JavaParser source-size inventory disagrees with owned inputs")
-        return facts
-
-    with execution_scope(cache.execution if cache is not None else None):
-        extracted = await ordered_map(extract, tuple(zip(services, inputs, strict=True)))
-    for facts in extracted:
         dtos.extend(facts.dtos)
         responses.extend(facts.responses)
         coverage.extend(facts.coverage)

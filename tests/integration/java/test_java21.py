@@ -138,7 +138,7 @@ class Java21Tests(unittest.IsolatedAsyncioTestCase):
                         new=AsyncMock(side_effect=AssertionError("rescanned")),
                     ),
                     patch(
-                        "orchestrator.core.java.extraction.run_tool",
+                        "orchestrator.core.java.extraction.run_tool_batch",
                         new=AsyncMock(side_effect=AssertionError("reran extractor")),
                     ),
                 ):

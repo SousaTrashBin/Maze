@@ -64,7 +64,7 @@ class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
             model = await captured_model(target)
             self.assertTrue(model.rest.payloads)
             with patch(
-                "orchestrator.core.java.extraction.run_tool",
+                "orchestrator.core.java.extraction.run_tool_batch",
                 side_effect=AssertionError("Must reuse captured facts"),
             ):
                 report = await JsonSchemaValidator().validate(model)

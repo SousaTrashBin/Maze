@@ -52,7 +52,7 @@ class WireContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(model.rest.dtos)
             with (
                 patch(
-                    "orchestrator.core.java.extraction.run_tool",
+                    "orchestrator.core.java.extraction.run_tool_batch",
                     side_effect=AssertionError("Reuse saved Java facts"),
                 ),
                 patch(
@@ -63,7 +63,8 @@ class WireContractTests(unittest.IsolatedAsyncioTestCase):
                 report = await analyze(model, Pillar.LOGICAL)
             self.assertEqual(report.to_dict(), expected)
             with patch(
-                "orchestrator.core.java.extraction.run_tool", side_effect=asyncio.CancelledError
+                "orchestrator.core.java.extraction.run_tool_batch",
+                side_effect=asyncio.CancelledError,
             ):
                 with self.assertRaises(asyncio.CancelledError):
                     await build_application_model(root / "relocated")
