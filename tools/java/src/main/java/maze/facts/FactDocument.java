@@ -45,6 +45,8 @@ final class FactDocument {
     WEBCLIENT,
     @SerializedName("restclient")
     RESTCLIENT,
+    @SerializedName("http_service")
+    HTTP_SERVICE,
     @SerializedName("supported")
     SUPPORTED,
     @SerializedName("other")
@@ -130,7 +132,15 @@ final class FactDocument {
       List<String> arguments,
       String destination,
       String method,
-      List<HttpDestination> destinations) {}
+      List<HttpDestination> destinations,
+      @SerializedName("service_route") HttpServiceRoute serviceRoute) {
+    HttpCall(String file, int line, int column, String name, HttpReceiverKind receiver,
+        List<String> arguments, String destination, String method, List<HttpDestination> destinations) {
+      this(file, line, column, name, receiver, arguments, destination, method, destinations, null);
+    }
+  }
+
+  record HttpServiceRoute(String group, String route) {}
 
   record SourceMethod(
       String file,

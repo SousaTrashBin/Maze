@@ -367,6 +367,7 @@ class JavaPayload:
 class HttpReceiverKind(StrEnum):
     WEBCLIENT = "webclient"
     RESTCLIENT = "restclient"
+    HTTP_SERVICE = "http_service"
     SUPPORTED = "supported"
     OTHER = "other"
     UNKNOWN = "unknown"
@@ -381,6 +382,12 @@ class JavaHttpDestination:
 
 
 @dataclass(frozen=True, slots=True)
+class JavaHttpServiceRoute:
+    group: str | None
+    route: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class JavaHttpCall:
     file: str
     line: int
@@ -391,6 +398,7 @@ class JavaHttpCall:
     destination: str | None = None
     method: str | None = None
     destinations: tuple[JavaHttpDestination, ...] = ()
+    service_route: JavaHttpServiceRoute | None = None
 
 
 class JavaGrpcKind(StrEnum):

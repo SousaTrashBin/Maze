@@ -653,6 +653,7 @@ def _resolution_detail(config: dict[str, str], value: str, status: DestinationKi
 
 
 _FLUENT_RECEIVERS = {HttpReceiverKind.WEBCLIENT, HttpReceiverKind.RESTCLIENT}
+_METHOD_ONLY_RECEIVERS = _FLUENT_RECEIVERS | {HttpReceiverKind.HTTP_SERVICE}
 _SEGMENT_TEMPLATE = re.compile(r"\{[\w.-]+\}")
 
 
@@ -676,6 +677,26 @@ def _fluent_url(value: str | None) -> tuple[str, str | None]:
     return value, path
 
 
+def _http_service_url(candidate: JavaHttpCall, config: dict[str, str]) -> tuple[str, str | None]:
+    service = candidate.service_route
+    if service is None or service.route is None:
+        return "", None
+    route = service.route
+    base = candidate.destination
+    if service.group is not None:
+        if not re.fullmatch(r"[\w.-]+", service.group) or configuration_barrier(config):
+            return "", None
+        base = expand(config, config.get(f"spring.http.serviceclient.{service.group}.base-url", ""))
+    if base is None or any(c.isspace() for c in route + base) or route.startswith("//"):
+        return "", None
+    if re.match(r"https?://", route):
+        return _fluent_url(route)
+    if ":" in route or not re.fullmatch(r"https?://[^/\s?#{}]+(?:/[^?#{}]*)?", base):
+        return "", None
+    value = base.rstrip("/") + "/" + route.lstrip("/") if route else base
+    return _fluent_url(value)
+
+
 def _programmatic_calls(
     candidates: tuple[JavaHttpCall, ...],
     source: str,
@@ -685,25 +706,46 @@ def _programmatic_calls(
     operations: list[RestOperation] = []
     clients: list[HttpClientBinding] = []
     coverage: list[CoverageIssue] = []
-    sites = Counter(c.line for c in candidates)
+    sites = Counter(c.line for c in candidates if c.receiver is not HttpReceiverKind.HTTP_SERVICE)
     for candidate in candidates:
-        if candidate.receiver in _FLUENT_RECEIVERS:
-            value, path = _fluent_url(candidate.destination if sites[candidate.line] == 1 else None)
+        if candidate.receiver in _METHOD_ONLY_RECEIVERS:
+            is_service = candidate.receiver is HttpReceiverKind.HTTP_SERVICE
+            if is_service:
+                value, path = _http_service_url(candidate, resolver.configs[source])
+                check_id = "http-service-interface"
+                detail = "Source registers a Spring HTTP Service proxy; invocation reachability is unknown."
+                payload_gap = "Spring HTTP Service payload conversion and invocation arguments remain unresolved."
+            else:
+                value, path = _fluent_url(
+                    candidate.destination if sites[candidate.line] == 1 else None
+                )
+                check_id = candidate.receiver.value + "-" + candidate.name
+                reactive = candidate.receiver is HttpReceiverKind.WEBCLIENT
+                client_name = "WebClient" if reactive else "RestClient"
+                detail = f"Qualified source {client_name} request; execution and payload conversion remain unverified."
+                payload_gap = (
+                    "Qualified reactive WebClient request; reactive response, subscription and payload semantics remain unsupported."
+                    if reactive
+                    else "Qualified RestClient request; request and response payload semantics remain unsupported."
+                )
             destination = resolver.resolve(source, value) if value else None
-            reactive = candidate.receiver is HttpReceiverKind.WEBCLIENT
-            client_name = "WebClient" if reactive else "RestClient"
+            status = (
+                resolver.destination_kind(source, value, destination)
+                if is_service and value
+                else DestinationKind.INTERNAL
+                if destination is not None
+                else DestinationKind.UNKNOWN
+            )
             clients.append(
                 HttpClientBinding(
                     source,
                     destination,
                     relative.as_posix(),
                     candidate.line,
-                    candidate.receiver.value + "-" + candidate.name,
+                    check_id,
                     candidate.column,
-                    destination_kind=DestinationKind.INTERNAL
-                    if destination is not None
-                    else DestinationKind.UNKNOWN,
-                    resolution_detail=f"Qualified source {client_name} request; execution and payload conversion remain unverified.",
+                    destination_kind=status,
+                    resolution_detail=detail,
                     receiver=candidate.receiver,
                 )
             )
@@ -712,11 +754,7 @@ def _programmatic_calls(
                     CoverageReason.UNSUPPORTED,
                     relative.as_posix(),
                     candidate.line,
-                    (
-                        "Qualified reactive WebClient request; reactive response, subscription and payload semantics remain unsupported."
-                        if reactive
-                        else "Qualified RestClient request; request and response payload semantics remain unsupported."
-                    ),
+                    payload_gap,
                     column=candidate.column,
                     call_name=candidate.name,
                 )
@@ -783,7 +821,7 @@ def _programmatic_calls(
             )
         )
     for candidate in candidates:
-        if candidate.receiver in _FLUENT_RECEIVERS:
+        if candidate.receiver in _METHOD_ONLY_RECEIVERS:
             continue
         if (
             candidate.name == "exchange"
@@ -957,7 +995,9 @@ def extract_rest(
             clients.extend(bindings)
             coverage.extend(gaps)
     capabilities, applicability_coverage = extraction_capabilities(target, inventory)
-    sites = Counter((c.file, c.line) for c in java.http_calls)
+    sites = Counter(
+        (c.file, c.line) for c in java.http_calls if c.receiver is not HttpReceiverKind.HTTP_SERVICE
+    )
     witnesses = []
     for call in (
         replace(original, destination=evidence.value)
@@ -1200,7 +1240,7 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
             )
         )
     for operation in rest.operations:
-        if operation.method_only and operation.receiver in _FLUENT_RECEIVERS:
+        if operation.method_only and operation.receiver in _METHOD_ONLY_RECEIVERS:
             if (
                 receiver(
                     operation.file, operation.line, operation.column, operation.call_name or ""

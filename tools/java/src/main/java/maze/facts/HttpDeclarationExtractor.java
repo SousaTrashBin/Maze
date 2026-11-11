@@ -53,7 +53,6 @@ final class HttpDeclarationExtractor {
           "org.apache.hc",
           "jakarta.ws.rs.client",
           "javax.ws.rs.client",
-          "org.springframework.web.service.annotation",
           "org.springframework.web.servlet.function",
           "org.springframework.web.reactive.function.server");
 
@@ -423,6 +422,11 @@ final class HttpDeclarationExtractor {
       CompilationUnit unit, String file, FactDocument facts) {
     for (var imported : unit.getImports()) {
       String name = imported.getNameAsString();
+      if (name.equals("org.springframework.web.service.annotation")
+          || name.startsWith("org.springframework.web.service.annotation.")) {
+        facts.coverage.add(new FactDocument.Coverage(file, line(imported),
+            "Spring HTTP Service provider mappings and payloads remain outside the method-only proxy model."));
+      }
       if (UNSUPPORTED_HTTP_PACKAGES.stream()
           .anyMatch(prefix -> name.equals(prefix) || name.startsWith(prefix + ".")))
         facts.coverage.add(

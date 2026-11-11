@@ -21,6 +21,7 @@ from orchestrator.core.java.models import (
     JavaGrpcKind,
     JavaHttpCall,
     JavaHttpDestination,
+    JavaHttpServiceRoute,
     JavaLoopCall,
     JavaMessage,
     JavaPayload,
@@ -91,9 +92,26 @@ def _decode_http_calls(
     if not isinstance(data.get("http_calls"), list):
         raise ScanError("JavaParser returned invalid HTTP receiver facts")
     for row in data["http_calls"]:
+        if not isinstance(row, dict):
+            raise ScanError("JavaParser returned invalid HTTP receiver provenance")
+        service_route = row.get("service_route")
+        is_service = row.get("receiver") == HttpReceiverKind.HTTP_SERVICE.value
         if (
-            not isinstance(row, dict)
-            or not isinstance(row.get("file"), str)
+            is_service
+            and (
+                not isinstance(service_route, dict)
+                or set(service_route) != {"group", "route"}
+                or any(
+                    value is not None and not isinstance(value, str)
+                    for value in service_route.values()
+                )
+            )
+            or not is_service
+            and service_route is not None
+        ):
+            raise ScanError("JavaParser returned invalid HTTP Service route")
+        if (
+            not isinstance(row.get("file"), str)
             or type(row.get("line")) is not int
             or row["line"] < 1
             or type(row.get("column")) is not int
@@ -115,10 +133,13 @@ def _decode_http_calls(
                     row["method"] not in {"GET", "POST", "PUT", "PATCH", "DELETE"}
                     if row["receiver"]
                     in {HttpReceiverKind.WEBCLIENT.value, HttpReceiverKind.RESTCLIENT.value}
-                    else row["name"] != "exchange"
-                    or row["receiver"] != HttpReceiverKind.SUPPORTED.value
-                    or row["method"]
+                    else row["method"]
                     not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
+                    or not is_service
+                    and (
+                        row["name"] != "exchange"
+                        or row["receiver"] != HttpReceiverKind.SUPPORTED.value
+                    )
                 )
             )
         ):
@@ -157,6 +178,9 @@ def _decode_http_calls(
                         JavaHttpDestination(d["value"], d["kind"], d["path_known"], d["line"])
                         for d in alternatives
                     ),
+                    JavaHttpServiceRoute(service_route["group"], service_route["route"])
+                    if service_route is not None
+                    else None,
                 )
             )
 
