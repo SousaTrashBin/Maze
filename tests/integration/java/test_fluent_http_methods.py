@@ -52,21 +52,23 @@ import org.springframework.stereotype.Service;
     WebClient.create("http://spring/edge").post().uri("/items").retrieve().bodyToMono(Integer.class);
     RestClient.create().get().uri("http://spring/edge/items").retrieve().body(Integer.class);
     rest.delete().uri("/items").exchange((request, response) -> null);
-    rest.get().uri("/items").retrieve().body(String.class);
+    rest.get().uri("/items").retrieve().onStatus(status -> false, (request, response) -> {}).toEntity(String.class);
     WebClient.builder().baseUrl("http://quarkus").build().put().uri("/edge/v1/items").exchangeToMono(response -> response.bodyToMono(String.class));
     WebClient.create("http://spring/edge").method(HttpMethod.PATCH).uri("/details/{key}", path).retrieve();
-    RestClient.create("http://spring/edge").method(org.springframework.http.HttpMethod.GET).uri("/details/{key}", path).retrieve();
-    RestClient.create("http://spring/edge").get().uri("/alternate/current").retrieve();
+    RestClient.create("http://spring/edge").method(org.springframework.http.HttpMethod.GET).uri("/details/{key}", path).retrieve().toBodilessEntity();
+    RestClient.create("http://spring/edge").get().uri("/alternate/current").retrieve().toBodilessEntity();
     WebClient.create("http://spring/edge").delete().uri("/alternate/{id}", path).retrieve();
     WebClient.create("http://spring/edge").get().uri("/absent").retrieve();
-    RestClient.create("http://spring/edge").method(dynamic).uri("/items").retrieve();
-    RestClient.create("http://spring/edge").get().uri("/items", uri -> uri.path(path).build()).retrieve();
+    RestClient.create("http://spring/edge").method(dynamic).uri("/items").retrieve().toBodilessEntity();
+    RestClient.create("http://spring/edge").get().uri("/items", uri -> uri.path(path).build()).retrieve().toBodilessEntity();
     WebClient.builder().filter(null).build().get().uri("http://spring/edge/items").retrieve();
-    RestClient.create().get().uri("http://[broken/items").retrieve();
-    RestClient.create("http://spring/edge").get().uri(java.net.URI.create("/items")).retrieve();
-    RestClient.create("http://spring/edge").get().uri(path).retrieve();
-    RestClient.create("http://spring/edge").head().uri("/items").retrieve();
+    RestClient.create().get().uri("http://[broken/items").retrieve().toBodilessEntity();
+    RestClient.create("http://spring/edge").get().uri(java.net.URI.create("/items")).retrieve().toBodilessEntity();
+    RestClient.create("http://spring/edge").get().uri(path).retrieve().toBodilessEntity();
+    RestClient.create("http://spring/edge").head().uri("/items").retrieve().toBodilessEntity();
     RestClient.create("http://spring/edge").get().uri("/items");
+    RestClient.create("http://spring/edge").get().uri("/items").retrieve();
+    RestClient.create("http://spring/edge").get().uri("/items").retrieve().onStatus(status -> false, (request, response) -> {});
   }
 }
 """
@@ -79,6 +81,18 @@ import org.springframework.stereotype.Service;
   private final WebClient.Builder builder;
   BootWeb(WebClient.Builder builder) { this.builder = builder; }
   void call() { builder.baseUrl("http://quarkus/edge/v1").build().get().uri("/items").retrieve(); }
+}
+"""
+            )
+            (java / "SharedBuilder.java").write_text(
+                """package example;
+import org.springframework.web.client.RestClient;
+import org.springframework.stereotype.Service;
+@Service class SharedBuilder {
+  private final RestClient.Builder builder;
+  SharedBuilder(RestClient.Builder builder) { this.builder = builder; }
+  void first() { builder.baseUrl("http://quarkus/edge/v1").build().put().uri("/items").retrieve().toBodilessEntity(); }
+  void second() { builder.baseUrl("http://spring/edge").build().put().uri("/items").retrieve().toBodilessEntity(); }
 }
 """
             )
@@ -152,6 +166,11 @@ class Fake {
                 if c.file.name in {"Client.java", "BootWeb.java", "Fake.java"}
             ]
             self.assertFalse(any(c.file.name == "Fake.java" for c in calls))
+            self.assertEqual(
+                [c.destination for c in model.calls if c.file.name == "SharedBuilder.java"],
+                [None, None],
+            )
+            self.assertFalse(any(v.file.endswith("/SharedBuilder.java") for v in result.violations))
             self.assertEqual(len(calls), 18)
             self.assertEqual(len(calls), len({(c.file, c.line) for c in calls}))
             boot_web = next(c for c in calls if c.file.name == "BootWeb.java")

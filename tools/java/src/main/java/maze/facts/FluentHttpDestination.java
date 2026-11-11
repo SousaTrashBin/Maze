@@ -65,9 +65,30 @@ final class FluentHttpDestination {
     State state = read(call.getScope().get(), 0, units);
     if (state == null || !state.client().terminal(name) || state.phase() != Phase.REQUEST) return null;
     int count = call.getArguments().size();
-    if (name.equals("retrieve") ? count != 0 : count != 1 && !(state.client() == Client.REST && count == 2))
+    if (name.equals("retrieve")) {
+      if (count != 0 || state.client() == Client.REST && !completesRetrieve(call)) return null;
+    } else if (count != 1 && !(state.client() == Client.REST && count == 2)) {
       return null;
+    }
     return new Destination(state.client().receiver, destination(state), state.clean() ? state.method() : null);
+  }
+
+  private static boolean completesRetrieve(MethodCallExpr retrieve) {
+    Node scope = retrieve;
+    while (scope.getParentNode().orElse(null) instanceof MethodCallExpr next
+        && next.getScope().orElse(null) == scope) {
+      int count = next.getArguments().size();
+      switch (next.getNameAsString()) {
+        case "body", "toEntity": return count == 1;
+        case "toBodilessEntity": return count == 0;
+        case "onStatus":
+          if (count != 1 && count != 2) return false;
+          scope = next;
+          break;
+        default: return false;
+      }
+    }
+    return false;
   }
 
   private static String destination(State state) {
@@ -81,11 +102,13 @@ final class FluentHttpDestination {
 
   static boolean intermediate(MethodCallExpr call, List<CompilationUnit> units) {
     String name = call.getNameAsString();
-    if (!Set.of("put", "delete", "bodyToMono", "bodyToFlux").contains(name) || call.getScope().isEmpty())
+    if (!Set.of("put", "delete", "retrieve", "bodyToMono", "bodyToFlux").contains(name) || call.getScope().isEmpty())
       return false;
     Expression scope = call.getScope().get();
     State state = read(scope, 0, units);
     if (VERBS.contains(name)) return state != null && state.phase() == Phase.CLIENT;
+    if (name.equals("retrieve"))
+      return state != null && state.client() == Client.REST && state.phase() == Phase.REQUEST;
     if (state != null && state.client() == Client.WEB && state.phase() == Phase.RESPONSE) return true;
     var lambda = AstValues.ancestor(call, LambdaExpr.class);
     if (lambda.isEmpty() || !(lambda.get().getParentNode().orElse(null) instanceof MethodCallExpr exchange)
@@ -293,6 +316,7 @@ final class FluentHttpDestination {
     ConstructorDeclaration constructor = owner.getConstructors().get(0);
     if (constructor.getParameters().size() != 1 || constructorField(constructor.getParameter(0)) != variable
         || builder(constructor.getParameter(0), constructor.getParameter(0).getType().asString()) != kind) return false;
+    boolean configured = false;
     for (Expression reference : owner.findAll(Expression.class)) {
       if (!(reference.isNameExpr() || reference.isFieldAccessExpr())) continue;
       String name = reference.isNameExpr() ? reference.asNameExpr().getNameAsString() : reference.asFieldAccessExpr().getNameAsString();
@@ -303,10 +327,13 @@ final class FluentHttpDestination {
       if (!(reference.getParentNode().orElse(null) instanceof MethodCallExpr call)
           || call.getScope().orElse(null) != reference) return false;
       if (call.getNameAsString().equals("build") && call.getArguments().isEmpty()) continue;
-      if (allowBase && call.getNameAsString().equals("baseUrl") && call.getArguments().size() == 1
+      if (allowBase && !configured && call.getNameAsString().equals("baseUrl") && call.getArguments().size() == 1
           && call.getParentNode().orElse(null) instanceof MethodCallExpr build
           && build.getScope().orElse(null) == call && build.getNameAsString().equals("build")
-          && build.getArguments().isEmpty()) continue;
+          && build.getArguments().isEmpty()) {
+        configured = true;
+        continue;
+      }
       return false;
     }
     return true;
