@@ -48,6 +48,22 @@ class _Route:
     operation: dict[str, Any] | None
 
 
+_SEGMENT_TEMPLATE = re.compile(r"\{[\w.-]+\}")
+
+
+def _overlaps_symbolic(left: str, right: str) -> bool:
+    left_parts, right_parts = left.split("/"), right.split("/")
+    return len(left_parts) == len(right_parts) and all(
+        a == b
+        or bool(a and b and (_SEGMENT_TEMPLATE.fullmatch(a) or _SEGMENT_TEMPLATE.fullmatch(b)))
+        for a, b in zip(left_parts, right_parts, strict=True)
+    )
+
+
+def _route_family(path: str) -> tuple[str, ...]:
+    return tuple("{}" if _SEGMENT_TEMPLATE.fullmatch(part) else part for part in path.split("/"))
+
+
 def _routes(spec: dict[str, Any], call: RestOperation) -> tuple[tuple[_Route, ...], bool]:
     """Match effective operation URLs; unresolved bases cannot prove absence."""
     matches: list[_Route] = []
@@ -66,10 +82,18 @@ def _routes(spec: dict[str, Any], call: RestOperation) -> tuple[tuple[_Route, ..
         effective_paths = {
             path
             for path in paths
-            if re.fullmatch(re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(path)), call.path or "")
+            if (
+                _overlaps_symbolic(path, call.path or "")
+                if call.method_only and call.path_uncertain
+                else re.fullmatch(
+                    re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(path)), call.path or ""
+                )
+            )
         }
         if effective_paths:
             matches.extend(_Route(path, item, operation) for path in sorted(effective_paths))
+    if call.method_only:
+        return tuple(matches), unresolved
     exact = [match for match in matches if match.path == call.path]
     return tuple(exact or matches), unresolved
 
@@ -252,7 +276,16 @@ class RestCompatibilityValidator(BaseValidator):
                 call = replace(call, destination=call.contract_owner, path=call.contract_path)
 
             def gap(reason: CoverageReason, detail: str, call: RestOperation = call) -> None:
-                coverage.append(CoverageIssue(reason, call.file, call.line, detail))
+                coverage.append(
+                    CoverageIssue(
+                        reason,
+                        call.file,
+                        call.line,
+                        detail,
+                        column=call.column if call.method_only and call.call_name else 0,
+                        call_name=call.call_name if call.method_only else None,
+                    )
+                )
 
             def error(
                 detail: str,
@@ -290,11 +323,16 @@ class RestCompatibilityValidator(BaseValidator):
                     public_request.contract_detail,
                 )
                 continue
+            unknown_method = call.method_only and call.method == "*"
+            if unknown_method:
+                gap(CoverageReason.UNSUPPORTED, "HTTP method could not be resolved statically.")
             if call.destination is None or call.path is None:
                 gap(
                     CoverageReason.DYNAMIC_DESTINATION,
                     "REST destination or path could not be resolved statically.",
                 )
+                continue
+            if unknown_method:
                 continue
             spec = specs.get(call.destination)
             if spec is None:
@@ -309,6 +347,39 @@ class RestCompatibilityValidator(BaseValidator):
                     CoverageReason.UNKNOWN_SCHEMA,
                     "Producer path, operation or server base URL cannot be resolved; server variables are not inferred.",
                 )
+            if call.method_only:
+                if call.path_uncertain:
+                    gap(
+                        CoverageReason.DYNAMIC_DESTINATION,
+                        "URI template substitutions are unresolved; only a route-family method candidate can be compared.",
+                    )
+                if len(matches) > 1:
+                    gap(
+                        CoverageReason.AMBIGUOUS_SERVICE,
+                        "Multiple producer paths match the consumer path.",
+                    )
+                elif not matches or (
+                    call.path_uncertain
+                    and _route_family(matches[0].path) != _route_family(call.path)
+                ):
+                    if not unresolved:
+                        gap(
+                            CoverageReason.UNKNOWN_SCHEMA,
+                            "No unique producer route family matches the consumer path.",
+                        )
+                elif not unresolved and matches[0].operation is None:
+                    if call.path_uncertain:
+                        error(
+                            f"REST method disagreement candidate: {call.destination} route family {matches[0].path} does not declare {call.method}; URI substitutions remain unresolved.",
+                            category="missing operation",
+                            severity=Severity.WARNING,
+                        )
+                    else:
+                        error(
+                            f"{call.destination} does not declare {call.method} {call.path}.",
+                            category="missing operation",
+                        )
+                continue
             if call.path_uncertain:
                 gap(
                     CoverageReason.DYNAMIC_DESTINATION,

@@ -102,17 +102,24 @@ def _decode_http_calls(
             or not isinstance(row.get("arguments"), list)
             or not all(isinstance(a, str) for a in row["arguments"])
             or row.get("receiver") not in {kind.value for kind in HttpReceiverKind}
-            or row.get("receiver") == HttpReceiverKind.WEBCLIENT.value
-            and row.get("name") not in {"retrieve", "exchangeToMono", "exchangeToFlux"}
+            or row["receiver"] == HttpReceiverKind.WEBCLIENT.value
+            and row["name"] not in {"retrieve", "exchangeToMono", "exchangeToFlux"}
+            or row["receiver"] == HttpReceiverKind.RESTCLIENT.value
+            and row["name"] not in {"retrieve", "exchange"}
             or (row.get("destination") is not None and not isinstance(row["destination"], str))
             or "method" not in row
             or row["method"] is not None
             and (
-                row["name"] != "exchange"
-                or row["receiver"] != HttpReceiverKind.SUPPORTED.value
-                or not isinstance(row["method"], str)
-                or row["method"]
-                not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
+                not isinstance(row["method"], str)
+                or (
+                    row["method"] not in {"GET", "POST", "PUT", "PATCH", "DELETE"}
+                    if row["receiver"]
+                    in {HttpReceiverKind.WEBCLIENT.value, HttpReceiverKind.RESTCLIENT.value}
+                    else row["name"] != "exchange"
+                    or row["receiver"] != HttpReceiverKind.SUPPORTED.value
+                    or row["method"]
+                    not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
+                )
             )
         ):
             raise ScanError("JavaParser returned invalid HTTP receiver provenance")

@@ -43,6 +43,8 @@ final class FactDocument {
   enum HttpReceiverKind {
     @SerializedName("webclient")
     WEBCLIENT,
+    @SerializedName("restclient")
+    RESTCLIENT,
     @SerializedName("supported")
     SUPPORTED,
     @SerializedName("other")

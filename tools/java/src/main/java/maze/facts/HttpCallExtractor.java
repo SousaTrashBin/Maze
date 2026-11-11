@@ -81,14 +81,16 @@ final class HttpCallExtractor {
   private static void collectCalls(CompilationUnit unit, String file, FactDocument facts, List<CompilationUnit> units) {
     for (MethodCallExpr call : unit.findAll(MethodCallExpr.class)) {
       String name = call.getNameAsString();
-      WebClientDestination.Destination reactive = WebClientDestination.request(call, units);
-      if (reactive != null) {
+      FluentHttpDestination.Destination fluent = FluentHttpDestination.request(call, units);
+      if (fluent != null) {
         var position = call.getName().getBegin().orElseThrow();
         facts.httpCalls.add(new FactDocument.HttpCall(file, position.line, position.column,
-            name, FactDocument.HttpReceiverKind.WEBCLIENT, call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList(), reactive.value(), null, reactive.value() == null ? List.of() : List.of(new FactDocument.HttpDestination(reactive.value(), "proven", true, position.line))));
+            name, fluent.receiver(), call.getArguments().stream().map(HTTP_ARGUMENT_PRINTER::print).toList(),
+            fluent.value(), fluent.method(), fluent.value() == null ? List.of()
+                : List.of(new FactDocument.HttpDestination(fluent.value(), "proven", true, position.line))));
         continue;
       }
-      if (WebClientDestination.response(call, units)) continue;
+      if (FluentHttpDestination.intermediate(call, units)) continue;
       if (!HTTP_METHODS.contains(name)) continue;
       FactDocument.HttpReceiverKind receiver = HttpReceiverResolver.httpReceiver(call);
       String method = receiver == FactDocument.HttpReceiverKind.SUPPORTED

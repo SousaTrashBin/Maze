@@ -366,6 +366,7 @@ class JavaPayload:
 
 class HttpReceiverKind(StrEnum):
     WEBCLIENT = "webclient"
+    RESTCLIENT = "restclient"
     SUPPORTED = "supported"
     OTHER = "other"
     UNKNOWN = "unknown"

@@ -71,9 +71,13 @@ final class ProgrammaticRequestFacts {
   }
 
   static String method(MethodCallExpr call) {
-    if (!call.getNameAsString().equals("exchange") || call.getArguments().size() != 4
-        || !call.getArgument(1).isFieldAccessExpr()) return null;
-    var selected = call.getArgument(1).asFieldAccessExpr();
+    if (!call.getNameAsString().equals("exchange") || call.getArguments().size() != 4) return null;
+    return methodConstant(call.getArgument(1));
+  }
+
+  static String methodConstant(Expression value) {
+    if (!value.isFieldAccessExpr()) return null;
+    var selected = value.asFieldAccessExpr();
     String name = selected.getNameAsString();
     return Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE").contains(name)
         && qualified(selected.getScope().toString(), HTTP + "HttpMethod", selected) ? name : null;
