@@ -154,7 +154,7 @@ class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any(contract.service == "spring" for contract in model.contracts))
             shutil.rmtree(target)
             with patch(
-                "orchestrator.core.contracts.generation.generate_autooas",
+                "orchestrator.core.contracts.generation.generate_autooas_batch",
                 side_effect=AssertionError("Analysis must use captured evidence"),
             ):
                 report = await analyze(model, Pillar.LOGICAL)

@@ -56,7 +56,7 @@ class WireContractTests(unittest.IsolatedAsyncioTestCase):
                     side_effect=AssertionError("Reuse saved Java facts"),
                 ),
                 patch(
-                    "orchestrator.core.contracts.generation.generate_autooas",
+                    "orchestrator.core.contracts.generation.generate_autooas_batch",
                     side_effect=AssertionError("Reuse saved provider facts"),
                 ),
             ):

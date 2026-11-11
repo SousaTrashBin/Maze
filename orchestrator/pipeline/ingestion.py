@@ -7,6 +7,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from networkx import DiGraph
+
 from orchestrator.core.analysis.basis import source_limitations
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.analysis.probes import container_image_lines, local_probe_lines
@@ -54,7 +56,12 @@ from orchestrator.core.discovery.service_size import service_sizes
 from orchestrator.core.discovery.services import Service, discover_services, owner
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.inputs import source_inputs
-from orchestrator.core.java.models import HttpReceiverKind, JavaEndpoint, JavaHttpDestination
+from orchestrator.core.java.models import (
+    HttpReceiverKind,
+    JavaEndpoint,
+    JavaFacts,
+    JavaHttpDestination,
+)
 from orchestrator.core.persistence.databases import extract_databases
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, Violation
@@ -65,6 +72,7 @@ from orchestrator.core.tooling.execution import (
     CURRENT_EXECUTION,
     Execution,
     execution_scope,
+    parallel_pair,
     timed,
     verify_timing_location,
 )
@@ -380,11 +388,17 @@ async def _extract_facts(
     assert cache.java_inputs is not None
     source_files = captured.text
     proto_files = {name: text for name, text in source_files.items() if name.endswith(".proto")}
-    with execution_scope(cache.execution):
+
+    async def scan_rules() -> None:
         with timed("pipeline.semgrep"):
             await run_semgrep_many(root, tuple(rule_path(rule) for rule in RULES), cache=cache)
+
+    async def java_facts() -> JavaFacts:
         with timed("pipeline.java"):
-            java = await extract_java(root, services, cache=cache)
+            return await extract_java(root, services, cache=cache)
+
+    with execution_scope(cache.execution):
+        _, java = await parallel_pair(scan_rules, java_facts)
         with timed("pipeline.rest"):
             cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
             cache.rest = replace(
@@ -399,13 +413,22 @@ async def _extract_facts(
             resilience = extract_resilience(
                 root, services, java, cache.rest, cache=cache, proto_files=proto_files
             )
-        with timed("pipeline.providers"):
-            contracts, contract_coverage, provider_failure = await _provider_contracts(
-                root, services, cache, inventory, configuration
-            )
+        rest = cache.rest
+
+        async def providers() -> tuple[
+            tuple[ContractDocument, ...], tuple[CoverageIssue, ...], str | None
+        ]:
+            with timed("pipeline.providers"):
+                return await _provider_contracts(root, services, cache, inventory, configuration)
+
+        async def topology() -> DiGraph:
+            with timed("pipeline.topology"):
+                return await extract_topology(root, services, rest, java, cache=cache)
+
+        (contracts, contract_coverage, provider_failure), graph = await parallel_pair(
+            providers, topology
+        )
         failures = [provider_failure] if provider_failure else []
-        with timed("pipeline.topology"):
-            graph = await extract_topology(root, services, cache.rest, java, cache=cache)
         if cache.topology_failure:
             failures.append(cache.topology_failure)
         with timed("pipeline.databases"):

@@ -145,3 +145,21 @@ async def ordered_map[T, R](
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             raise
+
+
+async def parallel_pair[A, B](
+    first: Callable[[], Awaitable[A]], second: Callable[[], Awaitable[B]]
+) -> tuple[A, B]:
+    """Overlap independent stages within the shared analyzer budget."""
+    with execution_scope() as execution:
+        if execution.workers is None or execution.workers == 1:
+            return await first(), await second()
+        tasks = (asyncio.ensure_future(first()), asyncio.ensure_future(second()))
+        try:
+            left, right = await asyncio.gather(*tasks)
+            return left, right
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise

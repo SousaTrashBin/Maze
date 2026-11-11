@@ -94,8 +94,8 @@ class ProviderPolicyTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(field=field, value=value):
                     damaged = replace(document, operations=(replace(operation, **{field: value}),))
                     with patch(
-                        "orchestrator.core.contracts.generation.generate_autooas",
-                        return_value=damaged,
+                        "orchestrator.core.contracts.generation.generate_autooas_batch",
+                        return_value=(damaged,),
                     ):
                         model = await build_application_model(
                             target, deployment_context=target / "context.json"

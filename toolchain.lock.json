@@ -455,6 +455,10 @@
       {
         "path": "tools/patches/autooas-inheritance-coverage.json",
         "sha256": "22f02b83569b70873d99ffea1c3b98c2dc3fdb3c9969b7ca15fd9c0a6b23395a"
+      },
+      {
+        "path": "tools/patches/autooas-batch.json",
+        "sha256": "67c5fda91071bb76ff518bf3367dd13af653ea339c2cc003a65ebd8e03d15088"
       }
     ]
   }
