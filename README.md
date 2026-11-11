@@ -28,6 +28,10 @@ All 21 logical checks run by default. They cover cross-service contracts and com
 
 The [declaration and size checks](examples/integrations/README.md#supporting-declaration-and-size-checks) report bounded review evidence. Missing local CI/gateway declarations and absent or disabled selected-container health declarations are warnings, not proof of architectural or runtime failure. Java size candidates require a complete measured population and expose their inputs and fixed thresholds.
 
+REST method comparison covers RestTemplate, OpenFeign, injected Quarkus REST clients, and source-qualified Spring RestClient/WebClient request chains. For fluent clients, MAZE compares GET, POST, PUT, PATCH and DELETE from complete literal URLs or identifiable URI template segments. RestClient requires a response terminal after `retrieve()` or a direct `exchange()` call. WebClient evidence describes a request declaration; subscription remains unverified.
+
+Spring HTTP Service Interfaces are compared when explicit `@ImportHttpServices` class registrations have a configured group base URL, or a source-visible `HttpServiceProxyFactory` binds an interface to a known client. Runtime URL/method overrides, custom builders, inherited HTTP Service mappings and package scanning retain coverage gaps. These additions compare methods and routes while payload conversion remains unresolved.
+
 Optional inputs and policy:
 
 - `--baseline PATH`: independently capture an existing baseline checkout for evolution checks.
