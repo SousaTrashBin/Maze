@@ -1,0 +1,7 @@
+{
+  "file": "src/main/java/at/aau/serg/parsers/MazeMain.java",
+  "before_sha256": "99ae2fd4f2c58b984f8ed1991fce88e6c5dfe1e15dea90d76e0c701d896fe6d5",
+  "after_sha256": "54786d4ed7ac82ef76259e6b29ebc229157b1023c2d686096889880b2fc38af6",
+  "original": "        if (document == null || document.getPaths() == null || document.getPaths().isEmpty()) {\n            throw new IllegalArgumentException(\"AutoOAS recovered no operations for the selected profile\");\n        }\n",
+  "replacement": "        if (document == null || document.getPaths() == null || document.getPaths().isEmpty()) {\n            ObjectNode result = mapper().createObjectNode();\n            result.put(\"schema_version\", 2).put(\"engine\", \"autooas\").put(\"framework\", framework)\n                    .put(\"profile\", profile).put(\"context_path\", contextPath).put(\"outcome\", \"no_operations\");\n            result.putNull(\"document\");\n            result.putArray(\"operations\");\n            result.set(\"files\", mapper().valueToTree(files.stream()\n                    .map(file -> root.relativize(file).toString().replace('\\\\', '/')).toList()));\n            result.putArray(\"coverage\").add(\"AutoOAS recovered no supported provider operations for the selected profile.\");\n            return result;\n        }\n"
+}

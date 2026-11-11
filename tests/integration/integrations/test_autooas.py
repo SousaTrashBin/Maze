@@ -15,9 +15,14 @@ from orchestrator.core.contracts.generation import (
     generation_requests,
 )
 from orchestrator.core.discovery.services import discover_services
-from orchestrator.core.integrations.autooas import generate_autooas
+from orchestrator.core.integrations.autooas import (
+    AutoOasInput,
+    generate_autooas,
+    generate_autooas_batch,
+)
 from orchestrator.core.source import source_identity as fingerprint
 from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.execution import Execution, execution_scope
 from orchestrator.core.tooling.toolchain import TOOLS, tool_command
 from orchestrator.pipeline.analysis import analyze
 from orchestrator.pipeline.ingestion import build_application_model
@@ -27,6 +32,27 @@ from tests.support.environment import tool_environment
 
 
 class AutoOasIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_no_operations_keeps_the_next_provider_in_the_same_batch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            subject(root)
+            (root / "Plain.java").write_text("class Plain {}")
+            with execution_scope(Execution(workers=1)):
+                empty, provider = await generate_autooas_batch(
+                    root,
+                    (
+                        AutoOasInput(("Plain.java",), "spring", "/", "default"),
+                        AutoOasInput(("spring/src/main/java",), "spring", "/", "default"),
+                    ),
+                )
+            self.assertIsNone(empty.document)
+            self.assertEqual(empty.operations, ())
+            self.assertTrue(
+                any("no supported provider operations" in note for note in empty.coverage)
+            )
+            self.assertIsNotNone(provider.document)
+            self.assertTrue(provider.operations)
+
     async def test_nested_schema_unavailable_ancestor_keeps_localized_coverage(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

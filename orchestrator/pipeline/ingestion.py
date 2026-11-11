@@ -37,7 +37,7 @@ from orchestrator.core.contracts.openapi_schema import effective_operation_paths
 from orchestrator.core.contracts.protobuf import ProtoBundle, extract_protobuf
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.compose import read_compose
-from orchestrator.core.discovery.config import CONFIG_NAMES, read_config
+from orchestrator.core.discovery.config import CONFIG_NAMES, owned_configuration_paths, read_config
 from orchestrator.core.discovery.configuration_destinations import (
     configuration_destinations,
     literal_endpoint,
@@ -126,6 +126,25 @@ def _deployment(
             ),
         )
     selected = candidates[0]
+
+    def service_context(
+        module: BuildModule, profile: str, environment: tuple[tuple[str, str | None], ...]
+    ) -> ServiceContext:
+        names = frozenset(
+            stem + suffix
+            for stem in ("application", f"application-{profile}")
+            for suffix in (".properties", ".yml", ".yaml")
+        )
+        paths = owned_configuration_paths(root / module.root, names | CONFIG_NAMES)
+        if any(path.name not in names for path in paths):
+            raise ValueError(
+                "Automatic deployment selection does not resolve bootstrap configuration"
+            )
+        files = tuple(path.relative_to(root).as_posix() for path in paths)
+        return ServiceContext(
+            module.root, module.framework or "unknown", profile, files, environment
+        )
+
     scoped = DeploymentContext(
         root,
         "selected-deployment",
@@ -142,18 +161,11 @@ def _deployment(
         inputs = application_inputs(root, selected, modules)
         by_root = {item.root: item for item in modules}
         kube_selections = tuple(
-            ServiceContext(
-                item.root,
-                by_root[item.root].framework or "unknown",
+            service_context(
+                by_root[item.root],
                 dict(item.environment).get("SPRING_PROFILES_ACTIVE")
                 or dict(item.environment).get("QUARKUS_PROFILE")
                 or "default",
-                tuple(
-                    path.relative_to(root).as_posix()
-                    for path in sorted((root / item.root).rglob("*"))
-                    if path.is_file()
-                    and (path.name in CONFIG_NAMES or path.name.startswith("application-"))
-                ),
                 item.environment,
             )
             for item in inputs.applications
@@ -185,15 +197,7 @@ def _deployment(
                     "Selected deployment profile is unresolved; source analysis continues.",
                 ),
             )
-        files = tuple(
-            path.relative_to(root).as_posix()
-            for path in sorted((root / module.root).rglob("*"))
-            if path.is_file()
-            and (path.name in CONFIG_NAMES or path.name.startswith("application-"))
-        )
-        selections.append(
-            ServiceContext(module.root, module.framework, profile, files, environment)
-        )
+        selections.append(service_context(module, profile, environment))
     return replace(scoped, services=tuple(selections)), ()
 
 
@@ -287,8 +291,9 @@ async def _provider_contracts(
         root, services, cache, inventory=inventory, configuration=configuration
     )
     provider_failure = None
+    unavailable: tuple[CoverageIssue, ...] = ()
     try:
-        cache.generated_contracts = await generate_contracts(
+        cache.generated_contracts, unavailable = await generate_contracts(
             root, services, cache=cache, manifest=generation_input, requests=requests
         )
     except Exception as exc:
@@ -298,6 +303,7 @@ async def _provider_contracts(
         *repository.coverage,
         *(generation_coverage(item) for item in cache.generated_contracts),
         *selection_coverage,
+        *unavailable,
     )
     return (
         tuple(
