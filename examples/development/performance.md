@@ -29,11 +29,18 @@ available CPU count. Set `MAZE_ANALYZER_WORKERS=1` for serial execution or a sma
 memory budget; an explicit positive value overrides the default. Semgrep's job
 count remains independently controlled by `MAZE_SEMGREP_JOBS`.
 
-Both concurrency settings require positive integers. The invocation shares its
-analyzer process budget; Java/provider extraction merges results in service
-inventory order. Semgrep batches hardcoded-endpoint/database rules, retaining
-separate findings. Worker counts must preserve source/tool identities, findings,
-coverage and the decision. They never enable target builds or execution.
+Both concurrency settings require positive integers. JavaParser and AutoOAS
+group service jobs into at most one JVM per worker for each phase. Each job
+builds its own source model, and results merge in service inventory order.
+Semgrep overlaps Java extraction, and topology overlaps provider extraction,
+within the same analyzer process budget. One worker runs the phases serially.
+Semgrep scans the hardcoded endpoint and database rules together and retains
+separate findings.
+
+A JVM batch has a deadline equal to the sum of its service job budgets. A
+stalled job can therefore take longer to time out than an individual process.
+A failed or incomplete batch fails the extraction, and cancellation reaps its
+workers. Tool timing records describe processes, including their full batches.
 
 Use `--view debug` to save performance diagnostics automatically under
 `<output>/performance/<pid>.jsonl`. Set `MAZE_TIMINGS_DIR` to select a different
