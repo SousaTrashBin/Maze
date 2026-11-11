@@ -24,7 +24,7 @@ final class HttpServiceInterfaceExtractor {
       "GetExchange", "GET", "PostExchange", "POST", "PutExchange", "PUT",
       "PatchExchange", "PATCH", "DeleteExchange", "DELETE");
   private static final Set<String> METHODS =
-      Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE");
+      Set.of("GET", "POST", "PUT", "PATCH", "DELETE");
   private static final Map<String, String> CLIENTS = Map.of(
       "org.springframework.web.client.support.RestClientAdapter", "org.springframework.web.client.RestClient",
       "org.springframework.web.reactive.function.client.support.WebClientAdapter",

@@ -45,6 +45,8 @@ import org.springframework.web.service.annotation.PostExchange;
   @PostExchange("items") String dynamicUri(URI uri);
   @PostExchange("items") String dynamicFactory(UriBuilderFactory uriFactory);
   @PostExchange("items") String dynamicVerb(HttpMethod method);
+  @HttpExchange(url = "items", method = "HEAD") String head();
+  @HttpExchange(url = "items", method = "OPTIONS") String options();
 }
 interface CurrentItems {
   @GetExchange("/items") String list();
@@ -116,7 +118,7 @@ class Client {
                 op for op in model.rest.operations if op.receiver is HttpReceiverKind.HTTP_SERVICE
             ]
             self.assertEqual(
-                len(operations), 14, [(op.line, op.call_name, op.path) for op in operations]
+                len(operations), 18, [(op.line, op.call_name, op.path) for op in operations]
             )
             self.assertTrue(all(op.method_only for op in operations))
             self.assertTrue(all(op.file.endswith("/Client.java") for op in operations))
@@ -136,7 +138,9 @@ class Client {
                 )
             )
             for op in operations:
-                if "dynamicVerb" in (op.call_name or ""):
+                if any(
+                    name in (op.call_name or "") for name in ("dynamicVerb", "head()", "options()")
+                ):
                     self.assertEqual(op.method, "*")
                 if any(name in (op.call_name or "") for name in ("dynamicUri", "dynamicFactory")):
                     self.assertIsNone(op.path)
