@@ -43,7 +43,7 @@ class AutoOasOperation:
 
 @dataclass(frozen=True, slots=True)
 class AutoOasDocument:
-    document: str
+    document: str | None
     coverage: tuple[str, ...]
     operations: tuple[AutoOasOperation, ...]
 
@@ -87,6 +87,15 @@ def parse_output(
     ):
         raise ValueError("Invalid AutoOAS identity, source inventory or coverage")
     document = data.get("document")
+    if data.get("outcome") is not None:
+        if (
+            data["outcome"] != "no_operations"
+            or "document" not in data
+            or document is not None
+            or data.get("operations") != []
+        ):
+            raise ValueError("Invalid AutoOAS operation absence evidence")
+        return AutoOasDocument(None, tuple(data["coverage"]), ())
     if (
         not isinstance(document, dict)
         or not str(document.get("openapi", "")).startswith("3.")

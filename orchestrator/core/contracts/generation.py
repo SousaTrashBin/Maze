@@ -296,7 +296,7 @@ async def generate_contracts(
     cache: "ExtractionCache | None" = None,
     manifest: GenerationInput | None = None,
     requests: tuple[GenerationRequest, ...] | None = None,
-) -> tuple[GeneratedContract, ...]:
+) -> tuple[tuple[GeneratedContract, ...], tuple[CoverageIssue, ...]]:
     root = root.resolve()
     if manifest_path is not None:
         manifest, requests = generation_requests(root, services, manifest_path)
@@ -316,6 +316,8 @@ async def generate_contracts(
         generated: AutoOasDocument,
         identities: tuple[GenerationInput, ...],
     ) -> GeneratedContract:
+        if generated.document is None:
+            raise ScanError("AutoOAS provider document is unavailable")
         schema = json.loads(generated.document)
         if (
             not isinstance(schema, dict)
@@ -377,7 +379,18 @@ async def generate_contracts(
                 AutoOasInput(r.sources, r.framework, r.context_path, r.profile) for r in requests
             ),
         )
-        return tuple(
-            generate(request, document, inputs)
-            for request, document, inputs in zip(requests, documents, identities, strict=True)
-        )
+        contracts = []
+        unavailable = []
+        for request, document, inputs in zip(requests, documents, identities, strict=True):
+            if document.document is None:
+                unavailable.append(
+                    CoverageIssue(
+                        CoverageReason.MISSING_GENERATION_INPUT,
+                        manifest.path,
+                        1,
+                        f"{request.service}: {' '.join(document.coverage)}",
+                    )
+                )
+            else:
+                contracts.append(generate(request, document, inputs))
+        return tuple(contracts), tuple(unavailable)

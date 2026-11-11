@@ -291,8 +291,9 @@ async def _provider_contracts(
         root, services, cache, inventory=inventory, configuration=configuration
     )
     provider_failure = None
+    unavailable: tuple[CoverageIssue, ...] = ()
     try:
-        cache.generated_contracts = await generate_contracts(
+        cache.generated_contracts, unavailable = await generate_contracts(
             root, services, cache=cache, manifest=generation_input, requests=requests
         )
     except Exception as exc:
@@ -302,6 +303,7 @@ async def _provider_contracts(
         *repository.coverage,
         *(generation_coverage(item) for item in cache.generated_contracts),
         *selection_coverage,
+        *unavailable,
     )
     return (
         tuple(

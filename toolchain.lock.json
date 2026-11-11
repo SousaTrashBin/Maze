@@ -120,7 +120,7 @@
     ]
   },
   "autooas": {
-    "version": "4ccf5df77471e209733dae1e8be1c674dfceeba5+maze-source-reliability.2",
+    "version": "4ccf5df77471e209733dae1e8be1c674dfceeba5+maze-source-reliability.3",
     "upstream": "https://github.com/MSA-API-Management/AutoOAS",
     "fork": "https://github.com/SousaTrashBin/AutoOAS",
     "url": "https://codeload.github.com/SousaTrashBin/AutoOAS/tar.gz/4ccf5df77471e209733dae1e8be1c674dfceeba5",
@@ -459,6 +459,10 @@
       {
         "path": "tools/patches/autooas-batch.json",
         "sha256": "67c5fda91071bb76ff518bf3367dd13af653ea339c2cc003a65ebd8e03d15088"
+      },
+      {
+        "path": "tools/patches/autooas-no-operations.json",
+        "sha256": "adbaaf5b60eee7bc81093c1e48f8032e032a57eb587f36710db4bf08fe6715c7"
       }
     ]
   }
