@@ -167,10 +167,20 @@ def _read_config(directory: Path, context: DeploymentContext | None) -> dict[str
     if context is not None and selected is not None:
         return selected_config(context, selected)
     values: dict[str, set[str]] = {}
+    for path in owned_configuration_paths(directory, CONFIG_NAMES):
+        text = path.read_text(encoding="utf-8")
+        pairs = _property_pairs(text) if path.suffix == ".properties" else _yaml_pairs(text)
+        for key, value in pairs:
+            values.setdefault(key, set()).add(value)
+    return {key: next(iter(options)) for key, options in values.items() if len(options) == 1}
+
+
+def owned_configuration_paths(directory: Path, names: frozenset[str]) -> tuple[Path, ...]:
+    paths = []
     for path in sorted(directory.rglob("*")):
         if any(part in IGNORED_DIRECTORIES for part in path.relative_to(directory).parts):
             continue
-        if path.name not in CONFIG_NAMES:
+        if path.name not in names or not path.is_file():
             continue
         # Parent-level configuration must not absorb nested application modules.
         nested = path.parent
@@ -193,11 +203,8 @@ def _read_config(directory: Path, context: DeploymentContext | None) -> dict[str
             continue
         if not path.resolve().is_relative_to(directory):
             raise ValueError("Runtime configuration escapes service directory")
-        text = path.read_text(encoding="utf-8")
-        pairs = _property_pairs(text) if path.suffix == ".properties" else _yaml_pairs(text)
-        for key, value in pairs:
-            values.setdefault(key, set()).add(value)
-    return {key: next(iter(options)) for key, options in values.items() if len(options) == 1}
+        paths.append(path)
+    return tuple(paths)
 
 
 def _selected_documents(

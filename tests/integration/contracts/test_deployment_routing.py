@@ -35,6 +35,12 @@ class DeploymentRoutingTests(unittest.IsolatedAsyncioTestCase):
             (root / "api/Dockerfile").write_text(
                 'FROM java\nENTRYPOINT ["java", "Main"]\nEXPOSE 9090\n'
             )
+            resources = root / "api/src/main/resources"
+            resources.mkdir(parents=True, exist_ok=True)
+            (resources / "application-inactive.properties").write_text("server.port=9091\n")
+            test_resources = root / "api/src/test/resources"
+            test_resources.mkdir(parents=True, exist_ok=True)
+            (test_resources / "application.properties").write_text("benchmark.test-only=true\n")
             (root / "app.yaml").write_text("""apiVersion: v1
 kind: Pod
 metadata: {name: api, labels: {app: api}}
@@ -66,6 +72,7 @@ spec:
 """)
             model = await captured_model(root)
             self.assertFalse(model.extraction_failure)
+            self.assertNotIn("benchmark.test-only", model.configuration["api"])
             self.assertEqual(1, len(model.routing))
             trace = model.routing[0]
             self.assertEqual((), trace.limits)
