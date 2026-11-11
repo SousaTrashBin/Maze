@@ -65,6 +65,8 @@ import org.springframework.stereotype.Service;
     RestClient.create().get().uri("http://[broken/items").retrieve().toBodilessEntity();
     RestClient.create("http://spring/edge").get().uri(java.net.URI.create("/items")).retrieve().toBodilessEntity();
     RestClient.create("http://spring/edge").get().uri(path).retrieve().toBodilessEntity();
+    RestClient.create().get().uri("http://spring/edge/items" + path).retrieve().toBodilessEntity();
+    WebClient.create("http://spring/edge/items" + path).get().uri("/items").retrieve();
     RestClient.create("http://spring/edge").head().uri("/items").retrieve().toBodilessEntity();
     RestClient.create("http://spring/edge").get().uri("/items");
     RestClient.create("http://spring/edge").get().uri("/items").retrieve();
@@ -145,6 +147,8 @@ class Fake {
                 ("[broken", "destination or path"),
                 ("URI.create", "destination or path"),
                 ("uri(path)", "destination or path"),
+                ('uri("http://spring/edge/items" + path)', "destination or path"),
+                ('create("http://spring/edge/items" + path)', "destination or path"),
                 (".head()", "method could not be resolved"),
             ):
                 with self.subTest(fragment=fragment):
@@ -171,7 +175,7 @@ class Fake {
                 [None, None],
             )
             self.assertFalse(any(v.file.endswith("/SharedBuilder.java") for v in result.violations))
-            self.assertEqual(len(calls), 18)
+            self.assertEqual(len(calls), 20)
             self.assertEqual(len(calls), len({(c.file, c.line) for c in calls}))
             boot_web = next(c for c in calls if c.file.name == "BootWeb.java")
             self.assertEqual(

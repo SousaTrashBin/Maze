@@ -51,6 +51,7 @@ import org.springframework.web.service.annotation.PostExchange;
 interface CurrentItems {
   @GetExchange("/items") String list();
 }
+interface InheritedItems extends CurrentItems {}
 interface StaleItems {
   @PostExchange("/items") String wrongVerb();
 }
@@ -76,7 +77,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.support.WebClientAdapter;
 @SpringBootApplication
 @ImportHttpServices(group = "items", types = {Items.class})
-@ImportHttpServices(CurrentItems.class)
+@ImportHttpServices({CurrentItems.class, InheritedItems.class})
 @ImportHttpServices(basePackages = "example.others")
 class Client {
   StaleItems web() {
@@ -185,5 +186,11 @@ class Client {
                     for gap in result.coverage
                 ),
                 2,
+            )
+            self.assertTrue(
+                any(
+                    "Inherited Spring HTTP Service mappings" in gap.detail
+                    for gap in result.coverage
+                )
             )
             self.assertFalse(list(root.rglob("*.class")))

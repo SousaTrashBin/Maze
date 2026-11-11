@@ -385,7 +385,7 @@ final class FluentHttpDestination {
     Client factory = call.getScope().isPresent() ? client(call, call.getScope().get().toString()) : null;
     if (factory != null) {
       if (name.equals("create") && call.getArguments().size() <= 1) {
-        String base = call.getArguments().isEmpty() ? null : HttpDestination.value(call.getArgument(0));
+        String base = call.getArguments().isEmpty() ? null : HttpDestination.completeValue(call.getArgument(0));
         return new State(factory, Phase.CLIENT, factory == Client.WEB || call.getArguments().isEmpty() || base != null, base, null, null);
       }
       if (name.equals("builder"))
@@ -475,9 +475,9 @@ final class FluentHttpDestination {
               || call.getScope().get().toString().equals("URI")
                   && call.findCompilationUnit().orElseThrow().findAll(com.github.javaparser.ast.body.TypeDeclaration.class).stream().noneMatch(t -> t.getNameAsString().equals("URI"))
                   && call.findCompilationUnit().orElseThrow().getImports().stream().anyMatch(i -> i.getNameAsString().equals("java.net.URI"))))
-        return HttpDestination.value(call.getArgument(0));
+        return HttpDestination.completeValue(call.getArgument(0));
     }
-    return HttpDestination.value(expression);
+    return HttpDestination.completeValue(expression);
   }
 
   private static boolean loadBalancedFactory(MethodDeclaration method) {

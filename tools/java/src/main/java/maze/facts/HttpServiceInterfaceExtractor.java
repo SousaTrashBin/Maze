@@ -80,6 +80,9 @@ final class HttpServiceInterfaceExtractor {
           "Spring HTTP Service registration has no source-resolved interface class literal."));
       return;
     }
+    if (!service.getExtendedTypes().isEmpty())
+      facts.coverage.add(new FactDocument.Coverage(file, line,
+          "Inherited Spring HTTP Service mappings require hierarchy resolution; only direct declarations are compared."));
     var typeExchange = service.getAnnotations().stream().filter(HttpServiceInterfaceExtractor::exchange).toList();
     AnnotationExpr type = typeExchange.size() == 1 ? typeExchange.get(0) : null;
     for (MethodDeclaration method : service.getMethods()) {

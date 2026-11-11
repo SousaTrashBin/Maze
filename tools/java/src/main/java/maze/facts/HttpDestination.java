@@ -17,26 +17,30 @@ final class HttpDestination {
   private HttpDestination() {}
 
   static String value(Expression expression) {
-    return value(expression, Map.of(), true, 0);
+    return value(expression, Map.of(), true, 0, true);
+  }
+
+  static String completeValue(Expression expression) {
+    return value(expression, Map.of(), true, 0, false);
   }
 
   private static String value(Expression expression, Map<String, String> bindings,
-                              boolean helper, int depth) {
+                              boolean helper, int depth, boolean partialPath) {
     if (depth > 16) return null;
     if (expression.isStringLiteralExpr()) {
       String literal = expression.asStringLiteralExpr().asString();
       return literal.length() <= 1048576 ? literal : null;
     }
     if (expression.isEnclosedExpr())
-      return value(expression.asEnclosedExpr().getInner(), bindings, helper, depth + 1);
+      return value(expression.asEnclosedExpr().getInner(), bindings, helper, depth + 1, partialPath);
     if (expression.isBinaryExpr() && expression.asBinaryExpr().getOperator() == BinaryExpr.Operator.PLUS) {
       var binary = expression.asBinaryExpr();
-      String left = value(binary.getLeft(), bindings, helper, depth + 1);
-      String right = value(binary.getRight(), bindings, helper, depth + 1);
+      String left = value(binary.getLeft(), bindings, helper, depth + 1, partialPath);
+      String right = value(binary.getRight(), bindings, helper, depth + 1, partialPath);
       if (left == null) return null;
       if (right != null) return left.length() + (long) right.length() <= 1048576 ? left + right : null;
       // An unknown path suffix cannot change an already delimited authority.
-      return left.matches("https?://[^/\\s?#]+/.*") ? left : null;
+      return partialPath && left.matches("https?://[^/\\s?#]+/.*") ? left : null;
     }
     if (expression.isNameExpr()) {
       String name = expression.asNameExpr().getNameAsString();
@@ -59,7 +63,7 @@ final class HttpDestination {
               || callable.get().findAll(AssignExpr.class).stream().anyMatch(a -> a.getTarget().toString().equals(name))
               || callable.get().findAll(UnaryExpr.class).stream().anyMatch(a -> a.getExpression().toString().equals(name))) return null;
         }
-        return value(variable.getInitializer().get(), bindings, helper, depth + 1);
+        return value(variable.getInitializer().get(), bindings, helper, depth + 1, partialPath);
       } catch (RuntimeException unresolved) {
         return null;
       }
@@ -75,12 +79,12 @@ final class HttpDestination {
             || method.getParameters().size() != call.getArguments().size()) return null;
         Map<String, String> arguments = new HashMap<>();
         for (int i = 0; i < method.getParameters().size(); i++) {
-          String argument = value(call.getArgument(i), bindings, false, depth + 1);
+          String argument = value(call.getArgument(i), bindings, false, depth + 1, partialPath);
           if (argument == null) return null;
           arguments.put(method.getParameter(i).getNameAsString(), argument);
         }
         var returned = method.getBody().get().getStatement(0).asReturnStmt().getExpression();
-        return returned.isPresent() ? value(returned.get(), arguments, false, depth + 1) : null;
+        return returned.isPresent() ? value(returned.get(), arguments, false, depth + 1, partialPath) : null;
       } catch (RuntimeException unresolved) {
         return null;
       }
