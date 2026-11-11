@@ -13,6 +13,7 @@ from orchestrator.core.tooling.execution import (
     Execution,
     execution_scope,
     ordered_map,
+    parallel_pair,
     timed,
     verify_timing_location,
 )
@@ -20,6 +21,41 @@ from orchestrator.core.tooling.toolchain import run_tool
 
 
 class ExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_parallel_pair_propagates_failure_and_reaps_peer(self):
+        started, stopped = asyncio.Event(), asyncio.Event()
+
+        async def fail():
+            await started.wait()
+            raise ValueError("first analysis failed")
+
+        async def peer():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        with execution_scope(Execution(workers=2)):
+            with self.assertRaisesRegex(ValueError, "first analysis failed"):
+                await asyncio.wait_for(parallel_pair(fail, peer), timeout=2)
+        self.assertTrue(stopped.is_set())
+
+    async def test_parallel_pair_honors_serial_execution(self):
+        first_completed = False
+
+        async def first():
+            nonlocal first_completed
+            await asyncio.sleep(0)
+            first_completed = True
+            return 1
+
+        async def second():
+            self.assertTrue(first_completed)
+            return "second"
+
+        with execution_scope(Execution(workers=1)):
+            self.assertEqual(await parallel_pair(first, second), (1, "second"))
+
     def test_default_workers_are_cpu_bounded_and_explicit_limits_win(self):
         with patch.dict(os.environ):
             os.environ.pop("MAZE_ANALYZER_WORKERS", None)

@@ -196,7 +196,7 @@ public class Resource {
             target.rename(root / "relocated")
             with (
                 patch(
-                    "orchestrator.core.contracts.generation.generate_autooas",
+                    "orchestrator.core.contracts.generation.generate_autooas_batch",
                     side_effect=AssertionError("Reuse provider evidence"),
                 ),
                 patch(

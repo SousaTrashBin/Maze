@@ -2,13 +2,12 @@
 
 import json
 import re
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from orchestrator.core.tooling.errors import ScanError
-from orchestrator.core.tooling.toolchain import run_tool
+from orchestrator.core.tooling.toolchain import run_tool_batch
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +46,14 @@ class AutoOasDocument:
     document: str
     coverage: tuple[str, ...]
     operations: tuple[AutoOasOperation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AutoOasInput:
+    sources: tuple[str, ...]
+    framework: str
+    context_path: str
+    profile: str
 
 
 def source_files(root: Path, sources: tuple[str, ...]) -> tuple[str, ...]:
@@ -119,24 +126,34 @@ def parse_operations(
 async def generate_autooas(
     root: Path, sources: tuple[str, ...], framework: str, context_path: str, profile: str
 ) -> AutoOasDocument:
+    (document,) = await generate_autooas_batch(
+        root, (AutoOasInput(sources, framework, context_path, profile),)
+    )
+    return document
+
+
+async def generate_autooas_batch(
+    root: Path, inputs: tuple[AutoOasInput, ...]
+) -> tuple[AutoOasDocument, ...]:
     root = root.resolve()
-    files = source_files(root, sources)
-    with tempfile.TemporaryDirectory(prefix="maze-autooas-") as temporary:
-        snapshot = root
-        output = await run_tool(
-            "autooas",
-            str(snapshot),
-            framework,
-            context_path,
-            profile,
-            *sources,
-            cwd=Path(temporary),
-        )
+    inventories = tuple(source_files(root, item.sources) for item in inputs)
+    outputs = await run_tool_batch(
+        "autooas",
+        tuple(
+            (str(root), item.framework, item.context_path, item.profile, *item.sources)
+            for item in inputs
+        ),
+    )
+    documents = []
+    for item, files, output in zip(inputs, inventories, outputs, strict=True):
         try:
-            result = parse_output(json.loads(output), files, framework, context_path, profile)
+            result = parse_output(
+                json.loads(output), files, item.framework, item.context_path, item.profile
+            )
             for operation in result.operations:
                 if operation.line > len((root / operation.file).read_text().splitlines()):
                     raise ValueError("AutoOAS source witness is outside its file")
-            return result
+            documents.append(result)
         except (ValueError, TypeError, KeyError, UnicodeError) as exc:
             raise ScanError("AutoOAS returned invalid or incomplete provider evidence") from exc
+    return tuple(documents)

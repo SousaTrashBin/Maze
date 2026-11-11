@@ -65,7 +65,7 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(result.violations), 1)
                 self.assertEqual(fingerprint(target), before)
                 with patch(
-                    "orchestrator.core.integrations.autooas.run_tool",
+                    "orchestrator.core.integrations.autooas.run_tool_batch",
                     side_effect=asyncio.CancelledError,
                 ):
                     with self.assertRaises(asyncio.CancelledError):

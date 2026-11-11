@@ -12,9 +12,14 @@ from typing import TYPE_CHECKING, Any
 from orchestrator.core.application import ContractDocument
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.services import Service, owner
-from orchestrator.core.integrations.autooas import AutoOasOperation, generate_autooas
+from orchestrator.core.integrations.autooas import (
+    AutoOasDocument,
+    AutoOasInput,
+    AutoOasOperation,
+    generate_autooas_batch,
+)
 from orchestrator.core.tooling.errors import ScanError
-from orchestrator.core.tooling.execution import execution_scope, ordered_map
+from orchestrator.core.tooling.execution import execution_scope
 from orchestrator.core.tooling.toolchain import tool_versions
 
 if TYPE_CHECKING:
@@ -306,11 +311,11 @@ async def generate_contracts(
         raise ValueError("Provider analysis requires selected captured source facts")
     verify_generation_context(root, services, requests, cache)
 
-    async def generate(request: GenerationRequest) -> GeneratedContract:
-        identities = tuple(input_identity(root, path) for path in request.sources)
-        generated = await generate_autooas(
-            root, request.sources, request.framework, request.context_path, request.profile
-        )
+    def generate(
+        request: GenerationRequest,
+        generated: AutoOasDocument,
+        identities: tuple[GenerationInput, ...],
+    ) -> GeneratedContract:
         schema = json.loads(generated.document)
         if (
             not isinstance(schema, dict)
@@ -363,4 +368,16 @@ async def generate_contracts(
         )
 
     with execution_scope(cache.execution if cache is not None else None):
-        return await ordered_map(generate, requests)
+        identities = tuple(
+            tuple(input_identity(root, path) for path in request.sources) for request in requests
+        )
+        documents = await generate_autooas_batch(
+            root,
+            tuple(
+                AutoOasInput(r.sources, r.framework, r.context_path, r.profile) for r in requests
+            ),
+        )
+        return tuple(
+            generate(request, document, inputs)
+            for request, document, inputs in zip(requests, documents, identities, strict=True)
+        )
