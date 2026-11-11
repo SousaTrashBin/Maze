@@ -1,0 +1,7 @@
+{
+  "file": "src/main/java/at/aau/serg/parsers/MazeMain.java",
+  "before_sha256": "54786d4ed7ac82ef76259e6b29ebc229157b1023c2d686096889880b2fc38af6",
+  "after_sha256": "ad6ce77892442c13f1f2aa29935641c9db6dcd8f9b315791d20b424dd553e376",
+  "original": "        if (document == null || document.getPaths() == null || document.getPaths().isEmpty()) {\n",
+  "replacement": "        if (document == null || document.getPaths() == null || document.getPaths().isEmpty()) {\n            if (launcher.getModelBuilder() instanceof spoon.support.compiler.jdt.JDTBasedSpoonCompiler compiler\n                    && compiler.getProblems().stream().anyMatch(problem -> problem.isError()\n                            && problem.getCategoryID() == org.eclipse.jdt.core.compiler.CategorizedProblem.CAT_SYNTAX)) {\n                throw new IllegalArgumentException(\"Spoon reported incomplete model construction\");\n            }\n"
+}

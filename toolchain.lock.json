@@ -463,6 +463,10 @@
       {
         "path": "tools/patches/autooas-no-operations.json",
         "sha256": "adbaaf5b60eee7bc81093c1e48f8032e032a57eb587f36710db4bf08fe6715c7"
+      },
+      {
+        "path": "tools/patches/autooas-syntax-check.json",
+        "sha256": "427299b435f3921fac821b5aa0f638c1f9ba70b0e21d940e07f02ca24096f0b6"
       }
     ]
   }
