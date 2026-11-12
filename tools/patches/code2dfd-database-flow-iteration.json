@@ -1,0 +1,7 @@
+{
+  "file": "technology_specific_extractors/database_connections/dbc_entry.py",
+  "before_sha256": "a7ba15b58974c17227b67b7c89d086402e20345de4b5f595b888fd88067174f5",
+  "after_sha256": "a4d4bfb388efffc2d845432bab5091e1aac26da1c66c804e54655cd79ed24cae",
+  "original": "            # check if information flow in other direction exists (can happen faultely in docker-compose)\n            for i in information_flows.keys():\n",
+  "replacement": "            # check if information flow in other direction exists (can happen faultely in docker-compose)\n            for i in list(information_flows.keys()):\n"
+}
