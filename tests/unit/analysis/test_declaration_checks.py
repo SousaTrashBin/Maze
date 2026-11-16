@@ -132,6 +132,43 @@ class DeclarationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fact.coverage)
         self.assertNotIn("SECRET_CANARY", str(fact))
 
+    def test_hosted_ci_formats_and_zuul_gateway_are_recognized(self):
+        known = {
+            # Spring Petclinic's pinned file: Travis runs the default Java build.
+            ".travis.yml": "language: java\njdk: openjdk8\n",
+            ".circleci/config.yml": "version: 2.1\njobs:\n  build:\n    steps:\n      - checkout\n      - run: mvn verify\n",
+            "azure-pipelines.yml": "steps:\n  - script: mvn verify\n",
+            "bitbucket-pipelines.yml": "pipelines:\n  default:\n    - step:\n        script:\n          - mvn verify\n",
+        }
+        for file, text in known.items():
+            with self.subTest(file=file):
+                fact = declaration_facts({file: text}, (), {}, None)[0]
+                self.assertEqual(len(fact.witnesses), 1)
+                self.assertFalse(fact.coverage)
+        for file, text in {
+            ".circleci/config.yml": "version: 2.1\norbs:\n  maven: circleci/maven@1\njobs:\n  b:\n    steps:\n      - run: mvn verify\n",
+            "azure-pipelines.yml": "extends:\n  template: shared.yml\n",
+            ".travis.yml": "dist: trusty\n",
+        }.items():
+            with self.subTest(external_or_unknown=file):
+                fact = declaration_facts({file: text}, (), {}, None)[0]
+                self.assertTrue(fact.coverage)
+        gateway = (
+            "package com.piggymetrics.gateway;\n\n"
+            "import org.springframework.cloud.netflix.zuul.EnableZuulProxy;\n\n"
+            "@SpringBootApplication\n@EnableZuulProxy\npublic class GatewayApplication {}\n"
+        )
+        files = {"gateway/src/main/java/GatewayApplication.java": gateway}
+        fact = declaration_facts(files, (), {}, None)[1]
+        self.assertEqual(
+            [(w.file, w.line, w.kind) for w in fact.witnesses],
+            [("gateway/src/main/java/GatewayApplication.java", 6, "zuul-gateway")],
+        )
+        commented = {
+            "A.java": '// @EnableZuulProxy\n/* @EnableZuulServer */\nString s = "@EnableZuulProxy";\n'
+        }
+        self.assertFalse(declaration_facts(commented, (), {}, None)[1].witnesses)
+
     def test_malformed_ci_commands_retain_uncertainty_even_with_valid_sibling(self):
         for file, text in (
             (

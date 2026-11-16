@@ -73,6 +73,55 @@ def _commands(node: Node | None) -> bool:
     )
 
 
+# Strings and comments in Java-like sources (Jenkinsfile, Java), masked before matching code.
+_LITERALS_AND_COMMENTS = re.compile(
+    r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|/\*.*?\*/""", re.S
+)
+# Hosted CI formats: (kind, command keys, keys that import configuration from elsewhere).
+_HOSTED_CI = {
+    ".travis.yml": ("travis", {"script", "install", "before_script"}, {"import"}),
+    ".circleci/config.yml": ("circleci", {"run"}, {"orbs"}),
+    "azure-pipelines.yml": (
+        "azure-pipelines",
+        {"script", "bash", "pwsh", "powershell", "task"},
+        {"extends", "template"},
+    ),
+    "bitbucket-pipelines.yml": ("bitbucket-pipelines", {"script"}, {"import"}),
+}
+
+
+def _keyed(node: Node | None, keys: set[str]) -> list[tuple[ScalarNode, Node]]:
+    """Every (key, value) pair named in keys, at any depth."""
+    if isinstance(node, SequenceNode):
+        return [pair for child in node.value for pair in _keyed(child, keys)]
+    if not isinstance(node, MappingNode):
+        return []
+    found = []
+    for key, value in node.value:
+        if isinstance(key, ScalarNode) and key.value in keys:
+            found.append((key, value))
+        found.extend(_keyed(value, keys))
+    return found
+
+
+def _hosted_ci(file: str, text: str) -> tuple[bool, bool, int]:
+    """Return (known pipeline, externally composed, witness line) for a hosted CI file."""
+    kind, commands, imports = _HOSTED_CI[file]
+    root = yaml.compose(text, Loader=yaml.SafeLoader)
+    top = _mapping(root)
+    keys = [
+        key
+        for key, value in _keyed(root, commands)
+        if _commands(value) or _string(_mapping(value).get("command"))
+    ]
+    # Travis runs a default build for the declared language when no script is given.
+    language = top.get("language") if kind == "travis" else None
+    if _string(language):
+        keys.insert(0, next(k for k, _ in root.value if k.value == "language"))
+    line = keys[0].start_mark.line + 1 if keys else 1
+    return bool(keys), bool(_keyed(root, imports)), line
+
+
 def _ci(files: Mapping[str, str]) -> DeclarationFact:
     witnesses = []
     coverage = []
@@ -82,6 +131,21 @@ def _ci(files: Mapping[str, str]) -> DeclarationFact:
             ".yml",
             ".yaml",
         }
+        if file in _HOSTED_CI:
+            try:
+                known, external, line = _hosted_ci(file, text)
+            except (yaml.YAMLError, ValueError):
+                known, external, line = False, False, 1
+            if known:
+                witnesses.append(DeclarationWitness(file, line, _HOSTED_CI[file][0]))
+            if not known or external:
+                coverage.append(
+                    _gap(
+                        file,
+                        "CI declaration is malformed, unsupported or externally composed; effective pipeline and hosted success are unknown.",
+                    )
+                )
+            continue
         if not github and file not in {".gitlab-ci.yml", ".gitlab-ci.yaml", "Jenkinsfile"}:
             continue
         kind = "github-actions" if github else "jenkins" if file == "Jenkinsfile" else "gitlab-ci"
@@ -91,12 +155,7 @@ def _ci(files: Mapping[str, str]) -> DeclarationFact:
         line = 1
         try:
             if kind == "jenkins":
-                code = re.sub(
-                    r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|/\*.*?\*/""",
-                    _mask,
-                    text,
-                    flags=re.S,
-                )
+                code = _LITERALS_AND_COMMENTS.sub(_mask, text)
                 match = re.search(r"\bpipeline\s*\{", code)
                 known = bool(
                     match
@@ -220,6 +279,13 @@ def declaration_facts(
                         "Spring Gateway declaration or configuration origin is unresolved; deployment behavior is unknown.",
                     )
                 )
+    for file, text in sorted(files.items()):
+        # Spring Cloud Netflix Zuul: the annotation makes the application a routing proxy.
+        if PurePosixPath(file).suffix in {".java", ".kt"} and "EnableZuul" in text:
+            code = _LITERALS_AND_COMMENTS.sub(_mask, text)
+            if match := re.search(r"@(?:[\w.]+\.)?EnableZuul(?:Proxy|Server)\b", code):
+                line = code.count("\n", 0, match.start()) + 1
+                witnesses.append(DeclarationWitness(file, line, "zuul-gateway"))
     for file, text in sorted(files.items()):
         if PurePosixPath(file).suffix == ".conf" and re.search(r"(?m)^\s*include\s+", text):
             coverage.append(
