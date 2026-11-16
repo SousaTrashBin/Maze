@@ -39,6 +39,7 @@ class WebClientDestinationTests(unittest.IsolatedAsyncioTestCase):
                 "arguments": [],
                 "destination": None,
                 "method": None,
+                "default_uri_handler": False,
                 "destinations": [{"value": None, "kind": "proven", "path_known": True, "line": 1}],
             }
             with self.assertRaisesRegex(ScanError, "destination alternatives"):

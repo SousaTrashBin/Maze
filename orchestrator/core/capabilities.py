@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -77,7 +78,10 @@ EXTRACTION_CHECK_IDS = (
 
 
 def extraction_capabilities(
-    target: Path, services: tuple[Service, ...]
+    target: Path,
+    services: tuple[Service, ...],
+    *,
+    source_files: Iterable[str] | None = None,
 ) -> tuple[tuple[ExtractionCapability, ...], tuple[CoverageIssue, ...]]:
     """Inventory source languages per owned service without executing source.
 
@@ -87,7 +91,10 @@ def extraction_capabilities(
     from orchestrator.core.discovery.services import ignored, owner
 
     sources: dict[str, dict[str, str]] = {s.name: {} for s in services}
-    for file in sorted(target.rglob("*")):
+    files = (
+        (target / name for name in source_files) if source_files is not None else target.rglob("*")
+    )
+    for file in sorted(files):
         if file.suffix not in _SOURCE_LANGUAGES or not file.is_file():
             continue
         relative = file.relative_to(target)

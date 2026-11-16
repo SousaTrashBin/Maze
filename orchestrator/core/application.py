@@ -25,6 +25,7 @@ from orchestrator.core.coverage import CoverageIssue
 from orchestrator.core.discovery.declarations import DeclarationFact
 from orchestrator.core.discovery.health import HealthInventory
 from orchestrator.core.discovery.maven import MavenDependency, MavenPlugin
+from orchestrator.core.discovery.observability import ObservabilityInventory
 from orchestrator.core.discovery.service_size import ServiceSize
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.integrations.code2dfd import ArchitectureExtraction
@@ -101,6 +102,7 @@ class ApplicationModel:
     declarations: tuple[DeclarationFact, ...] = ()
     health: HealthInventory = HealthInventory()
     service_sizes: tuple[ServiceSize, ...] = ()
+    observability: ObservabilityInventory = ObservabilityInventory()
     endpoint_coverage: tuple[CoverageIssue, ...] = ()
     provider_endpoints: tuple[JavaEndpoint, ...] = ()
     java: JavaFacts = JavaFacts()

@@ -28,6 +28,169 @@ from tests.support.ingestion import captured_model
 
 
 class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_supported_literal_uri_overloads_and_authority_boundary(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Overloads.java").write_text("""
+                import org.springframework.web.client.RestTemplate;
+                import org.springframework.http.HttpMethod;
+                class Overloads { void send() {
+                    RestTemplate rest = new RestTemplate();
+                    rest.getForObject("http://payments/items/{id}", String.class, true);
+                    rest.getForEntity("http://payments/items/{id}", String.class, 'A');
+                    rest.postForObject("http://payments/items/{id}", null, String.class, 12);
+                    rest.postForEntity("http://payments/items/{id}", null, String.class, "blue");
+                    rest.put("http://payments/items/{id}", null, -0);
+                    rest.delete("http://payments/items/{id}", "blue");
+                    rest.headForHeaders("http://payments/items/{id}", "blue");
+                    rest.optionsForAllow("http://payments/items/{id}", "blue");
+                    rest.exchange("http://payments/items/{id}", HttpMethod.POST, null, String.class, "blue");
+                    rest.getForObject("http://{host}/items/{id}", String.class, "payments", "blue");
+                } }
+            """)
+            services = discover_services(target)
+            java = await extract_java(target, services)
+            rest = with_java_facts(extract_rest(target, services, java), java)
+            calls = [o for o in rest.operations if o.file.endswith("/Overloads.java")]
+            self.assertEqual(
+                [o.path for o in calls],
+                [
+                    "/items/true",
+                    "/items/A",
+                    "/items/12",
+                    "/items/blue",
+                    "/items/0",
+                    "/items/blue",
+                    "/items/blue",
+                    "/items/blue",
+                    "/items/blue",
+                    None,
+                ],
+            )
+            self.assertTrue(
+                all(o.destination == "payments" and not o.path_uncertain for o in calls[:-1])
+            )
+            self.assertIsNone(calls[-1].destination)
+            self.assertTrue(calls[-1].path_uncertain)
+
+    async def test_uri_substitution_requires_literal_values_and_default_handler(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            directory = target / "orders/src/main/java"
+            cases = {
+                "Literal": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}?tag={tag}", String.class, 12, "blue");',
+                ),
+                "Exchange": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.exchange("http://payments/items/{id}", HttpMethod.GET, null, String.class, "blue");',
+                ),
+                "Symbolic": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'String url = "http://payments/items/" + id; rest.getForEntity(url, String.class);',
+                ),
+                "Dot": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}", String.class, "..");',
+                ),
+                "Array": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}", String.class, new Object[]{"blue"});',
+                ),
+                "Malformed": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id", String.class, "blue");',
+                ),
+                "Whitespace": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}", String.class, "a b");',
+                ),
+                "EncodedTemplate": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items%20x/{id}", String.class, "blue");',
+                ),
+                "Dynamic": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}", String.class, id);',
+                ),
+                "Reserved": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}", String.class, "a/b");',
+                ),
+                "Percent": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}", String.class, "a%20b");',
+                ),
+                "Map": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}", String.class, java.util.Map.of("id", "blue"));',
+                ),
+                "Mismatch": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}/{other}", String.class, "blue");',
+                ),
+                "Null": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.getForObject("http://payments/items/{id}", String.class, null);',
+                ),
+                "Custom": (
+                    "RestTemplate rest = new RestTemplate(); rest.setUriTemplateHandler(handler);",
+                    'rest.getForObject("http://payments/items/{id}", String.class, "blue");',
+                ),
+                "ArgumentMutation": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'rest.postForObject("http://payments/items/{id}", configure(rest), String.class, "blue");',
+                ),
+                "LoopMutation": (
+                    "RestTemplate rest = new RestTemplate();",
+                    'while (rest.getForObject("http://payments/items/{id}", Boolean.class, "blue")) '
+                    "{ rest.setUriTemplateHandler(handler); }",
+                ),
+                "Injected": (
+                    "RestTemplate rest = injected;",
+                    'rest.getForObject("http://payments/items/{id}", String.class, "blue");',
+                ),
+            }
+            for name, (setup, call) in cases.items():
+                (directory / f"{name}.java").write_text(
+                    "import org.springframework.web.client.RestTemplate; import org.springframework.http.HttpMethod; "
+                    f"class {name} {{ void send(String id, RestTemplate injected, org.springframework.web.util.UriTemplateHandler handler) {{ {setup} {call} }} }}"
+                )
+            services = discover_services(target)
+            java = await extract_java(target, services)
+            rest = with_java_facts(extract_rest(target, services, java), java)
+            operations = {
+                o.file.rsplit("/", 1)[-1][:-5]: o
+                for o in rest.operations
+                if o.file.rsplit("/", 1)[-1][:-5] in cases
+            }
+            self.assertEqual(operations["Literal"].path, "/items/12")
+            self.assertEqual(operations["Literal"].query_parameters, ("tag",))
+            self.assertTrue(operations["Literal"].query_known)
+            self.assertEqual(operations["Exchange"].path, "/items/blue")
+            self.assertEqual(operations["Exchange"].method, "GET")
+            for name in cases:
+                operation = operations[name]
+                self.assertEqual(operation.destination, "payments", name)
+                gaps = [
+                    g
+                    for g in rest.coverage
+                    if g.file.endswith(f"/{name}.java") and "URI template" in g.detail
+                ]
+                if name in {"Literal", "Exchange", "Symbolic"}:
+                    self.assertFalse(gaps, name)
+                else:
+                    self.assertTrue(gaps, name)
+                    self.assertIsNone(operation.path, name)
+                self.assertEqual(
+                    operation.path_uncertain, name not in {"Literal", "Exchange"}, name
+                )
+            self.assertTrue(
+                any(
+                    g.file.endswith("/Symbolic.java") and "symbolic path suffix" in g.detail
+                    for g in rest.coverage
+                )
+            )
+
     async def test_review_condition_writes_and_helper_prefix_preserve_uncertainty(self):
         from orchestrator.core.application import ApplicationModel, ContractDocument
         from orchestrator.core.contracts.protobuf import ProtoBundle

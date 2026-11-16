@@ -115,7 +115,11 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
                 4,
             )
             for finding in findings:
-                self.assertTrue(finding.issue.startswith("gRPC schema mismatch:"))
+                self.assertTrue(
+                    finding.issue.startswith(
+                        "gRPC replica contract disagreement; client/server roles unresolved:"
+                    )
+                )
                 self.assertTrue(finding.rule_id.startswith("maze:buf-"))
                 self.assertTrue(finding.tool_message)
                 self.assertEqual(finding.to_dict()["issue"], finding.issue)

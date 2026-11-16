@@ -195,15 +195,17 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             )
             from collections import Counter
 
-            from orchestrator.core.analysis.probes import local_probe_lines
+            from orchestrator.core.analysis.probes import infrastructure_endpoint_lines
 
             parsed_files = []
 
             def probes(relative, text):
                 parsed_files.append(relative)
-                return local_probe_lines(relative, text)
+                return infrastructure_endpoint_lines(relative, text)
 
-            with patch("orchestrator.pipeline.ingestion.local_probe_lines", side_effect=probes):
+            with patch(
+                "orchestrator.pipeline.ingestion.infrastructure_endpoint_lines", side_effect=probes
+            ):
                 result = await HardcodedEndpointsValidator().validate(await captured_model(root))
             self.assertEqual(set(Counter(parsed_files).values()), {1})
             self.assertIn("compose.yml", parsed_files)
@@ -211,6 +213,100 @@ class ComposeInfrastructureTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(result.violations), 2)
             self.assertTrue(any("10.1.2.3" in v.line_content for v in result.violations))
             self.assertTrue(any("10.1.2.4" in v.line_content for v in result.violations))
+
+    async def test_structural_probe_masks_preserve_siblings_and_unknown_yaml(self):
+        require_semgrep()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            root = Path(directory)
+            declarations = {
+                "docker-compose-monitoring.yml": 'services: {app: {healthcheck: {test: [CMD-SHELL, "curl http://127.0.0.1:9000"]}}}\n',
+                "compose-extra.yaml": 'services: {app: {healthcheck: {test: "curl http://localhost:9000"}, environment: {URL: "http://10.1.2.3:9000"}}}\n',
+                "mixed.yaml": 'services: {app: {healthcheck: {test: [CMD-SHELL, "curl http://localhost:9000 http://10.1.2.4:9000"]}}}\n',
+                "invalid-ip.yaml": 'services: {app: {healthcheck: {test: "curl http://127.999.0.1:9000"}}}\n',
+                "hostname.yaml": 'services: {app: {healthcheck: {test: "curl http://localhost:9000 http://orders:8080"}}}\n',
+                "suffix.yaml": 'services: {app: {healthcheck: {test: "curl http://localhost.example:9000"}}}\n',
+                "ip-suffix.yaml": 'services: {app: {healthcheck: {test: "curl http://127.0.0.1.example:9000"}}}\n',
+                "symbolic.yaml": 'services: {app: {healthcheck: {test: "curl http://localhost:9000 http://${HOST}:9000"}}}\n',
+                "duplicate.yaml": 'services: {app: {healthcheck: {test: "curl localhost:9000", test: "curl 127.0.0.1:9001"}}}\n',
+                "invalid.yaml": 'services: {app: {healthcheck: {test: {command: "curl localhost:9000"}}}}\n',
+                "malformed.yaml": "services: [localhost:9000\n",
+                "alias.yaml": 'probe: &probe "curl localhost:9000"\nservices: {app: {healthcheck: {test: *probe}}}\n',
+            }
+            for name, content in declarations.items():
+                (root / name).write_text(content)
+            from orchestrator.core.analysis.probes import probe_and_syslog_lines
+
+            self.assertEqual(
+                probe_and_syslog_lines(
+                    "docker-compose-monitoring.yml", declarations["docker-compose-monitoring.yml"]
+                ),
+                frozenset({1}),
+            )
+            for name in declarations.keys() - {"docker-compose-monitoring.yml"}:
+                with self.subTest(file=name):
+                    self.assertFalse(probe_and_syslog_lines(name, declarations[name]))
+            result = await HardcodedEndpointsValidator().validate(await captured_model(root))
+            self.assertEqual(
+                {v.file for v in result.violations},
+                declarations.keys() - {"docker-compose-monitoring.yml", "symbolic.yaml"},
+            )
+
+    async def test_syslog_masks_only_valid_compose_logging_destinations(self):
+        require_semgrep()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            root = Path(directory).resolve()
+            (root / "deployment.yml").write_text("""services:
+  web:
+    logging:
+      driver: syslog
+      options:
+        syslog-address: udp://10.1.2.3:514
+  worker: {logging: {driver: syslog, options: {syslog-address: 'tcp+tls://localhost'}}}
+  socket: {logging: {driver: syslog, options: {syslog-address: 'unix:///tmp/10.1.2.3.sock'}}}
+  datagram: {logging: {driver: syslog, options: {syslog-address: 'unixgram:///tmp/10.1.2.3.sock'}}}
+  sibling: {logging: {driver: syslog, options: {syslog-address: 'tcp://10.1.2.3:514'}}, environment: {URL: 'http://10.1.2.4:9000'}}
+  wrong-driver: {logging: {driver: json-file, options: {syslog-address: 'udp://10.1.2.5:514'}}}
+  invalid-port: {logging: {driver: syslog, options: {syslog-address: 'tcp://10.1.2.6:99999'}}}
+  invalid-host: {logging: {driver: syslog, options: {syslog-address: 'tcp://10.999.2.7:514'}}}
+  invalid-path: {logging: {driver: syslog, options: {syslog-address: 'tcp://10.1.2.8:514/api'}}}
+  dynamic: {logging: {driver: syslog, options: {syslog-address: 'udp://$HOST:514/10.1.2.9'}}}
+  lookalike: {environment: {syslog-address: 'udp://10.1.2.10:514'}}
+  non-scalar: {logging: {driver: syslog, options: {syslog-address: ['tcp://10.1.2.11']}}}
+logging: {driver: syslog, options: {syslog-address: 'udp://10.1.2.12:514'}}
+""")
+            (root / "duplicate.yml").write_text(
+                "services: {web: {logging: {driver: syslog, options: "
+                "{syslog-address: 'udp://10.1.2.13', syslog-address: 'tcp://10.1.2.14'}}}}\n"
+            )
+            (root / "alias.yml").write_text(
+                "x-address: &address udp://10.1.2.15\n"
+                "services: {web: {logging: {driver: syslog, options: {syslog-address: *address}}}}\n"
+            )
+            (root / "malformed.yml").write_text(
+                "services: {web: {logging: {driver: syslog, options: "
+                "{syslog-address: 'udp://10.1.2.16'}}}\n"
+            )
+            result = await HardcodedEndpointsValidator().validate(await captured_model(root))
+            self.assertEqual(
+                {(v.file, v.line_number) for v in result.violations},
+                {("deployment.yml", line) for line in range(10, 19)}
+                | {("duplicate.yml", 1), ("alias.yml", 1), ("malformed.yml", 1)},
+            )
+
+    async def test_image_and_syslog_masks_combine_before_checking_endpoint_siblings(self):
+        require_semgrep()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            root = Path(directory).resolve()
+            (root / "compose.yml").write_text(
+                "services:\n"
+                "  web: {image: '10.1.2.3:5000/app', logging: {driver: syslog, options: {syslog-address: 'udp://10.1.2.4:514'}}}\n"
+                "  worker: {image: '10.1.2.3:5000/app', logging: {driver: syslog, options: {syslog-address: 'udp://10.1.2.4:514'}}, environment: {URL: 'http://10.1.2.5:9000'}}\n"
+            )
+            result = await HardcodedEndpointsValidator().validate(await captured_model(root))
+            self.assertEqual(
+                [(v.file, v.line_number) for v in result.violations], [("compose.yml", 3)]
+            )
+            self.assertIn("http://10.1.2.5:9000", result.violations[0].line_content)
 
     async def test_listener_exclusions_and_shared_sqlite_mounts(self) -> None:
         require_semgrep()

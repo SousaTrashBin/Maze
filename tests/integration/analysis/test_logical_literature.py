@@ -200,6 +200,96 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any("'Quarkus'" in v.issue for v in result.violations))
             self.assertFalse(any("'Layered'" in v.issue for v in result.violations))
 
+    async def test_controller_layering_retains_qualified_direct_repository_witnesses(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/Controllers.java").write_text("""
+                package example;
+                @org.springframework.stereotype.Repository
+                interface ItemRepository { void save(); }
+                class Helper { void save() {} }
+                @RestController class Direct {
+                    private final ItemRepository repository;
+                    Direct(ItemRepository repository) { this.repository = repository; }
+                    void send() { repository.save(); this.repository.save(); }
+                    void shadow(Helper repository) { repository.save(); }
+                    void local() { Helper repository = new Helper(); repository.save(); }
+                    void alias() { ItemRepository other = repository; other.save(); }
+                    class Nested { void call() { repository.save(); } }
+                    void anonymous() { new Runnable() { public void run() { repository.save(); } }; }
+                }
+                @RestController class NamedOnly { UnknownRepository repository; }
+                @RestController class Layered { ItemRepository repository; ItemService service; void call() { repository.save(); } }
+                class PretendRepository { void save() {} }
+                @RestController class Lookalike { PretendRepository repository; void call() { repository.save(); } }
+                interface CatalogRepository extends org.springframework.data.repository.CrudRepository<Object, Long> { void custom(); }
+                @RestController class SpringData { CatalogRepository repository; void call() { repository.custom(); } }
+                @RestController class DirectSpringData { org.springframework.data.repository.CrudRepository<Object, Long> repository; void call() { repository.findAll(); } }
+            """)
+            model = await captured_model(target)
+            result = await ControllerLayeringValidator().validate(model)
+            self.assertEqual(len(result.violations), 5)
+            direct = next(v for v in result.violations if "'Direct'" in v.issue)
+            entities = direct.presentation.entities
+            self.assertTrue(
+                any(
+                    e.label == "Repository type" and e.value == "example.ItemRepository"
+                    for e in entities
+                )
+            )
+            calls = [e for e in entities if e.label == "Direct repository call"]
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(all("repository.save" in e.value for e in calls))
+            self.assertTrue(
+                any(
+                    "repository.save(); this.repository.save();" in s.content
+                    for s in direct.presentation.sources
+                )
+            )
+            for name in ("NamedOnly", "Lookalike"):
+                finding = next(v for v in result.violations if f"'{name}'" in v.issue)
+                self.assertFalse(
+                    any(
+                        e.label in {"Repository type", "Direct repository call"}
+                        for e in finding.presentation.entities
+                    )
+                )
+            self.assertTrue(any("heuristic" in note for note in result.notes))
+            inherited = next(v for v in result.violations if "'SpringData'" in v.issue)
+            self.assertTrue(
+                any(
+                    e.label == "Repository type" and e.value == "example.CatalogRepository"
+                    for e in inherited.presentation.entities
+                )
+            )
+            self.assertTrue(
+                any(
+                    e.label == "Direct repository call" and "repository.custom" in e.value
+                    for e in inherited.presentation.entities
+                )
+            )
+            standard = next(v for v in result.violations if "'DirectSpringData'" in v.issue)
+            self.assertTrue(
+                any(
+                    e.label == "Repository type"
+                    and e.value == "org.springframework.data.repository.CrudRepository"
+                    for e in standard.presentation.entities
+                )
+            )
+            self.assertTrue(
+                any(
+                    e.label == "Direct repository call" and "repository.findAll" in e.value
+                    for e in standard.presentation.entities
+                )
+            )
+            from orchestrator.core.results import AnalysisReport
+            from orchestrator.reporting.grouping import ReportView
+            from orchestrator.reporting.markdown import MarkdownReporter
+
+            markdown = MarkdownReporter().render(AnalysisReport((result,)), ReportView.DETAILED)
+            self.assertIn("example.ItemRepository", markdown)
+            self.assertIn("Direct repository call", markdown)
+            self.assertIn("repository.save", markdown)
+
     async def test_loop_calls_warn_without_claiming_traffic_or_energy(self):
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             (target / "orders/src/main/java/Batch.java").write_text(

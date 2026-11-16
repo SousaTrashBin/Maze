@@ -1,5 +1,9 @@
+from pathlib import Path
+
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.application import ApplicationModel
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.discovery.inventory import ModuleRole
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
@@ -19,6 +23,9 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
 
     async def validate(self, model: ApplicationModel) -> ValidationResult:
         violations = []
+        coverage = []
+        notes = []
+        roles = {module.root: module.role for module in model.application_inventory}
         for project in model.modules:
             if project.packaging == "pom":
                 continue
@@ -40,6 +47,21 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
                 for p in project.plugins
             )
             if web and (not api):
+                role = roles.get(Path(project.path).parent.as_posix(), ModuleRole.UNKNOWN)
+                if role in {ModuleRole.LIBRARY, ModuleRole.AGGREGATOR}:
+                    notes.append(
+                        f"{project.path}: {role.value} module; application OpenAPI-tooling check is not applicable."
+                    )
+                    continue
+                if role is ModuleRole.UNKNOWN:
+                    coverage.append(
+                        CoverageIssue(
+                            CoverageReason.UNSUPPORTED,
+                            project.path,
+                            0,
+                            "Web module application ownership is unresolved; tooling absence is a declaration observation, not an established application defect.",
+                        )
+                    )
                 violations.append(
                     Violation(
                         rule_id=RuleId.OPENAPI_TOOLING,
@@ -66,4 +88,10 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
                         issue="Web module has no declared OpenAPI tooling. External parent/transitive dependencies are not resolved.",
                     )
                 )
-        return self.result(violations)
+        return ValidationResult(
+            validator_name=self.name,
+            check_id=self.check_id,
+            violations=tuple(violations),
+            coverage=tuple(coverage),
+            notes=tuple(notes),
+        )

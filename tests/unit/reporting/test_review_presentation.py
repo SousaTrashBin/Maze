@@ -277,7 +277,8 @@ class ReviewPresentationTests(unittest.TestCase):
         )
         analysis = report("contract.grpc_compatibility", "FIELD_SAME_TYPE", *entities)
         output = text(analysis)
-        self.assertIn("orders and payments declare different gRPC schemas for shop.Shop.", output)
+        self.assertIn("gRPC replica contract disagreement", output)
+        self.assertIn("client/server roles unresolved", output)
         for phrase in (
             "Reference contracts: orders/shop.proto",
             "Compared contracts: payments/shop.proto",
@@ -616,6 +617,7 @@ class ExplanationWordingTests(unittest.TestCase):
             LogicalCheckId.GATEWAY_DECLARATIONS: "deployed routing",
             LogicalCheckId.HEALTH_DECLARATIONS: "runtime health",
             LogicalCheckId.SERVICE_SIZE: "energy use",
+            LogicalCheckId.OBSERVABILITY_DECLARATIONS: "runtime logging",
         }
         self.assertEqual(set(limits), set(LogicalCheckId))
         for check, limit in limits.items():

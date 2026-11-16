@@ -24,7 +24,17 @@ The command writes `report.json`, `report.txt` and `summary.md`. JSON retains th
 
 Analysis uses up to four analyzer workers, bounded by available CPUs; `MAZE_ANALYZER_WORKERS=1` selects serial execution. `--view debug` also saves step and tool timings under the report directory's `performance/` folder. See [performance diagnostics](examples/development/performance.md) for timing controls and measurement limits.
 
-All 21 logical checks run by default. They cover cross-service contracts and communication, graph and shared-resource evidence, OpenAPI/protobuf/JSON validation and layering review, CI/gateway/health declarations, and MARS-inspired Java relative-size candidates. There is no check-selection switch. These are bounded static observations, not proof of runtime correctness or energy efficiency.
+All 22 logical checks run by default. They cover cross-service contracts and communication, graph and shared-resource evidence, OpenAPI/protobuf/JSON validation and layering review, CI/gateway/health declarations, informational bounded file-logging and Prometheus scrape declarations, and MARS-inspired Java relative-size candidates. There is no check-selection switch. These are bounded static observations, not proof of runtime correctness or energy efficiency.
+
+For qualified Java Quarkus gRPC clients, MAZE compares observed calls with the
+selected local provider's declared operations. Ambiguous source roles or
+configuration retain replica comparisons and coverage limits. Buf payload and
+baseline compatibility comparisons are separate.
+
+
+JSON-body warnings report missing cascaded-validation annotations; manual guards and useful DTO constraints are not inferred. Scalar-collection guidance calls out element and size constraints separately. OpenAPI-tooling absence applies to application modules: proven libraries are excluded, while unresolved ownership retains a qualified observation and coverage gap. Conditional REST method candidates at the same known call site are grouped in the overview; JSON and detailed evidence retain every alternative.
+
+Input selection is specific to each analyzer. Captured paths and Maven evidence are reused within a run, JavaParser jobs with no owned Java sources are omitted, and Code2DFD reuses a per-extraction path/text inventory. Unsupported-language ownership and coverage, shared-source resolution and configuration/deployment evidence remain available. No inventory is reused between runs.
 
 The [declaration and size checks](examples/integrations/README.md#supporting-declaration-and-size-checks) report bounded review evidence. Missing local CI/gateway declarations and absent or disabled selected-container health declarations are warnings, not proof of architectural or runtime failure. Java size candidates require a complete measured population and expose their inputs and fixed thresholds.
 

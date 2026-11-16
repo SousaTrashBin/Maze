@@ -222,12 +222,57 @@ class JavaRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class JavaRepositoryCall:
+    line: int
+    column: int
+    name: str
+
+    @classmethod
+    def parse(cls, value: Any) -> JavaRepositoryCall:
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"line", "column", "name"}
+            or any(type(value[k]) is not int or value[k] < 1 for k in ("line", "column"))
+            or not isinstance(value["name"], str)
+            or not value["name"]
+        ):
+            raise ValueError("Invalid direct repository call witness")
+        return cls(**value)
+
+
+@dataclass(frozen=True, slots=True)
+class JavaRepositoryField:
+    name: str
+    type: str
+    line: int
+    calls: tuple[JavaRepositoryCall, ...]
+
+    @classmethod
+    def parse(cls, value: Any) -> JavaRepositoryField:
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"name", "type", "line", "calls"}
+            or any(not isinstance(value[k], str) or not value[k] for k in ("name", "type"))
+            or value["type"].startswith("?")
+            or type(value["line"]) is not int
+            or value["line"] < 1
+            or not isinstance(value["calls"], list)
+        ):
+            raise ValueError("Invalid qualified repository field witness")
+        calls = tuple(JavaRepositoryCall.parse(call) for call in value["calls"])
+        if len(set(calls)) != len(calls):
+            raise ValueError("Duplicate direct repository call witness")
+        return cls(value["name"], value["type"], value["line"], calls)
+
+
+@dataclass(frozen=True, slots=True)
 class JavaController:
     service: str
     file: str
     line: int
     name: str
     fields: tuple[str, ...]
+    repositories: tuple[JavaRepositoryField, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,6 +289,7 @@ class JavaEndpoint:
     origin: EvidenceOrigin = EvidenceOrigin.DIRECT_SOURCE
     witnesses: tuple[EvidenceWitness, ...] = ()
     conditions: tuple[ActivationCondition, ...] = ()
+    declared_media: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -285,13 +331,14 @@ class JavaEndpoint:
             not isinstance(self.response_type, str) or not self.response_type
         ):
             raise ValueError("Invalid provider response declaration")
-        if self.response_media is not None and (
-            not isinstance(self.response_media, tuple)
-            or not self.response_media
-            or not all(isinstance(v, str) and v for v in self.response_media)
-            or len(set(self.response_media)) != len(self.response_media)
-        ):
-            raise ValueError("Invalid provider response media")
+        for media in (self.response_media, self.declared_media):
+            if media is not None and (
+                not isinstance(media, tuple)
+                or not media
+                or not all(isinstance(v, str) and v for v in media)
+                or len(set(media)) != len(media)
+            ):
+                raise ValueError("Invalid provider response media")
 
     @classmethod
     def parse(cls, value: Any) -> JavaEndpoint:
@@ -305,14 +352,16 @@ class JavaEndpoint:
             "methods",
             "response_type",
             "response_media",
+            "declared_media",
             "origin",
             "witnesses",
             "conditions",
         }
         if not isinstance(value, dict) or set(value) != keys:
             raise ValueError("Malformed provider endpoint")
-        for key in ("paths", "methods", "response_media", "witnesses", "conditions"):
-            if value[key] is None and key in {"methods", "response_media"}:
+        optional_lists = ("methods", "response_media", "declared_media")
+        for key in ("paths", "witnesses", "conditions", *optional_lists):
+            if value[key] is None and key in optional_lists:
                 continue
             if not isinstance(value[key], list):
                 raise ValueError("Malformed provider endpoint lists")
@@ -325,10 +374,10 @@ class JavaEndpoint:
                 "conditions": tuple(
                     ActivationCondition.parse(item) for item in value["conditions"]
                 ),
-                "methods": tuple(value["methods"]) if value["methods"] is not None else None,
-                "response_media": tuple(value["response_media"])
-                if value["response_media"] is not None
-                else None,
+                **{
+                    key: tuple(value[key]) if value[key] is not None else None
+                    for key in optional_lists
+                },
             }
         )
 
@@ -390,6 +439,7 @@ class JavaHttpCall:
     destination: str | None = None
     method: str | None = None
     destinations: tuple[JavaHttpDestination, ...] = ()
+    default_uri_handler: bool = False
 
 
 class JavaGrpcKind(StrEnum):
@@ -407,6 +457,24 @@ class JavaGrpcCall:
     kind: JavaGrpcKind
     service_type: str
     deadline_line: int | None
+
+
+class JavaGrpcRole(StrEnum):
+    CLIENT = "client"
+    PROVIDER = "provider"
+
+
+@dataclass(frozen=True, slots=True)
+class JavaGrpcBinding:
+    file: str
+    line: int
+    column: int
+    name: str
+    role: JavaGrpcRole
+    service_type: str | None
+    client_name: str | None
+    calls: tuple[JavaGrpcCall, ...] = ()
+    limits: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -495,3 +563,4 @@ class JavaFacts:
     source_methods: tuple[JavaSourceMethod, ...] = ()
     grpc_calls: tuple[JavaGrpcCall, ...] = ()
     source_sizes: tuple[JavaSourceSize, ...] = ()
+    grpc_bindings: tuple[JavaGrpcBinding, ...] = ()

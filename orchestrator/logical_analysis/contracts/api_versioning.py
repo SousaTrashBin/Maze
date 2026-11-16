@@ -3,6 +3,7 @@ import re
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.application import ApplicationModel
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.evidence import EvidenceOrigin
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
@@ -66,6 +67,18 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                     )
                 )
                 continue
+            html_only = bool(endpoint.declared_media) and all(
+                media.split(";", 1)[0].strip().lower() == "text/html"
+                for media in endpoint.declared_media or ()
+            )
+            if (
+                html_only
+                and endpoint.origin is EvidenceOrigin.DIRECT_SOURCE
+                and not endpoint.conditions
+                and endpoint.methods
+                and set(endpoint.methods) <= {"GET", "HEAD"}
+            ):
+                continue
             unversioned = [
                 path
                 for path in endpoint.paths
@@ -92,6 +105,19 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                             entities=(
                                 ReportEntity("Service", endpoint.service),
                                 ReportEntity("Routes", ", ".join(unversioned), tuple(unversioned)),
+                                ReportEntity(
+                                    "Methods", ", ".join(endpoint.methods or ()) or "Unknown"
+                                ),
+                                ReportEntity(
+                                    "Declared response media",
+                                    ", ".join(endpoint.declared_media or ()) or "Unknown",
+                                ),
+                                ReportEntity(
+                                    "Applicability",
+                                    "Explicit HTML/UI response; review whether API version routing applies."
+                                    if html_only
+                                    else "API version routing policy; response purpose is not established.",
+                                ),
                                 ReportEntity("Declaration", f"{endpoint.file}:{endpoint.line}"),
                             ),
                         ),

@@ -25,6 +25,7 @@ from orchestrator.core.java.models import (
     JavaDto,
     JavaEndpoint,
     JavaFacts,
+    JavaGrpcBinding,
     JavaGrpcCall,
     JavaHttpCall,
     JavaLoopCall,
@@ -108,6 +109,14 @@ async def _extract_java(
     *,
     cache: ExtractionCache | None = None,
 ) -> JavaFacts:
+    # Resolution-only libraries cannot produce facts without owned compilation units.
+    selected = tuple(
+        (service, item) for service, item in zip(services, inputs, strict=True) if item.sources
+    )
+    if not selected:
+        return JavaFacts()
+    services = tuple(service for service, _ in selected)
+    inputs = tuple(item for _, item in selected)
     dtos: list[JavaDto] = []
     responses: list[JavaResponse] = []
     requests: list[JavaRequest] = []
@@ -117,6 +126,7 @@ async def _extract_java(
     customizations: list[CoverageIssue] = []
     source_methods: list[JavaSourceMethod] = []
     grpc_calls: list[JavaGrpcCall] = []
+    grpc_bindings: list[JavaGrpcBinding] = []
     source_sizes: list[JavaSourceSize] = []
     coverage: list[CoverageIssue] = []
     controllers: list[JavaController] = []
@@ -175,6 +185,7 @@ async def _extract_java(
         customizations.extend(facts.customizations)
         source_methods.extend(facts.source_methods)
         grpc_calls.extend(facts.grpc_calls)
+        grpc_bindings.extend(facts.grpc_bindings)
         source_sizes.extend(facts.source_sizes)
     if cache is None or cache.target != target or cache.captured_hashes is None:
         verify_inputs(target, inputs, services)
@@ -195,6 +206,7 @@ async def _extract_java(
         tuple(source_methods),
         tuple(grpc_calls),
         tuple(source_sizes),
+        tuple(grpc_bindings),
     )
 
 

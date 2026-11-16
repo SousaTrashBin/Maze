@@ -143,7 +143,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                 TextReporter(view=view).render(report, stream=terminal)
                 self.assertTrue(terminal.getvalue())
                 self.assertTrue(MarkdownReporter().render(report, view))
-        self.assertEqual(len(report.results), 21)
+        self.assertEqual(len(report.results), 22)
         self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
         found = {r.check_id for r in report.results if r.violations}
         self.assertTrue(
@@ -217,7 +217,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                     )
                 actual = await run_validators(validators, captured)
             self.assertEqual(actual, expected)
-            self.assertEqual(len(actual.results), 21)
+            self.assertEqual(len(actual.results), 22)
 
     async def test_graph_consumers_share_evidence_without_sharing_mutable_graphs(self):
         from orchestrator.core.communication.topology import call_graph
@@ -279,7 +279,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                 r for r in report.results if r.check_id == LogicalCheckId.CYCLIC_DEPENDENCY
             )
             topology = evaluate_topology(model, None, cycle)
-        self.assertEqual(len(report.results), 21)
+        self.assertEqual(len(report.results), 22)
         self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
         for builder in builders:
             builder.assert_called_once_with(model)
@@ -374,6 +374,39 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(payload[field])
         with self.assertRaises(FrozenInstanceError):
             report.source_fingerprint = "changed"
+
+    async def test_versioning_keeps_warnings_and_exposes_declared_media_and_methods(self):
+        model = self.model()
+        endpoint = model.provider_endpoints[0]
+        endpoints = tuple(
+            replace(endpoint, file=file, declared_media=media, methods=methods)
+            for file, media, methods in (
+                ("Html.java", ("text/html;charset=UTF-8",), ("GET",)),
+                ("Api.java", ("application/json",), ("POST", "PUT")),
+                ("Mixed.java", ("text/html", "application/json"), ("GET",)),
+                ("index.html", None, None),
+            )
+        )
+        result = await ApiVersioningValidator().validate(
+            replace(model, provider_endpoints=endpoints)
+        )
+        self.assertEqual(len(result.warnings), 3)
+        for endpoint, violation in zip(endpoints[1:], result.violations, strict=True):
+            presentation = violation.presentation
+            self.assertIsNone(presentation.identity)
+            entities = {e.label: e.value for e in presentation.entities}
+            self.assertEqual(entities["Methods"], ", ".join(endpoint.methods or ()) or "Unknown")
+            self.assertEqual(
+                entities["Declared response media"],
+                ", ".join(endpoint.declared_media or ()) or "Unknown",
+            )
+            self.assertEqual("HTML/UI" in entities["Applicability"], endpoint.file == "Html.java")
+        from orchestrator.core.results import AnalysisReport
+
+        markdown = MarkdownReporter().render(AnalysisReport((result,)), ReportView.DETAILED)
+        self.assertIn("text/html, application/json", markdown)
+        self.assertIn("POST, PUT", markdown)
+        self.assertNotIn("HTML/UI", markdown)
 
     async def test_version_prefix_uses_captured_configuration_and_unknown_paths_abstain(self):
         model = self.model()

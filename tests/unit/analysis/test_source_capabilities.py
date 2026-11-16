@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from orchestrator.core.capabilities import CapabilityStatus, extraction_capabilities
 from orchestrator.core.coverage import CoverageReason
@@ -64,3 +65,23 @@ class SourceCapabilityTests(unittest.TestCase):
                 )
             )
             self.assertEqual([c.file for c in coverage], ["mixed/client.tsx"])
+
+    def test_captured_paths_preserve_capabilities_without_rediscovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            files = {
+                "mixed/Client.java": "class Client {}",
+                "mixed/client.tsx": "fetch('/items')",
+                "proxy/nginx.conf": "proxy_pass http://mixed;",
+                "proxy/ordinary.conf": "events {}",
+                "config/tests/ignored.py": "pass",
+            }
+            for name, content in files.items():
+                path = target / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            services = tuple(Service(name, name) for name in ("mixed", "proxy", "config"))
+            expected = extraction_capabilities(target, services)
+            with patch.object(Path, "rglob", side_effect=AssertionError("Use captured paths")):
+                actual = extraction_capabilities(target, services, source_files=files)
+            self.assertEqual(actual, expected)

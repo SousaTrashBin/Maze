@@ -54,7 +54,7 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
             CoverageReason.UNSUPPORTED,
             ".",
             1,
-            "gRPC client/server source bindings are not inferred; replica directions check schema compatibility only.",
+            "gRPC source bindings cover only qualified Java Quarkus calls and selected local providers. Other roles and runtime availability remain unresolved.",
         )
         return ValidationResult(
             validator_name=self.name,
@@ -62,6 +62,6 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
             violations=violations,
             coverage=(*coverage, binding),
             notes=(
-                "RPC method availability is separate from Buf WIRE_JSON payload rules. Replicas are compared in both directions; baselines in the old-to-new direction. Source caller/server roles and actual use remain unresolved. No target code generation/build or endpoint calls occur.",
+                "RPC method availability is separate from Buf WIRE_JSON payload rules. Replica payloads are compared in both directions and baselines old-to-new. Qualified Java Quarkus bindings check observed client calls against provider operation declarations. No target code generation/build or endpoint calls occur.",
             ),
         )

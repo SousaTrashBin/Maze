@@ -133,6 +133,14 @@ def _finding(
                 ReportEntity("Consumer", call.source),
                 ReportEntity("Producer", call.destination or "unresolved"),
                 ReportEntity("Request", f"{call.method} {call.path}"),
+                *(
+                    (
+                        ReportEntity("Call site", f"{call.file}:{call.line}:{call.column}"),
+                        ReportEntity("Evidence", "conditional destination/path candidate"),
+                    )
+                    if call.path_uncertain
+                    else ()
+                ),
                 ReportEntity(
                     "Producer contracts",
                     ", ".join(repository.paths.get(call.destination or "", ()))

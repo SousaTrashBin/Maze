@@ -651,6 +651,50 @@ def _resolution_detail(config: dict[str, str], value: str, status: DestinationKi
     return "Literal client destination has no unique local owner or explicit external route."
 
 
+def _literal_uri_substitution(call: JavaHttpCall, value: str) -> str | None:
+    """Expand positional literals only where Spring encoding modes cannot differ."""
+    first = {
+        "getForObject": 2,
+        "getForEntity": 2,
+        "postForObject": 3,
+        "postForEntity": 3,
+        "put": 2,
+        "delete": 1,
+        "headForHeaders": 1,
+        "optionsForAllow": 1,
+        "exchange": 4,
+    }.get(call.name)
+    placeholders = tuple(re.finditer(r"\{[A-Za-z_][A-Za-z_0-9]*\}", value))
+    if (
+        first is None
+        or not placeholders
+        or re.search(r"[{}]", urlsplit(value).netloc)
+        or re.search(r"[%\s]|[^\x00-\x7f]", value)
+        or re.search(r"[{}]", re.sub(r"\{[A-Za-z_][A-Za-z_0-9]*\}", "", value))
+    ):
+        return None
+    arguments = call.arguments[first:]
+    if len(arguments) != len(placeholders):
+        return None
+    values = []
+    for argument in arguments:
+        literal = re.fullmatch(
+            r'"([A-Za-z0-9._~-]*)"|\'([A-Za-z0-9._~-])\'|(-?(?:0|[1-9][0-9]*)|true|false)', argument
+        )
+        if literal is None:
+            return None
+        scalar = next(v for v in literal.groups() if v is not None)
+        if literal[3] is not None and scalar not in {"true", "false"}:
+            if len(scalar) > 11 or not -(2**31) <= int(scalar) < 2**31:
+                return None
+            scalar = str(int(scalar))
+        if scalar in {".", ".."}:
+            return None
+        values.append(scalar)
+    substitutions = iter(values)
+    return re.sub(r"\{[A-Za-z_][A-Za-z_0-9]*\}", lambda _: next(substitutions), value)
+
+
 def _programmatic_calls(
     candidates: tuple[JavaHttpCall, ...],
     source: str,
@@ -780,11 +824,29 @@ def _programmatic_calls(
         literal = _LITERAL.fullmatch(call_arguments[0])
         value = candidate.destination or (literal[1] if literal else "")
         value = expand(resolver.configs[source], value)
-        parsed = urlsplit(value)
-        template = bool(re.search(r"[{}]", value))
         symbolic_path = any(not d.path_known for d in candidate.destinations)
+        template = bool(
+            re.search(r"[{}]", value.replace("{maze_dynamic}", "") if symbolic_path else value)
+        )
+        if template and not symbolic_path and candidate.default_uri_handler:
+            expanded = _literal_uri_substitution(candidate, value)
+            if expanded is not None:
+                value = expanded
+                template = False
+        parsed = urlsplit(value)
         path = (parsed.path or "/") if value and (not template or symbolic_path) else None
         path_uncertain = template or symbolic_path
+        if symbolic_path:
+            coverage.append(
+                CoverageIssue(
+                    CoverageReason.UNKNOWN_SCHEMA,
+                    relative.as_posix(),
+                    candidate.line,
+                    "RestTemplate destination authority retained; symbolic path suffix remains unresolved.",
+                    column=candidate.column,
+                    call_name=call_name,
+                )
+            )
         if template:
             coverage.append(
                 CoverageIssue(
@@ -908,7 +970,13 @@ def extract_rest(
             operations.extend(declared)
             clients.extend(bindings)
             coverage.extend(gaps)
-    capabilities, applicability_coverage = extraction_capabilities(target, inventory)
+    capabilities, applicability_coverage = extraction_capabilities(
+        target,
+        inventory,
+        source_files=cache.captured_hashes
+        if cache is not None and cache.target == target
+        else None,
+    )
     sites = Counter((c.file, c.line) for c in java.http_calls)
     witnesses = []
     for call in (

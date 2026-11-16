@@ -22,7 +22,10 @@ class HumanReportTests(unittest.TestCase):
         self.assertEqual(set(RULES), set(RuleId))
         for key, definition in RULES.items():
             self.assertRegex(key, r"^maze:[a-z0-9]+(?:-[a-z0-9]+)*$")
-            self.assertIn(" should ", definition.title)
+            if key == RuleId.OBSERVABILITY_DECLARATION:
+                self.assertEqual(definition.title, "Local observability declaration")
+            else:
+                self.assertIn(" should ", definition.title)
             self.assertTrue(definition.help)
         self.assertEqual(external_rule_id("buf", "FIELD_NO_DELETE"), "maze:buf-field-no-delete")
         self.assertEqual(rule_definition("custom:unknown").priority, 1000)

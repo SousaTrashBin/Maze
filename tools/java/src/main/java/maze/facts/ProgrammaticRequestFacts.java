@@ -30,7 +30,23 @@ final class ProgrammaticRequestFacts {
 
   private ProgrammaticRequestFacts() {}
 
+  static boolean defaultUriHandler(MethodCallExpr call) {
+    if (call.getScope().isEmpty()) return false;
+    Expression scope = call.getScope().get();
+    if (scope.isObjectCreationExpr()) return defaultConstructor(scope.asObjectCreationExpr());
+    var variable = local(scope, call);
+    // Injected fields and factories cannot prove the URI handler's construction or mutation history.
+    return variable != null && variable.getInitializer().isPresent()
+        && variable.getInitializer().get().isObjectCreationExpr()
+        && defaultConstructor(variable.getInitializer().get().asObjectCreationExpr())
+        && policySupported(call, true);
+  }
+
   static boolean policySupported(MethodCallExpr call) {
+    return policySupported(call, false);
+  }
+
+  private static boolean policySupported(MethodCallExpr call, boolean entireScope) {
     if (call.getScope().isEmpty()) return false;
     Expression scope = call.getScope().get();
     if (scope.isObjectCreationExpr()) return defaultConstructor(scope.asObjectCreationExpr());
@@ -49,7 +65,7 @@ final class ProgrammaticRequestFacts {
         return false;
     }
     for (var use : root.findAll(Expression.class)) {
-      if (!receiver.equals(receiverName(use)) || variable != null && !before(use, call)) continue;
+      if (!receiver.equals(receiverName(use)) || variable != null && !entireScope && !before(use, call)) continue;
       Node parent = use.getParentNode().orElse(null);
       if (!(parent instanceof MethodCallExpr method) || method.getScope().orElse(null) != use
           || !HTTP_CALLS.contains(method.getNameAsString())) return false;
@@ -71,7 +87,7 @@ final class ProgrammaticRequestFacts {
   }
 
   static String method(MethodCallExpr call) {
-    if (!call.getNameAsString().equals("exchange") || call.getArguments().size() != 4
+    if (!call.getNameAsString().equals("exchange") || call.getArguments().size() < 4
         || !call.getArgument(1).isFieldAccessExpr()) return null;
     var selected = call.getArgument(1).asFieldAccessExpr();
     String name = selected.getNameAsString();

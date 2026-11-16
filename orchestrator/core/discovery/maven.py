@@ -103,6 +103,11 @@ def load_project(
         **(inherited.properties if inherited else {}),
         **(project.get("properties") or {}),
     }
+    if (parent.get("groupId"), parent.get("artifactId")) == (
+        "org.springframework.boot",
+        "spring-boot-starter-parent",
+    ):
+        properties.setdefault("spring-boot.version", _expand(parent.get("version"), properties))
     group = (
         project.get("groupId") or parent.get("groupId") or (inherited.group_id if inherited else "")
     )

@@ -56,5 +56,5 @@ class ServiceSizeInventoryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("mega-service smell candidate: large", result.violations[0].issue)
             self.assertIn("total code lines=19", str(result.to_dict()))
             assert supporting.analysis is not None
-            self.assertEqual(len(supporting.analysis.results), 21)
-            self.assertEqual(len({r.check_id for r in supporting.analysis.results}), 21)
+            self.assertEqual(len(supporting.analysis.results), 22)
+            self.assertEqual(len({r.check_id for r in supporting.analysis.results}), 22)

@@ -69,3 +69,31 @@ class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
             ):
                 report = await JsonSchemaValidator().validate(model)
             self.assertFalse(report.errors)
+
+    async def test_manual_guards_and_dto_constraints_do_not_change_annotation_predicate(self):
+        with microservices() as target, patch.dict(os.environ, tool_environment()):
+            (target / "orders/src/main/java/ValidationBodies.java").write_text("""
+                import org.springframework.web.bind.annotation.*;
+                import java.util.List;
+                @RestController class ValidationBodies {
+                    @PostMapping("/guarded") Item guarded(@RequestBody Item body) {
+                        if (body == null) throw new IllegalArgumentException();
+                        return body;
+                    }
+                    @PostMapping("/constrained") Constrained constrained(@RequestBody Constrained body) { return body; }
+                    @PostMapping("/plain") Plain plain(@RequestBody Plain body) { return body; }
+                    @PostMapping("/ids") List<String> ids(@RequestBody List<String> body) { return body; }
+                    @PostMapping("/valid") Plain valid(@RequestBody @jakarta.validation.Valid Plain body) { return body; }
+                }
+                class Constrained { @jakarta.validation.constraints.NotNull public String name; }
+                class Plain { public String name; }
+            """)
+            result = await JsonSchemaValidator().validate(await captured_model(target))
+            warnings = [v for v in result.warnings if v.file.endswith("ValidationBodies.java")]
+            self.assertEqual(len(warnings), 4)
+            self.assertTrue(all("no declared @Valid/@Validated" in v.issue for v in warnings))
+            self.assertEqual(
+                sum(any(e.label == "Body kind" for e in v.presentation.entities) for v in warnings),
+                1,
+            )
+            self.assertIn("manual guards", " ".join(result.notes))

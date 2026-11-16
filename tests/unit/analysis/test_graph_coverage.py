@@ -9,13 +9,14 @@ import networkx as nx
 from orchestrator.core.capabilities import CapabilityStatus, ExtractionCapability
 from orchestrator.core.communication import topology
 from orchestrator.core.communication.http import RestExtraction
-from orchestrator.core.communication.topology import CommunicationKind, ServiceCall
+from orchestrator.core.communication.topology import CallOrigin, CommunicationKind, ServiceCall
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.services import Service
 from orchestrator.logical_analysis.graph.cyclic_dependency import (
     CyclicDependencyValidator,
     cyclic_groups,
 )
+from orchestrator.logical_analysis.graph.hublike_dependency import HublikeDependencyValidator
 from orchestrator.logical_analysis.graph.message_chains import MessageChainsValidator
 from tests.support.models import application_model
 
@@ -59,6 +60,21 @@ class GraphCoverageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(witnesses[0].services), 70)
         self.assertGreaterEqual(len(witnesses[0].witness), 2)
 
+    async def test_chain_witness_is_reused_across_overlapping_paths(self):
+        model = application_model(
+            services=tuple(Service(name, name) for name in ("a", "b", "c", "d")),
+            calls=tuple(
+                ServiceCall(src, dst, Path("Client.java"), line, "resttemplate")
+                for line, (src, dst) in enumerate((("a", "b"), ("b", "c"), ("b", "d")), 1)
+            ),
+            source_files={"Client.java": "one\ntwo\nthree"},
+        )
+        result = await MessageChainsValidator(chain_length=3).validate(model)
+        self.assertEqual(len(result.violations), 2)
+        left, right = (v.presentation for v in result.violations)
+        self.assertIs(left.sources[0], right.sources[0])
+        self.assertEqual({left.sources[1].highlight_line, right.sources[1].highlight_line}, {2, 3})
+
     def graph_model(self):
         gap = CoverageIssue(CoverageReason.DYNAMIC_DESTINATION, "a/Client.java", 3, "Unresolved")
         return application_model(
@@ -92,6 +108,70 @@ class GraphCoverageTests(unittest.IsolatedAsyncioTestCase):
                 "b/Consumer.java": "message",
             },
         )
+
+    async def test_chain_and_hub_show_parallel_call_sources_kinds_and_missing_evidence(self):
+        from dataclasses import replace
+
+        from orchestrator.core.results import AnalysisReport
+        from orchestrator.reporting.grouping import ReportView
+        from orchestrator.reporting.markdown import MarkdownReporter
+
+        model = self.graph_model()
+        parallel = ServiceCall(
+            "a",
+            "b",
+            Path("a/Other.java"),
+            1,
+            "webclient",
+            CommunicationKind.REACTIVE_HTTP,
+            origin=CallOrigin.CODE2DFD,
+        )
+        missing = ServiceCall("b", "c", Path("b/Missing.java"), 7, "test")
+        model = replace(
+            model,
+            services=(*model.services, Service("c", "c")),
+            calls=(*model.calls, parallel, parallel, missing),
+            source_files={**model.source_files, "a/Other.java": "reactive call"},
+        )
+        for validator in (MessageChainsValidator(3), HublikeDependencyValidator(1)):
+            with (
+                patch.object(Path, "open", side_effect=AssertionError("No source reopening")),
+                patch.object(Path, "read_text", side_effect=AssertionError("No source reopening")),
+            ):
+                result = await validator.validate(model)
+            self.assertEqual(result.failure_reason, model.topology_failure)
+            self.assertEqual(result.coverage, model.coverage)
+            self.assertTrue(any("could not be mapped" in note for note in result.notes))
+            sources = [source for v in result.violations for source in v.presentation.sources]
+            self.assertTrue(any(source.file == "a/Other.java" for source in sources))
+            self.assertTrue(all("unresolved" not in source.label for source in sources))
+            for finding in result.violations:
+                self.assertEqual(
+                    len(finding.presentation.sources), len(set(finding.presentation.sources))
+                )
+            entities = [e for v in result.violations for e in v.presentation.entities]
+            self.assertTrue(
+                any(e.label == "Source unavailable" and "b → c" in e.value for e in entities)
+            )
+            rendered = MarkdownReporter().render(AnalysisReport((result,)), ReportView.DETAILED)
+            self.assertIn("REACTIVE_HTTP", rendered)
+            self.assertIn("code2dfd", rendered)
+            if isinstance(validator, HublikeDependencyValidator):
+                self.assertIn("ASYNCHRONOUS_MESSAGE", rendered)
+                self.assertEqual(len(result.violations), 5)
+                self.assertEqual(
+                    {v.presentation.identity for v in result.violations},
+                    {
+                        ("a", "incoming"),
+                        ("a", "outgoing"),
+                        ("b", "incoming"),
+                        ("b", "outgoing"),
+                        ("c", "incoming"),
+                    },
+                )
+            else:
+                self.assertEqual(len(result.violations), 1)
+                self.assertEqual(result.violations[0].presentation.identity, ("a", "b", "c"))
 
     def test_call_graph_preserves_exact_evidence_without_source_access(self):
         model = self.graph_model()
