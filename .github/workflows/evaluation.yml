@@ -10,7 +10,8 @@ jobs:
     steps:
       - name: Initialize isolated evaluation output
         id: evaluation-output
-        shell: bash
+        # Shared host lock: an energy measurement on this PC holds it exclusively.
+        shell: flock -s /run/lock/maze-host.lock bash --noprofile --norc -eo pipefail {0}
         run: |
           evaluation_output=$(mktemp -d "$RUNNER_TEMP/maze-static-evaluation-XXXXXXXX")
           echo "EVALUATION_OUTPUT=$evaluation_output" >> "$GITHUB_ENV"
@@ -29,7 +30,8 @@ jobs:
       - name: Install MAZE tooling and compile analyzer helpers
         run: make setup
       - name: Evaluate isolated source labels
-        shell: bash
+        # Shared host lock: an energy measurement on this PC holds it exclusively.
+        shell: flock -s /run/lock/maze-host.lock bash --noprofile --norc -eo pipefail {0}
         run: |
           uv run --locked --no-sync python -m orchestrator.evaluation --manifest tests/fixtures/labeled/benchmark-regressions/manifest.json --output "$EVALUATION_OUTPUT/results.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

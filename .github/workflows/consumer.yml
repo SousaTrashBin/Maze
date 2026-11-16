@@ -32,7 +32,8 @@ jobs:
           target: tests/fixtures/not-an-application
           policy-mode: report
       - name: Check completion and CI failure
-        shell: bash
+        # Shared host lock: an energy measurement on this PC holds it exclusively.
+        shell: flock -s /run/lock/maze-host.lock bash --noprofile --norc -eo pipefail {0}
         env:
           SOURCE_COMPLETE: ${{ steps.source.outputs.analysis-complete }}
           SOURCE_ALLOWED: ${{ steps.source.outputs.gate-allowed }}
