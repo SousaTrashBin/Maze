@@ -53,10 +53,16 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
             LogicalCheckId.HEALTH_DECLARATIONS,
             LogicalCheckId.SERVICE_SIZE,
             LogicalCheckId.OBSERVABILITY_DECLARATIONS,
+            LogicalCheckId.ESB_USAGE,
+            LogicalCheckId.TOO_MANY_STANDARDS,
+            LogicalCheckId.WRONG_CUTS,
+            LogicalCheckId.SERVICE_INTIMACY,
+            LogicalCheckId.MANUAL_CONFIGURATION,
+            LogicalCheckId.MULTIPLE_INSTANCES_PER_HOST,
         )
         validators = build_validators()
         ids = [v.check_id for v in validators]
-        self.assertEqual(len(ids), 22)
+        self.assertEqual(len(ids), 28)
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), set(required_check_ids(LogicalScope.CORE_AND_SUPPORTING_CHECKS)))
         self.assertEqual(tuple(ids), core[:9] + supporting + core[9:])
@@ -96,7 +102,7 @@ class CheckIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ids, set(LogicalCheckId))
         self.assertEqual(LogicalAnalysisSettings().scope, LogicalScope.CORE_AND_SUPPORTING_CHECKS)
         report = await analyze(application_model(), Pillar.LOGICAL)
-        self.assertEqual(len(report.analysis.results), 22)
+        self.assertEqual(len(report.analysis.results), 28)
         args = parser().parse_args(["run", "--target", "/source", "--output", "/reports"])
         self.assertFalse(hasattr(args, "include_supporting_checks"))
         with self.assertRaises(TypeError):

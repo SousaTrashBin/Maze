@@ -28,6 +28,12 @@ class LogicalCheckId(StrEnum):
     HEALTH_DECLARATIONS = "infra.health_declarations"
     SERVICE_SIZE = "infra.service_size"
     OBSERVABILITY_DECLARATIONS = "infra.observability_declarations"
+    ESB_USAGE = "graph.esb_usage"
+    TOO_MANY_STANDARDS = "infra.too_many_standards"
+    WRONG_CUTS = "infra.wrong_cuts"
+    SERVICE_INTIMACY = "infra.service_intimacy"
+    MANUAL_CONFIGURATION = "infra.manual_configuration"
+    MULTIPLE_INSTANCES_PER_HOST = "infra.multiple_instances_per_host"
 
 
 _SUPPORTING = frozenset(
@@ -41,6 +47,12 @@ _SUPPORTING = frozenset(
         LogicalCheckId.HEALTH_DECLARATIONS,
         LogicalCheckId.SERVICE_SIZE,
         LogicalCheckId.OBSERVABILITY_DECLARATIONS,
+        LogicalCheckId.ESB_USAGE,
+        LogicalCheckId.TOO_MANY_STANDARDS,
+        LogicalCheckId.WRONG_CUTS,
+        LogicalCheckId.SERVICE_INTIMACY,
+        LogicalCheckId.MANUAL_CONFIGURATION,
+        LogicalCheckId.MULTIPLE_INSTANCES_PER_HOST,
     }
 )
 _CORE = frozenset(LogicalCheckId) - _SUPPORTING
