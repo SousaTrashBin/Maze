@@ -330,6 +330,28 @@ class CaptureTests(unittest.TestCase):
                 self.assertEqual((destination / name).read_bytes(), content)
                 self.assertEqual(captured.file_hashes[name], hashlib.sha256(content).hexdigest())
 
+    def test_undecodable_non_analyzed_assets_are_excluded_without_failing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            assets = {
+                "broker/kahadb/db.data": b"\x00\x01kahadb",
+                "broker/kahadb/lock": b"\x00",
+                "web/static/vendor/FileAPI.min.js": b"var a='\xff\xfe';",
+                "web/src/main/webapp/about.jsp": "Caf\xe9 page".encode("iso-8859-1"),
+            }
+            failing = {"orders/src/main/java/Client.java": b'class Client { String s = "\xff"; }'}
+            for name, content in {**assets, **failing}.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(content)
+            for name in ("charts/app-1.0.0.tgz", "ui/player.swf"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(b"\x1f\x8b\x00binary")
+            captured = capture(root)
+            self.assertEqual({gap.file for gap in captured.excluded}, set(assets))
+            self.assertEqual({gap.file for gap in captured.coverage}, set(failing))
+            # Excluded assets keep their bytes in the fingerprint; ignored archives are not read.
+            self.assertEqual(set(captured.files), {*assets, *failing})
+
     def test_source_read_errors_are_not_optional_metadata_failures(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

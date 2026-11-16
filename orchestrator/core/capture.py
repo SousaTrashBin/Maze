@@ -4,7 +4,7 @@ import hashlib
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -37,6 +37,13 @@ IGNORED_SUFFIXES = frozenset(
         ".ear",
         ".zip",
         ".gz",
+        ".tgz",
+        ".tar",
+        ".bz2",
+        ".xz",
+        ".7z",
+        ".rar",
+        ".swf",
         ".pdf",
         ".docx",
         ".xlsx",
@@ -85,6 +92,41 @@ def layout_parts(parts: Sequence[str]) -> tuple[str, ...]:
     return parts
 
 
+# Inputs some analyzer reads. Undecodable files of these kinds fail the scan; any other
+# undecodable file (web assets, broker or database state) is excluded and reported.
+ANALYZED_SUFFIXES = frozenset(
+    {
+        ".java",
+        ".kt",
+        ".kts",
+        ".scala",
+        ".groovy",
+        ".gradle",
+        ".xml",
+        ".properties",
+        ".yml",
+        ".yaml",
+        ".json",
+        ".proto",
+        ".conf",
+        ".py",
+        ".env",
+        ".ini",
+        ".toml",
+        ".cfg",
+        ".txt",
+        ".sql",
+        ".sh",
+    }
+)
+ANALYZED_NAMES = ("Dockerfile", "Containerfile", "Jenkinsfile", ".env")
+
+
+def analyzed(name: str) -> bool:
+    path = PurePosixPath(name)
+    return path.suffix.lower() in ANALYZED_SUFFIXES or path.name.startswith(ANALYZED_NAMES)
+
+
 @dataclass(frozen=True, slots=True)
 class CapturedInputs:
     files: Mapping[str, bytes]
@@ -94,6 +136,7 @@ class CapturedInputs:
     fingerprint: str
     revision: str
     name: str
+    excluded: tuple[CoverageIssue, ...] = ()
 
     def materialize(self, directory: Path) -> None:
         for name, content in self.files.items():
@@ -168,6 +211,7 @@ def capture(root: Path) -> CapturedInputs:
     file_hashes = {}
     text = {}
     coverage = []
+    excluded = []
     digest = hashlib.sha256()
     for name in sorted(before):
         content = (root / name).read_bytes()
@@ -190,14 +234,24 @@ def capture(root: Path) -> CapturedInputs:
                     raise
                 text[name] = content.decode("iso-8859-1")
         except UnicodeError:
-            coverage.append(
-                CoverageIssue(
-                    CoverageReason.UNSUPPORTED,
-                    name,
-                    1,
-                    "Captured input is undecodable or binary-looking; UTF-8 text and analysis are unavailable for this file.",
+            if analyzed(name):
+                coverage.append(
+                    CoverageIssue(
+                        CoverageReason.UNSUPPORTED,
+                        name,
+                        1,
+                        "Captured input is undecodable or binary-looking; UTF-8 text and analysis are unavailable for this file.",
+                    )
                 )
-            )
+            else:
+                excluded.append(
+                    CoverageIssue(
+                        CoverageReason.UNSUPPORTED_SOURCE,
+                        name,
+                        1,
+                        "Non-analyzed asset is undecodable or binary-looking and was excluded from analysis.",
+                    )
+                )
     if _inventory(root) != before:
         raise ValueError("Source changed while capturing inputs; retry on a stable checkout")
     revision = _git(root, "rev-parse", "HEAD") or "unknown"
@@ -206,6 +260,7 @@ def capture(root: Path) -> CapturedInputs:
         file_hashes=MappingProxyType(file_hashes),
         text=MappingProxyType(text),
         coverage=tuple(coverage),
+        excluded=tuple(excluded),
         fingerprint=digest.hexdigest(),
         revision=revision,
         name=root.name,
