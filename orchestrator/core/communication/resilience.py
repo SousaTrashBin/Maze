@@ -14,7 +14,7 @@ from orchestrator.core.discovery.deployment import ServiceContext, current_conte
 from orchestrator.core.discovery.maven import MavenProject, projects
 from orchestrator.core.discovery.property_resolution import configuration_barrier
 from orchestrator.core.discovery.resolution import expand
-from orchestrator.core.discovery.services import IGNORED, Service, owner
+from orchestrator.core.discovery.services import Service, ignored, owner
 from orchestrator.core.java.models import (
     JavaAnnotation,
     JavaClient,
@@ -576,7 +576,7 @@ def _grpc_resilience(
         return ()
     declarations: dict[str, list[tuple[ProtoContract, ProtoService]]] = {}
     for file, text in sorted(proto_files.items()):
-        if any(part in IGNORED or part.startswith(".") for part in Path(file).parts):
+        if ignored(Path(file).parts):
             continue
         parsed = parse_proto(Path(file), file, owner(file, services) or "", text=text)
         if parsed.contract is None:

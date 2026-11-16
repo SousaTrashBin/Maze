@@ -61,7 +61,7 @@ def project_inventory(target: Path, *, cache: ExtractionCache | None = None) -> 
 
 
 def _project_inventory(target: Path, *, cache: ExtractionCache | None = None) -> ProjectInventory:
-    from orchestrator.core.discovery.services import IGNORED
+    from orchestrator.core.discovery.services import ignored
 
     maven = tuple(projects(target, cache=cache))
     coordinates: dict[tuple[str, str], list[str]] = {}
@@ -117,9 +117,7 @@ def _project_inventory(target: Path, *, cache: ExtractionCache | None = None) ->
     for marker in ("build.gradle", "build.gradle.kts"):
         for path in sorted(target.rglob(marker)):
             gradle_root = path.parent.relative_to(target)
-            if gradle_root.as_posix() in existing or any(
-                p in IGNORED or p.startswith(".") for p in gradle_root.parts
-            ):
+            if gradle_root.as_posix() in existing or ignored(gradle_root.parts):
                 continue
             if path.is_symlink() or not path.resolve().is_relative_to(target):
                 raise ValueError("Build module contains symbolic links")
@@ -157,7 +155,7 @@ def _project_inventory(target: Path, *, cache: ExtractionCache | None = None) ->
     gradle_children: dict[str, set[str]] = {}
     for marker in ("settings.gradle", "settings.gradle.kts"):
         for path in sorted(target.rglob(marker)):
-            if any(p in IGNORED or p.startswith(".") for p in path.relative_to(target).parts[:-1]):
+            if ignored(path.relative_to(target).parts[:-1]):
                 continue
             if path.is_symlink() or not path.resolve().is_relative_to(target):
                 raise ValueError("Gradle settings contain symbolic links")

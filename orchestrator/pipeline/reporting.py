@@ -11,6 +11,7 @@ from orchestrator.pipeline.models import GateDecision, Pillar, PillarReport, Pil
 from orchestrator.reporting.explanations import report_summary
 from orchestrator.reporting.grouping import ReportView
 from orchestrator.reporting.markdown import MarkdownReporter, prose
+from orchestrator.reporting.safety import redact
 from orchestrator.reporting.terminal import TextReporter
 
 
@@ -130,7 +131,7 @@ def write_report(
                 "decision": decision.to_dict(),
                 "reports": [r.to_dict() for r in reports],
             }
-            (staging / "report.json").write_text(json.dumps(payload, indent=2) + "\n")
+            (staging / "report.json").write_text(redact(json.dumps(payload, indent=2)) + "\n")
             text = StringIO()
             render_run(
                 reports,
@@ -141,7 +142,7 @@ def write_report(
                 output=directory,
                 target_name=target_name,
             )
-            (staging / "report.txt").write_text(text.getvalue())
+            (staging / "report.txt").write_text(redact(text.getvalue()))
             summary = (
                 "# MAZE · "
                 + prose(target_name)
@@ -170,7 +171,7 @@ def write_report(
                     logical.analysis, view, include_outcome=False, include_failures=False
                 )
             summary += "\nFull structured evidence: [report.json](report.json). Text: [report.txt](report.txt).\n"
-            (staging / "summary.md").write_text(summary)
+            (staging / "summary.md").write_text(redact(summary))
             require_fresh_output(directory)
             publishing = True
             for name in ("report.txt", "summary.md", "report.json"):

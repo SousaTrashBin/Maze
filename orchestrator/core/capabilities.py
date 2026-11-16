@@ -84,14 +84,14 @@ def extraction_capabilities(
     BOUNDED records an applicable adapter, not exhaustive construct coverage.
     Unsupported owned source contributes a gap even alongside supported Java.
     """
-    from orchestrator.core.discovery.services import IGNORED, owner
+    from orchestrator.core.discovery.services import ignored, owner
 
     sources: dict[str, dict[str, str]] = {s.name: {} for s in services}
     for file in sorted(target.rglob("*")):
         if file.suffix not in _SOURCE_LANGUAGES or not file.is_file():
             continue
         relative = file.relative_to(target)
-        if any(part in IGNORED or part.startswith(".") for part in relative.parts[:-1]):
+        if ignored(relative.parts[:-1]):
             continue
         if file.suffix == ".conf" and "proxy_pass" not in file.read_text(encoding="utf-8"):
             continue

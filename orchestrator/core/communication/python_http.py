@@ -10,7 +10,7 @@ from orchestrator.core.discovery.configuration_destinations import (
     DestinationExtraction,
     literal_endpoint,
 )
-from orchestrator.core.discovery.services import IGNORED, Service, owner
+from orchestrator.core.discovery.services import Service, ignored, owner
 
 # A string names an imported symbol; a tuple contains finite literal URL candidates.
 type Binding = str | tuple[str, ...] | None
@@ -20,9 +20,7 @@ def python_http(files: Mapping[str, str], services: tuple[Service, ...]) -> Dest
     destinations: list[DestinationEvidence] = []
     coverage: list[CoverageIssue] = []
     for file, text in sorted(files.items()):
-        if not file.endswith(".py") or any(
-            p in IGNORED or p.startswith(".") for p in PurePosixPath(file).parts[:-1]
-        ):
+        if not file.endswith(".py") or ignored(PurePosixPath(file).parts[:-1]):
             continue
         source = owner(file, services)
         if source is None:

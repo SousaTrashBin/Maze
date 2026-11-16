@@ -13,6 +13,7 @@ import yaml
 
 from orchestrator.core.analysis.base_validator import TargetPath
 from orchestrator.core.analysis.cache import ExtractionCache
+from orchestrator.core.capture import layout_parts
 from orchestrator.core.presentation import FindingPresentation
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId, external_rule_id
@@ -26,14 +27,12 @@ SCAN_EXCLUSIONS = (
     "**/.maze-preparation/**",
     "**/.github/**",
     "**/.git/**",
-    "**/src/test/**",
-    "**/tests/**",
-    "**/test/**",
-    "**/target/**",
-    "**/build/**",
     "**/node_modules/**",
     "**/.venv/**",
 )
+# Semgrep globs match at any depth, so test and build-output folders are dropped after the scan
+# with the layout rule; a production package named test or build stays analyzed.
+EXCLUDED_LAYOUT = frozenset({"test", "tests", "target", "build"})
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -202,8 +201,15 @@ async def _scan_process(target_dir: TargetPath, rules: tuple[Path, ...]) -> Semg
                 "Semgrep skipped input files exceeding its size limit; analysis is incomplete."
             )
     try:
-        return SemgrepScan(
-            tuple(SemgrepFinding.from_json(finding) for finding in result["results"])
-        )
+        findings = tuple(SemgrepFinding.from_json(finding) for finding in result["results"])
     except (KeyError, TypeError, ValueError) as exc:
         raise ScanError("Semgrep returned a malformed finding.") from exc
+    return SemgrepScan(
+        tuple(
+            finding
+            for finding in findings
+            if not EXCLUDED_LAYOUT.intersection(
+                layout_parts(finding.path.relative_to(target).parts[:-1])
+            )
+        )
+    )

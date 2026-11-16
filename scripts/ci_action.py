@@ -64,13 +64,12 @@ def arguments(directory: Path) -> list[str]:
 
 
 def run(directory: Path) -> int:
+    # Imported here: publish runs on the runner's system Python without MAZE's dependencies.
+    from orchestrator.pipeline.reporting import require_fresh_output
+
     reports = directory / "reports"
     summary = reports / "summary.md"
-    if summary.is_symlink() or any(
-        (reports / name).exists() or (reports / name).is_symlink()
-        for name in ("report.json", "report.txt")
-    ):
-        raise FileExistsError("Action reports already exist; use a fresh invocation directory")
+    require_fresh_output(reports)
     options = arguments(directory)
     reports.mkdir(parents=True, exist_ok=True)
     summary.write_text("# MAZE analysis did not finish\n\nSee the workflow diagnostics.\n")

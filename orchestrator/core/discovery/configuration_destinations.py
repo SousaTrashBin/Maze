@@ -11,7 +11,7 @@ import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.discovery.services import IGNORED, Service, owner
+from orchestrator.core.discovery.services import Service, ignored, owner
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +94,7 @@ def configuration_destinations(
     resources: list[tuple[str, dict[str, Node]]] = []
     for file, text in sorted(files.items()):
         path = PurePosixPath(file)
-        if any(part in IGNORED or part.startswith(".") for part in path.parts[:-1]):
+        if ignored(path.parts[:-1]):
             continue
         if path.suffix in {".yaml", ".yml"}:
             try:

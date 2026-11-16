@@ -9,7 +9,7 @@ from typing import Any
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.diagnostics import buf_message
-from orchestrator.core.discovery.services import IGNORED, Service, discover_services, owner
+from orchestrator.core.discovery.services import Service, discover_services, ignored, owner
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId, external_rule_id
@@ -208,7 +208,7 @@ async def extract_buf(target: Path, inventory: tuple[Service, ...] | None = None
     coverage = []
     for path in sorted(target.rglob("*.proto")):
         relative = path.relative_to(target)
-        if any(part in IGNORED or part.startswith(".") for part in relative.parts):
+        if ignored(relative.parts):
             continue
         service_name = owner(relative.as_posix(), inventory)
         if service_name is None:

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
-from orchestrator.core.discovery.services import IGNORED, Service, discover_services, owner
+from orchestrator.core.discovery.services import Service, discover_services, ignored, owner
 
 TOKEN = re.compile(r'\s+|//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|[A-Za-z_][\w.]*|\d+|[{}();=]', re.S)
 SCALARS = frozenset(
@@ -318,7 +318,7 @@ def extract_protobuf(
         relative = Path(name)
         if relative.is_absolute() or ".." in relative.parts:
             raise ValueError("Protobuf input must be source-relative without traversal")
-        if any(p in IGNORED or p.startswith(".") for p in relative.parts):
+        if ignored(relative.parts):
             continue
         found = True
         service = owner(relative.as_posix(), inventory)

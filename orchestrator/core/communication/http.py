@@ -16,9 +16,9 @@ from orchestrator.core.discovery.deployment import DestinationKind, current_cont
 from orchestrator.core.discovery.property_resolution import configuration_barrier
 from orchestrator.core.discovery.resolution import ServiceResolver, expand, service_alias_key
 from orchestrator.core.discovery.services import (
-    IGNORED,
     Service,
     discover_services,
+    ignored,
     owner,
     service_aliases,
 )
@@ -865,7 +865,7 @@ def extract_rest(
     clients: list[HttpClientBinding] = []
     for file in sorted(target.rglob("*.java")):
         relative = file.relative_to(target)
-        if any(part in IGNORED for part in relative.parts):
+        if ignored(relative.parts, hidden=False):
             continue
         source = owner(relative.as_posix(), inventory)
         original = file.read_text()
