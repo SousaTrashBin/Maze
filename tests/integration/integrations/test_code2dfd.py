@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +23,40 @@ from tests.support.environment import require_semgrep, tool_environment
 
 
 class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_database_flow_removal_preserves_direction_and_source_witness(self):
+        script = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from technology_specific_extractors.database_connections.dbc_entry import check_properties
+from output_generators import traceability
+microservices = {
+    0: {"name": "app", "properties": [["datasource_url", "jdbc:postgresql://database/app", ["app/application.properties", 4, [1, 48]]]]},
+    1: {"name": "database", "properties": []},
+}
+existing = {0: {"sender": "app", "receiver": "database", "stereotype_instances": ["jdbc"]}}
+traceability.traceability = {"nodes": {}, "edges": {}}
+services, flows, _ = check_properties(microservices, existing, {})
+print(json.dumps({"database_type": services[1]["type"], "flows": [{"sender": flow["sender"], "receiver": flow["receiver"]} for flow in flows.values()], "witnesses": traceability.traceability["edges"]["database -> app"]["locations"]}))
+"""
+        command = tool_command("code2dfd")
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            script,
+            str(Path(command[-1]).parent),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await process.communicate()
+        self.assertEqual(process.returncode, 0, stderr.decode())
+        result = json.loads(stdout)
+        self.assertEqual(result["database_type"], "database_component")
+        self.assertEqual(result["flows"], [{"sender": "database", "receiver": "app"}])
+        self.assertEqual(
+            result["witnesses"],
+            [{"file": "app/application.properties", "line": 4, "span": "[1, 48]"}],
+        )
+
     async def test_same_root_nginx_recipes_keep_distinct_source_witnesses(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

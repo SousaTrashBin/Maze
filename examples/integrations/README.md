@@ -56,7 +56,7 @@ reopen target files.
 | Check | Source evidence and unit | Bounds |
 | --- | --- | --- |
 | `infra.ci_declarations` | Direct `.github/workflows/*.yml`/`*.yaml`, root GitLab CI and root `Jenkinsfile`; declaration file/line witnesses | Bounded job/command structure only. Malformed or externally composed declarations retain coverage; no script/include execution or hosted-success claim. |
-| `infra.gateway_declarations` | Nginx build-connected destinations, Spring Gateway configuration, selected routing relationships and local Ingress declarations | Routing declarations do not establish application calls or selected runtime behavior. Missing local gateways are review candidates; a gateway is not mandatory. |
+| `infra.gateway_declarations` | Nginx build-connected destinations, Spring Gateway configuration and `RouteLocator` `@Bean` methods, `@EnableZuulProxy`/`@EnableZuulServer` annotations, selected routing relationships and local Ingress declarations | Routing declarations do not establish application calls or selected runtime behavior. Missing local gateways are review candidates; a gateway is not mandatory. |
 | `infra.health_declarations` | Selected source-owned Compose/Docker container health declarations and separate Kubernetes liveness/readiness/startup probes | Disabled, absent, declared and unknown states remain distinct. Image ancestry, overrides and exact container ownership matter; sidecars do not supply application probes. No commands or endpoints are executed. |
 | `infra.service_size` | Owned conventional production Java physical code-token lines and source-file counts | Shared/test/vendor/known generated inputs are excluded from this metric; ambiguity retains coverage. At least two fully measurable application services and a complete nonzero population are required. |
 
@@ -102,6 +102,20 @@ For qualified Java Quarkus gRPC clients, MAZE compares observed calls with the s
 local provider's declared operations. Ambiguous source roles or configuration retain
 replica comparisons and coverage limits. Buf payload and baseline compatibility
 comparisons are separate.
+
+REST method comparison covers RestTemplate, OpenFeign, injected Quarkus REST clients,
+and source-qualified Spring RestClient/WebClient request chains. For fluent clients,
+MAZE compares GET, POST, PUT, PATCH and DELETE from complete literal URLs or
+identifiable URI template segments. RestClient requires a response terminal after
+`retrieve()` or a direct `exchange()` call. WebClient evidence describes a request
+declaration; subscription remains unverified.
+
+Spring HTTP Service Interfaces are compared when explicit `@ImportHttpServices` class
+registrations have a configured group base URL, or a source-visible
+`HttpServiceProxyFactory` binds an interface to a known client. Runtime URL/method
+overrides, custom builders, inherited HTTP Service mappings and package scanning retain
+coverage gaps. These additions compare methods and routes while payload conversion
+remains unresolved.
 
 JSON-body warnings report missing cascaded-validation annotations; manual guards and
 useful DTO constraints are not inferred. Scalar-collection guidance calls out element

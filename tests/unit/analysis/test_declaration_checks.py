@@ -168,6 +168,24 @@ class DeclarationTests(unittest.IsolatedAsyncioTestCase):
             "A.java": '// @EnableZuulProxy\n/* @EnableZuulServer */\nString s = "@EnableZuulProxy";\n'
         }
         self.assertFalse(declaration_facts(commented, (), {}, None)[1].witnesses)
+        route_bean = (
+            "import org.springframework.cloud.gateway.route.RouteLocator;\n"
+            "import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;\n"
+            "@Configuration class Routes {\n"
+            "  @Bean\n  public RouteLocator routes(RouteLocatorBuilder builder) {\n"
+            '    return builder.routes().route(r -> r.path("/orders").uri("lb://orders")).build();\n'
+            "  }\n}\n"
+        )
+        fact = declaration_facts({"G.java": route_bean}, (), {}, None)[1]
+        self.assertEqual([(w.line, w.kind) for w in fact.witnesses], [(4, "spring-gateway-bean")])
+        self.assertIn("route predicates", fact.coverage[0].detail)
+        for text in (
+            route_bean.replace("@Bean", "// @Bean"),
+            route_bean.replace("org.springframework.cloud.gateway", "unrelated"),
+            "/* @Bean RouteLocator routes() */ class A {}",
+        ):
+            with self.subTest(route_bean=text):
+                self.assertFalse(declaration_facts({"G.java": text}, (), {}, None)[1].witnesses)
 
     def test_malformed_ci_commands_retain_uncertainty_even_with_valid_sibling(self):
         for file, text in (

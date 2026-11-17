@@ -7,6 +7,7 @@ from orchestrator.core.analysis.contracts import contract_facts
 from orchestrator.core.application import ApplicationModel
 from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.contracts.oasdiff import compare_openapi
+from orchestrator.core.contracts.openapi_repository import swagger_gap
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.results import ValidationResult
 from orchestrator.logical_analysis.contracts.base import ContractAnalysisValidator
@@ -37,15 +38,19 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             for issue in baseline_facts.coverage
         )
         if not baseline_facts.specs:
+            # Swagger 2 baselines are a known unsupported format, not a failed acquisition.
+            failed = any(issue != swagger_gap(issue.file) for issue in baseline_facts.coverage)
             return ValidationResult(
                 validator_name=self.name,
                 check_id=self.check_id,
                 failure_reason="No owned baseline OpenAPI specifications could be compared."
+                if failed
+                else None,
+                skipped_reason=None
+                if failed
+                else "Baseline has no supported OpenAPI 3 specs; compatibility was not checked."
                 if baseline_coverage
-                else None,
-                skipped_reason="Baseline checkout has no existing OpenAPI specs; compatibility was not checked."
-                if not baseline_coverage
-                else None,
+                else "Baseline checkout has no existing OpenAPI specs; compatibility was not checked.",
                 coverage=(*baseline_coverage, *current_facts.coverage),
             )
         declared_services = {document.service for document in model.contracts}

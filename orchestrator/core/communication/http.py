@@ -69,6 +69,7 @@ class RestOperation:
     receiver: HttpReceiverKind = HttpReceiverKind.UNKNOWN
     response_media: tuple[str, ...] | None = None
     path_uncertain: bool = False
+    method_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -695,6 +696,51 @@ def _literal_uri_substitution(call: JavaHttpCall, value: str) -> str | None:
     return re.sub(r"\{[A-Za-z_][A-Za-z_0-9]*\}", lambda _: next(substitutions), value)
 
 
+_FLUENT_RECEIVERS = {HttpReceiverKind.WEBCLIENT, HttpReceiverKind.RESTCLIENT}
+_METHOD_ONLY_RECEIVERS = _FLUENT_RECEIVERS | {HttpReceiverKind.HTTP_SERVICE}
+SEGMENT_TEMPLATE = re.compile(r"\{[\w.-]+\}")
+
+
+def _fluent_url(value: str | None) -> tuple[str, str | None]:
+    if not value or "${" in value or "#{" in value:
+        return "", None
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+        if not parsed.hostname or "{" in parsed.netloc or "}" in parsed.netloc or port == 0:
+            return "", None
+    except ValueError:
+        return "", None
+    path = parsed.path or "/"
+    if any(
+        "{" in part or "}" in part
+        for part in path.split("/")
+        if not SEGMENT_TEMPLATE.fullmatch(part)
+    ):
+        return value, None
+    return value, path
+
+
+def _http_service_url(candidate: JavaHttpCall, config: dict[str, str]) -> tuple[str, str | None]:
+    service = candidate.service_route
+    if service is None or service.route is None:
+        return "", None
+    route = service.route
+    base = candidate.destination
+    if service.group is not None:
+        if not re.fullmatch(r"[\w.-]+", service.group) or configuration_barrier(config):
+            return "", None
+        base = expand(config, config.get(f"spring.http.serviceclient.{service.group}.base-url", ""))
+    if base is None or any(c.isspace() for c in route + base) or route.startswith("//"):
+        return "", None
+    if re.match(r"https?://", route):
+        return _fluent_url(route)
+    if ":" in route or not re.fullmatch(r"https?://[^/\s?#{}]+(?:/[^?#{}]*)?", base):
+        return "", None
+    value = base.rstrip("/") + "/" + route.lstrip("/") if route else base
+    return _fluent_url(value)
+
+
 def _programmatic_calls(
     candidates: tuple[JavaHttpCall, ...],
     source: str,
@@ -704,29 +750,47 @@ def _programmatic_calls(
     operations: list[RestOperation] = []
     clients: list[HttpClientBinding] = []
     coverage: list[CoverageIssue] = []
-    sites = Counter(c.line for c in candidates)
+    sites = Counter(c.line for c in candidates if c.receiver is not HttpReceiverKind.HTTP_SERVICE)
     for candidate in candidates:
-        if (
-            candidate.name in {"retrieve", "exchangeToMono", "exchangeToFlux"}
-            and candidate.receiver is HttpReceiverKind.WEBCLIENT
-        ):
-            value = candidate.destination or ""
-            if "${" in value or "#{" in value or sites[candidate.line] != 1:
-                value = ""
+        if candidate.receiver in _METHOD_ONLY_RECEIVERS:
+            is_service = candidate.receiver is HttpReceiverKind.HTTP_SERVICE
+            if is_service:
+                value, path = _http_service_url(candidate, resolver.configs[source])
+                check_id = "http-service-interface"
+                detail = "Source registers a Spring HTTP Service proxy; invocation reachability is unknown."
+                payload_gap = "Spring HTTP Service payload conversion and invocation arguments remain unresolved."
+            else:
+                value, path = _fluent_url(
+                    candidate.destination if sites[candidate.line] == 1 else None
+                )
+                check_id = candidate.receiver.value + "-" + candidate.name
+                reactive = candidate.receiver is HttpReceiverKind.WEBCLIENT
+                client_name = "WebClient" if reactive else "RestClient"
+                detail = f"Qualified source {client_name} request; execution and payload conversion remain unverified."
+                payload_gap = (
+                    "Qualified reactive WebClient request; reactive response, subscription and payload semantics remain unsupported."
+                    if reactive
+                    else "Qualified RestClient request; request and response payload semantics remain unsupported."
+                )
             destination = resolver.resolve(source, value) if value else None
+            status = (
+                resolver.destination_kind(source, value, destination)
+                if is_service and value
+                else DestinationKind.INTERNAL
+                if destination is not None
+                else DestinationKind.UNKNOWN
+            )
             clients.append(
                 HttpClientBinding(
                     source,
                     destination,
                     relative.as_posix(),
                     candidate.line,
-                    "webclient-" + candidate.name,
+                    check_id,
                     candidate.column,
-                    destination_kind=DestinationKind.INTERNAL
-                    if destination is not None
-                    else DestinationKind.UNKNOWN,
-                    resolution_detail="Qualified source WebClient request; subscription and reactive conversion remain unverified.",
-                    receiver=HttpReceiverKind.WEBCLIENT,
+                    destination_kind=status,
+                    resolution_detail=detail,
+                    receiver=candidate.receiver,
                 )
             )
             coverage.append(
@@ -734,9 +798,29 @@ def _programmatic_calls(
                     CoverageReason.UNSUPPORTED,
                     relative.as_posix(),
                     candidate.line,
-                    "Qualified reactive WebClient request destination retained; reactive response, subscription and payload semantics remain unsupported.",
+                    payload_gap,
                     column=candidate.column,
                     call_name=candidate.name,
+                )
+            )
+            operations.append(
+                _bind_contract(
+                    RestOperation(
+                        source,
+                        destination,
+                        relative.as_posix(),
+                        candidate.line,
+                        candidate.method or "*",
+                        path,
+                        response_kind=JavaResponseKind.CALL,
+                        column=candidate.column,
+                        call_name=candidate.name,
+                        receiver=candidate.receiver,
+                        path_uncertain=path is not None and "{" in path,
+                        method_only=True,
+                    ),
+                    resolver,
+                    value,
                 )
             )
             continue
@@ -781,6 +865,8 @@ def _programmatic_calls(
             )
         )
     for candidate in candidates:
+        if candidate.receiver in _METHOD_ONLY_RECEIVERS:
+            continue
         if (
             candidate.name == "exchange"
             and candidate.method is None
@@ -977,7 +1063,9 @@ def extract_rest(
         if cache is not None and cache.target == target
         else None,
     )
-    sites = Counter((c.file, c.line) for c in java.http_calls)
+    sites = Counter(
+        (c.file, c.line) for c in java.http_calls if c.receiver is not HttpReceiverKind.HTTP_SERVICE
+    )
     witnesses = []
     for call in (
         replace(original, destination=evidence.value)
@@ -989,22 +1077,19 @@ def extract_rest(
         if (
             source is None
             or sites[call.file, call.line] != 1
-            or call.receiver not in {HttpReceiverKind.SUPPORTED, HttpReceiverKind.WEBCLIENT}
+            or call.receiver not in _FLUENT_RECEIVERS | {HttpReceiverKind.SUPPORTED}
             or call.name
             not in {"getForObject", "exchange", "retrieve", "exchangeToMono", "exchangeToFlux"}
             or not call.arguments
-            and not call.name.startswith(("retrieve", "exchangeTo"))
+            and call.receiver not in _FLUENT_RECEIVERS
         ):
             continue
         value = call.destination or (
             literal_destination(call.arguments[0]) if call.arguments else None
         )
-        if (
-            value is not None
-            and ("${" in value or "#{" in value)
-            and call.name in {"retrieve", "exchangeToMono", "exchangeToFlux"}
-        ):
-            value = None
+        if call.receiver in _FLUENT_RECEIVERS:
+            value, _ = _fluent_url(value)
+            value = value or None
         destination = resolver.resolve(source, value) if value is not None else None
         if destination is not None and value is not None:
             witnesses.append(
@@ -1030,16 +1115,25 @@ def extract_rest(
 def verify_destinations(
     target: Path, services: tuple[Service, ...], rest: RestExtraction, *, cache: ExtractionCache
 ) -> None:
-    reactive = {
-        (b.source, b.file, b.line, b.column, b.check_id.removeprefix("webclient-"), b.destination)
+    fluent_bindings = {
+        (
+            b.source,
+            b.file,
+            b.line,
+            b.column,
+            b.check_id.removeprefix(b.receiver.value + "-"),
+            b.destination,
+        )
         for b in rest.clients
-        if b.check_id.startswith("webclient-") and b.destination is not None
+        if b.receiver in _FLUENT_RECEIVERS
+        and b.check_id.startswith(b.receiver.value + "-")
+        and b.destination is not None
     }
-    if reactive - {
+    if fluent_bindings - {
         (w.source, w.file, w.line, w.column, w.name, w.destination)
         for w in rest.destination_witnesses
     }:
-        raise ValueError("Prepared WebClient binding lacks a source destination witness")
+        raise ValueError("Prepared fluent HTTP binding lacks a source destination witness")
     if not rest.destination_witnesses:
         return
     from orchestrator.core.java.extraction import source_witness_facts
@@ -1068,9 +1162,9 @@ def verify_destinations(
             if b.check_id == "rest-exchange" and b.receiver is HttpReceiverKind.SUPPORTED
         }
         | {
-            (b.source, b.file, b.line, b.column, b.check_id.removeprefix("webclient-"))
+            (b.source, b.file, b.line, b.column, b.check_id.removeprefix(b.receiver.value + "-"))
             for b in rest.clients
-            if b.check_id.startswith("webclient-") and b.receiver is HttpReceiverKind.WEBCLIENT
+            if b.receiver in _FLUENT_RECEIVERS and b.check_id.startswith(b.receiver.value + "-")
         }
     )
     for witness in rest.destination_witnesses:
@@ -1098,27 +1192,23 @@ def verify_destinations(
             .decode("utf-16-le")
         )
         start = sum(len(line) for line in lines[: witness.line - 1]) + len(prefix)
-        source_line = _QUOTED.sub(lambda m: " " * len(m[0]), lines[witness.line - 1])
-        if (
-            len(
-                re.findall(
-                    r"\b(?:retrieve|exchangeToMono|exchangeToFlux)\s*\("
-                    if witness.name in {"retrieve", "exchangeToMono", "exchangeToFlux"}
-                    else r"\b(?:getForObject|getForEntity|postForObject|postForEntity|put|delete|headForHeaders|optionsForAllow|exchange|execute|patchForObject|retrieve|bodyToMono|bodyToFlux)\s*\(",
-                    source_line,
-                )
-            )
-            != 1
-        ):
-            raise ValueError("Prepared destination witness has ambiguous same-line HTTP sites")
-        candidate = re.match(re.escape(witness.name) + r"\s*\(", text[start:])
-        args = _arguments(text, start + candidate.end()) if candidate else None
         matching = [
             c
             for c in facts.http_calls
             if (c.file, c.line, c.column, c.name)
             == (witness.file, witness.line, witness.column, witness.name)
         ]
+        fluent = len(matching) == 1 and matching[0].receiver in _FLUENT_RECEIVERS
+        source_line = _QUOTED.sub(lambda m: " " * len(m[0]), lines[witness.line - 1])
+        names = (
+            r"\b(?:retrieve|exchange|exchangeToMono|exchangeToFlux)\s*\("
+            if fluent
+            else r"\b(?:getForObject|getForEntity|postForObject|postForEntity|put|delete|headForHeaders|optionsForAllow|exchange|execute|patchForObject|retrieve|bodyToMono|bodyToFlux)\s*\("
+        )
+        if len(re.findall(names, source_line)) != 1:
+            raise ValueError("Prepared destination witness has ambiguous same-line HTTP sites")
+        candidate = re.match(re.escape(witness.name) + r"\s*\(", text[start:])
+        args = _arguments(text, start + candidate.end()) if candidate else None
         values = (
             tuple(d.value for d in matching[0].destinations if d.kind == "proven")
             or (
@@ -1218,6 +1308,15 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
             )
         )
     for operation in rest.operations:
+        if operation.method_only and operation.receiver in _METHOD_ONLY_RECEIVERS:
+            if (
+                receiver(
+                    operation.file, operation.line, operation.column, operation.call_name or ""
+                )
+                is operation.receiver
+            ):
+                operations.append(operation)
+            continue
         if (
             operation.response_kind is JavaResponseKind.DECLARATION
             and (operation.file, operation.line, operation.column) not in declared_identities

@@ -519,6 +519,19 @@ class EvolutionAvailabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.skipped_reason)
         self.assertEqual(result.coverage[0].file, gap.file)
 
+    async def test_swagger_two_only_baseline_skips_instead_of_failing(self):
+        from orchestrator.core.contracts.openapi_repository import swagger_gap
+        from orchestrator.core.results import AnalysisStatus
+        from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
+
+        legacy = swagger_gap("old/swagger.json")
+        result = await OpenApiDiffValidator().validate(
+            application_model(baseline_present=True, baseline_contract_coverage=(legacy,))
+        )
+        self.assertIs(result.status, AnalysisStatus.SKIPPED)
+        self.assertIsNone(result.failure_reason)
+        self.assertIn("Swagger", result.coverage[0].detail)
+
 
 class CaptureAvailabilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_capture_gaps_keep_available_facts_and_block_candidate_or_baseline(self):

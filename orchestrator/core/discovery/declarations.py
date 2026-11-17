@@ -280,12 +280,30 @@ def declaration_facts(
                     )
                 )
     for file, text in sorted(files.items()):
+        if PurePosixPath(file).suffix not in {".java", ".kt"}:
+            continue
         # Spring Cloud Netflix Zuul: the annotation makes the application a routing proxy.
-        if PurePosixPath(file).suffix in {".java", ".kt"} and "EnableZuul" in text:
+        if "EnableZuul" in text:
             code = _LITERALS_AND_COMMENTS.sub(_mask, text)
             if match := re.search(r"@(?:[\w.]+\.)?EnableZuul(?:Proxy|Server)\b", code):
                 line = code.count("\n", 0, match.start()) + 1
                 witnesses.append(DeclarationWitness(file, line, "zuul-gateway"))
+        # Spring Cloud Gateway routes declared in Java: a @Bean returning a RouteLocator.
+        if "RouteLocator" in text:
+            code = _LITERALS_AND_COMMENTS.sub(_mask, text)
+            if "org.springframework.cloud.gateway" in code and (
+                match := re.search(
+                    r"@(?:[\w.]+\.)?Bean\b[^;{}]*?\b(?:[\w.]+\.)?RouteLocator\s+\w+\s*\(", code
+                )
+            ):
+                line = code.count("\n", 0, match.start()) + 1
+                witnesses.append(DeclarationWitness(file, line, "spring-gateway-bean"))
+                coverage.append(
+                    _gap(
+                        file,
+                        "Spring Gateway RouteLocator bean declaration only; route predicates and destinations are not modeled.",
+                    )
+                )
     for file, text in sorted(files.items()):
         if PurePosixPath(file).suffix == ".conf" and re.search(r"(?m)^\s*include\s+", text):
             coverage.append(
