@@ -39,7 +39,7 @@ class UnsupportedOpenApiVersion(ValueError):
     """A well-formed Swagger/OpenAPI 2 document; recorded as a scoped gap, not a failed scan."""
 
 
-def _swagger_gap(relative: str) -> CoverageIssue:
+def swagger_gap(relative: str) -> CoverageIssue:
     return CoverageIssue(
         CoverageReason.UNSUPPORTED,
         relative,
@@ -173,7 +173,7 @@ class OpenApiSpecRepository:
             try:
                 data = _document(path, directory)
             except UnsupportedOpenApiVersion:
-                coverage.append(_swagger_gap(rel.as_posix()))
+                coverage.append(swagger_gap(rel.as_posix()))
                 continue
             if service is None:
                 coverage.append(
@@ -197,7 +197,7 @@ class OpenApiSpecRepository:
             try:
                 specs[key] = _document(path, directory)
             except UnsupportedOpenApiVersion:
-                coverage.append(_swagger_gap(relative))
+                coverage.append(swagger_gap(relative))
                 continue
             paths[key] = (relative,)
         self.coverage = tuple(coverage)
