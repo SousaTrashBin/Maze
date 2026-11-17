@@ -10,7 +10,8 @@ concurrency:
   cancel-in-progress: true
 defaults:
   run:
-    shell: bash
+    # Shared host lock: an energy measurement on this PC holds it exclusively.
+    shell: flock -s /run/lock/maze-host.lock bash --noprofile --norc -eo pipefail {0}
 jobs:
   checks:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
