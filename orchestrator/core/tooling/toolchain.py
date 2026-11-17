@@ -70,6 +70,7 @@ def _validated_tool(name: str) -> ValidatedTool:
             return ValidatedTool(
                 (
                     installation["java"],
+                    *JVM_OUTPUT_TO_STDERR,
                     "-cp",
                     os.pathsep.join(
                         (
@@ -101,6 +102,7 @@ def _validated_tool(name: str) -> ValidatedTool:
             return ValidatedTool(
                 (
                     installation["java"],
+                    *JVM_OUTPUT_TO_STDERR,
                     "-cp",
                     os.pathsep.join(
                         (
@@ -125,6 +127,11 @@ def _validated_tool(name: str) -> ValidatedTool:
         raise ScanError(
             f"Pinned {name} installation unavailable or stale; run make setup-tools."
         ) from exc
+
+
+# JVM unified logging and VM warnings go to stdout by default; a warning such as a failed thread
+# start under load would corrupt the analyzers' JSON results, so both are sent to stderr.
+JVM_OUTPUT_TO_STDERR = ("-Xlog:disable", "-Xlog:all=warning:stderr", "-XX:+DisplayVMOutputToStderr")
 
 
 def tool_command(name: str) -> tuple[str, ...]:

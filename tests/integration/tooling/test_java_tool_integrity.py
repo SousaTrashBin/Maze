@@ -7,9 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from orchestrator.core.tooling import toolchain
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.java_helpers import JAVA_HELPERS
-from orchestrator.core.tooling.toolchain import ROOT, TOOLS, tool_command
+from orchestrator.core.tooling.toolchain import ROOT, TOOLS, run_tool_batch, tool_command
 
 
 class JavaToolIntegrityTests(unittest.TestCase):
@@ -33,7 +34,7 @@ class JavaToolIntegrityTests(unittest.TestCase):
                 ):
                     command = tool_command(helper.name)
                     self.assertEqual(command[-1], helper.entry_point)
-                    self.assertIn(str(helper.classes(tools)), command[2])
+                    self.assertIn(str(helper.classes(tools)), command[command.index("-cp") + 1])
                     # Extracted module edits/additions/deletions all require recompilation.
                     source = helper.sources(root)[1]
                     source_bytes = source.read_bytes()
@@ -79,3 +80,28 @@ class JavaToolIntegrityTests(unittest.TestCase):
                 self.assertEqual(
                     helper.class_fingerprint(TOOLS), helper.class_fingerprint(relocated / ".tools")
                 )
+
+
+class JvmOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_jvm_output_cannot_corrupt_batch_results(self):
+        # JVM output on stdout ahead of the helper's JSON (in CI a unified-log warning such as
+        # "[0.003s][warning]...") failed whole batches. PrintFlagsFinal is deterministic VM output.
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "src/main/java/sample"
+            source.mkdir(parents=True)
+            (source / "Client.java").write_text("package sample;\nclass Client {}\n")
+            noisy = "-XX:+PrintFlagsFinal"
+            with patch(
+                "orchestrator.core.tooling.toolchain.JVM_OUTPUT_TO_STDERR",
+                (*toolchain.JVM_OUTPUT_TO_STDERR, noisy),
+            ):
+                (payload,) = await run_tool_batch("javaparser", ((directory,),))
+            self.assertIsInstance(json.loads(payload), dict)
+            with (
+                patch("orchestrator.core.tooling.toolchain.JVM_OUTPUT_TO_STDERR", (noisy,)),
+                self.assertRaises(ScanError),
+            ):
+                await run_tool_batch("javaparser", ((directory,),))
+        command = tool_command("javaparser")
+        self.assertIn("-Xlog:all=warning:stderr", command)
+        self.assertLess(command.index("-XX:+DisplayVMOutputToStderr"), command.index("-cp"))
