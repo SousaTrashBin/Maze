@@ -64,6 +64,7 @@ public final class JavaFactsAnalyzer {
       MessagingExtractor.messaging(unit, file, facts.messages);
       HttpDeclarationExtractor.extract(unit, file, facts, inputs, List.copyOf(units.values()));
       HttpCallExtractor.extract(unit, file, facts, List.copyOf(units.values()));
+      HttpServiceInterfaceExtractor.extract(unit, file, facts);
       GrpcCallExtractor.extract(unit, file, facts, sourceClasses);
       GrpcBindingExtractor.extract(unit, file, facts, sourceClasses);
       DtoExtractor.extract(unit, file, facts);

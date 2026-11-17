@@ -158,6 +158,8 @@ def operation_consumers(
     pattern = re.compile("^" + re.escape(canonical).replace(r"\{\}", "[^/]+") + "$")
     matches: set[OperationConsumer] = set()
     for call in operations:
+        if call.method_only:
+            continue
         owner = call.contract_owner if call.contract_owner is not None else call.destination
         effective = call.contract_path if call.contract_owner is not None else call.path
         candidate = _canonical(effective) if effective is not None else None

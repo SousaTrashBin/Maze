@@ -193,11 +193,13 @@ async def extract_topology(
                 binding.check_id,
                 CommunicationKind.REACTIVE_HTTP
                 if binding.check_id.startswith("webclient-")
+                else CommunicationKind.SYNCHRONOUS_HTTP
+                if binding.check_id.startswith("restclient-")
                 else CommunicationKind.UNKNOWN,
             )
         )
     for operation in rest.operations:
-        if operation.response_kind is JavaResponseKind.CALL:
+        if operation.response_kind is JavaResponseKind.CALL and not operation.method_only:
             calls.append(
                 ServiceCall(
                     operation.source,

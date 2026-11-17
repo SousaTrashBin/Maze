@@ -33,6 +33,7 @@ class ChattyCallsValidator(BaseValidator):
             if operation.response_kind is JavaResponseKind.CALL and operation.receiver in {
                 HttpReceiverKind.SUPPORTED,
                 HttpReceiverKind.WEBCLIENT,
+                HttpReceiverKind.RESTCLIENT,
             }:
                 call_index[
                     (operation.file, operation.line, operation.column, operation.call_name)

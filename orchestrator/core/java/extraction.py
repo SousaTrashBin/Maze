@@ -289,7 +289,8 @@ def verify_http_receivers(
     supported = {
         (c.file, c.line, c.column, c.name)
         for c in facts.http_calls
-        if c.receiver in {HttpReceiverKind.SUPPORTED, HttpReceiverKind.WEBCLIENT}
+        if c.receiver
+        in {HttpReceiverKind.SUPPORTED, HttpReceiverKind.WEBCLIENT, HttpReceiverKind.RESTCLIENT}
         and counts[c.file, c.line] == 1
     }
     if any((w.file, w.line, w.column, w.name) not in supported for w in rest.destination_witnesses):

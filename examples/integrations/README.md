@@ -103,6 +103,20 @@ local provider's declared operations. Ambiguous source roles or configuration re
 replica comparisons and coverage limits. Buf payload and baseline compatibility
 comparisons are separate.
 
+REST method comparison covers RestTemplate, OpenFeign, injected Quarkus REST clients,
+and source-qualified Spring RestClient/WebClient request chains. For fluent clients,
+MAZE compares GET, POST, PUT, PATCH and DELETE from complete literal URLs or
+identifiable URI template segments. RestClient requires a response terminal after
+`retrieve()` or a direct `exchange()` call. WebClient evidence describes a request
+declaration; subscription remains unverified.
+
+Spring HTTP Service Interfaces are compared when explicit `@ImportHttpServices` class
+registrations have a configured group base URL, or a source-visible
+`HttpServiceProxyFactory` binds an interface to a known client. Runtime URL/method
+overrides, custom builders, inherited HTTP Service mappings and package scanning retain
+coverage gaps. These additions compare methods and routes while payload conversion
+remains unresolved.
+
 JSON-body warnings report missing cascaded-validation annotations; manual guards and
 useful DTO constraints are not inferred. Scalar-collection guidance calls out element
 and size constraints separately. OpenAPI-tooling absence applies to application

@@ -46,6 +46,10 @@ final class FactDocument {
   enum HttpReceiverKind {
     @SerializedName("webclient")
     WEBCLIENT,
+    @SerializedName("restclient")
+    RESTCLIENT,
+    @SerializedName("http_service")
+    HTTP_SERVICE,
     @SerializedName("supported")
     SUPPORTED,
     @SerializedName("other")
@@ -139,7 +143,10 @@ final class FactDocument {
       String destination,
       String method,
       List<HttpDestination> destinations,
-      @SerializedName("default_uri_handler") boolean defaultUriHandler) {}
+      @SerializedName("default_uri_handler") boolean defaultUriHandler,
+      @SerializedName("service_route") HttpServiceRoute serviceRoute) {}
+
+  record HttpServiceRoute(String group, String route) {}
 
   record SourceMethod(
       String file,
