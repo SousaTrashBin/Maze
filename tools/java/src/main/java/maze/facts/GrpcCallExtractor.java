@@ -122,7 +122,7 @@ final class GrpcCallExtractor {
             .contains(unit.substring(split + 1));
   }
 
-  private static Node declaration(Expression expression) {
+  static Node declaration(Expression expression) {
     try {
       Node value = expression.isNameExpr() ? expression.asNameExpr().resolve().toAst().orElse(null)
           : expression.isFieldAccessExpr() ? expression.asFieldAccessExpr().resolve().toAst().orElse(null) : null;
@@ -156,7 +156,7 @@ final class GrpcCallExtractor {
     return null;
   }
 
-  private static String qualified(Node node, String spelling, Set<String> classes) {
+  static String qualified(Node node, String spelling, Set<String> classes) {
     if (!spelling.matches("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*")) return null;
     var unit = node.findCompilationUnit().orElseThrow();
     String first = spelling.split("\\.")[0];

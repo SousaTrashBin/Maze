@@ -2,7 +2,7 @@
 
 import hashlib
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -76,6 +76,15 @@ IGNORED_SUFFIXES = frozenset(
 )
 
 
+def layout_parts(parts: Sequence[str]) -> tuple[str, ...]:
+    """Folders that describe project layout; below src/<set>/<language> they are package names."""
+    parts = tuple(parts)
+    for index, part in enumerate(parts):
+        if part == "src":
+            return parts[: index + 3]
+    return parts
+
+
 @dataclass(frozen=True, slots=True)
 class CapturedInputs:
     files: Mapping[str, bytes]
@@ -97,12 +106,16 @@ def _inventory(root: Path) -> dict[str, tuple[int, int, int, int, int]]:
     result = {}
     for directory, children, names in root.walk():
         relative = directory.relative_to(root).as_posix()
+        parts = directory.relative_to(root).parts
         children[:] = sorted(
             name
             for name in children
             if (relative == "." and name == ".github")
             or (relative == ".github" and name == "workflows")
-            or (relative not in {".github", ".github/workflows"} and name not in IGNORED)
+            or (
+                relative not in {".github", ".github/workflows"}
+                and not (name in IGNORED and len(layout_parts((*parts, name))) > len(parts))
+            )
         )
         for name in (*children, *names):
             path = directory / name

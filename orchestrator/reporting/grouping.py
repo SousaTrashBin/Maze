@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from orchestrator.core.analysis.checks import LogicalCheckId
-from orchestrator.core.presentation import ReportEntity
+from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import AnalysisReport, Severity, Violation
 from orchestrator.core.rules import RuleId, rule_definition
 
@@ -55,6 +55,25 @@ def _destination_site(finding: Violation) -> tuple[str, str, str, str]:
     return (finding.file, str(finding.line_number), identity[2], identity[4])
 
 
+def _replica_method_group(evidence: FindingPresentation) -> tuple[str, ...]:
+    labels = ("RPC service", "Reference service", "Compared service", "RPC method", "Comparison")
+    values = []
+    for label in labels:
+        matches = {entity.value for entity in evidence.entities if entity.label == label}
+        if len(matches) != 1 or not (value := next(iter(matches))):
+            return ()
+        values.append(value)
+    rpc, reference, compared, method, comparison = values
+    if comparison != "replica; client/server roles unresolved" or evidence.identity != (
+        "replica",
+        reference,
+        compared,
+        method,
+    ):
+        return ()
+    return ("overview-grpc-method", rpc, reference, compared)
+
+
 def issue_groups(report: AnalysisReport, *, overview: bool = False) -> tuple[IssueGroup, ...]:
     """Only explicitly structured identities may combine findings.
 
@@ -82,6 +101,28 @@ def issue_groups(report: AnalysisReport, *, overview: bool = False) -> tuple[Iss
             )
             if overview and evidence and evidence.identity:
                 if (
+                    result.check_id == LogicalCheckId.GRPC_COMPATIBILITY
+                    and finding.rule_id == RuleId.GRPC_METHOD
+                    and (replica := _replica_method_group(evidence))
+                ):
+                    identity = replica
+                elif (
+                    result.check_id == LogicalCheckId.REST_COMPATIBILITY
+                    and len(evidence.identity) == 6
+                    and ReportEntity("Evidence", "conditional destination/path candidate")
+                    in evidence.entities
+                    and len(sites := [e.value for e in evidence.entities if e.label == "Call site"])
+                    == 1
+                    and not sites[0].endswith(":0")
+                ):
+                    identity = (
+                        "overview-rest-candidate",
+                        evidence.identity[0],
+                        sites[0],
+                        evidence.identity[2],
+                        evidence.category,
+                    )
+                elif (
                     result.check_id == LogicalCheckId.HARDCODED_ENDPOINTS
                     and len(evidence.identity) == 5
                 ):

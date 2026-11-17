@@ -1,5 +1,7 @@
 """Offline protobuf descriptor snapshots and compatibility via the pinned Buf CLI."""
 
+from __future__ import annotations
+
 import json
 import tempfile
 from dataclasses import dataclass
@@ -9,7 +11,7 @@ from typing import Any
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.diagnostics import buf_message
-from orchestrator.core.discovery.services import IGNORED, Service, discover_services, owner
+from orchestrator.core.discovery.services import Service, discover_services, ignored, owner
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId, external_rule_id
@@ -33,6 +35,25 @@ class BufFacts:
     images: tuple[ProtoImage, ...] = ()
     baseline_images: tuple[ProtoImage, ...] = ()
     coverage: tuple[CoverageIssue, ...] = ()
+    source_bindings: tuple[RpcSourceBinding, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RpcRequiredMethod:
+    name: str
+    file: str
+    line: int
+    column: int
+
+
+@dataclass(frozen=True, slots=True)
+class RpcSourceBinding:
+    consumer: str
+    provider: str
+    rpc_service: str
+    required: tuple[RpcRequiredMethod, ...]
+    provider_file: str
+    provider_line: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,7 +155,12 @@ def _method_removals(
                 line_number=0,
                 line_content=method.identity,
                 rule_id=RuleId.GRPC_METHOD,
-                issue=f"RPC method {method.identity} is absent from {right.service}'s compared contract.",
+                issue=(
+                    "gRPC replica contract disagreement; client/server roles unresolved: "
+                    if severity is Severity.WARNING
+                    else ""
+                )
+                + f"RPC method {method.identity} is absent from {right.service}'s compared contract.",
                 details=(
                     f"Reference contract: {left.service}; declaration: {method.file}",
                     f"Compared contracts: {', '.join(right.files)}",
@@ -150,13 +176,26 @@ def _method_removals(
                         right.service,
                         method.identity,
                     ),
-                    title="gRPC method missing from compared contract",
+                    title="gRPC replica contract disagreement (client/server roles unresolved)"
+                    if severity is Severity.WARNING
+                    else "gRPC method missing from compared contract",
                     category="RPC method availability",
                     entities=(
                         ReportEntity("Reference service", left.service),
                         ReportEntity("Compared service", right.service),
+                        *(
+                            (ReportEntity("RPC service", method.rpc_service),)
+                            if severity is Severity.WARNING
+                            else ()
+                        ),
                         ReportEntity("RPC method", method.identity),
                         ReportEntity("Reference declaration", method.file),
+                        ReportEntity(
+                            "Comparison",
+                            "replica; client/server roles unresolved"
+                            if severity is Severity.WARNING
+                            else "baseline → current",
+                        ),
                         ReportEntity("Compared contracts", ", ".join(right.files)),
                     ),
                 ),
@@ -208,7 +247,7 @@ async def extract_buf(target: Path, inventory: tuple[Service, ...] | None = None
     coverage = []
     for path in sorted(target.rglob("*.proto")):
         relative = path.relative_to(target)
-        if any(part in IGNORED or part.startswith(".") for part in relative.parts):
+        if ignored(relative.parts):
             continue
         service_name = owner(relative.as_posix(), inventory)
         if service_name is None:
@@ -278,9 +317,16 @@ async def extract_buf(target: Path, inventory: tuple[Service, ...] | None = None
 
 
 async def _compare(
-    left: ProtoImage, right: ProtoImage, identity: str, *, severity: Severity
+    left: ProtoImage,
+    right: ProtoImage,
+    identity: str,
+    *,
+    severity: Severity,
+    source_bound: bool = False,
 ) -> tuple[Violation, ...]:
-    availability = _method_removals(left, right, identity, severity=severity)
+    availability = (
+        () if source_bound else _method_removals(left, right, identity, severity=severity)
+    )
     with tempfile.TemporaryDirectory(prefix="maze-buf-diff-") as directory:
         root = Path(directory)
         base = root / "base.json"
@@ -302,6 +348,11 @@ async def _compare(
                 "--output",
                 str(output_file),
             )
+        role_note = (
+            "; source roles qualified for operation availability only"
+            if source_bound
+            else "; client/server roles unresolved"
+        )
         raw = await run_tool(
             "buf",
             "breaking",
@@ -336,11 +387,16 @@ async def _compare(
                     file=location,
                     line_number=line,
                     line_content="",
-                    issue=f"gRPC schema mismatch: {buf_message(row['message'])}",
+                    issue=(
+                        f"gRPC replica contract disagreement{role_note}: "
+                        if severity is Severity.WARNING
+                        else "gRPC schema mismatch: "
+                    )
+                    + buf_message(row["message"]),
                     details=(
                         f"RPC service: {identity}",
                         f"Schema comparison: {right.service} against reference {left.service}",
-                        "Replica comparison; client/server roles are unresolved."
+                        f"Replica comparison{role_note}."
                         if severity is Severity.WARNING
                         else "Baseline comparison; the declared compatibility policy is violated.",
                     ),
@@ -362,7 +418,9 @@ async def _compare(
                         # Buf's structured row identifies a service/file, but not
                         # an RPC method. Keep operation rules as singletons rather
                         # than parsing prose and conflating different methods.
-                        title="gRPC contract disagreement"
+                        title=f"gRPC replica contract disagreement{role_note}"
+                        if severity is Severity.WARNING
+                        else "gRPC contract disagreement"
                         if not row["type"].startswith("RPC_")
                         else "gRPC operation disagreement (operation identity unavailable)",
                         category=row["type"],
@@ -375,7 +433,7 @@ async def _compare(
                             ReportEntity("Diagnostic location", location),
                             ReportEntity(
                                 "Comparison",
-                                "replica; client/server roles unresolved"
+                                f"replica{role_note}"
                                 if severity is Severity.WARNING
                                 else "baseline → current",
                             ),
@@ -384,6 +442,45 @@ async def _compare(
                 )
             )
         return (*availability, *findings)
+
+
+def _required_method_missing(
+    binding: RpcSourceBinding,
+    method: RpcRequiredMethod,
+    provider: ProtoImage,
+) -> Violation:
+    identity = f"{binding.rpc_service}/{method.name}"
+    return Violation(
+        severity=Severity.WARNING,
+        file=method.file,
+        line_number=method.line,
+        line_content=identity,
+        rule_id=RuleId.GRPC_METHOD,
+        issue=f"Source-bound gRPC call requires {identity}, absent from {binding.provider}'s declared contract.",
+        details=(
+            f"Direct client call: {method.file}:{method.line}:{method.column}",
+            f"Provider declaration: {binding.provider_file}:{binding.provider_line}",
+            f"Compared contracts: {', '.join(provider.files)}",
+            "Source declarations and selected configuration establish this binding; runtime availability and invocation are unverified.",
+            "Operation availability comparison; not a WIRE_JSON encoding finding.",
+        ),
+        presentation=FindingPresentation(
+            identity=("source-bound", binding.consumer, binding.provider, identity),
+            title="Source-called gRPC method missing from provider contract",
+            category="RPC method availability",
+            entities=(
+                ReportEntity("Consumer", binding.consumer),
+                ReportEntity("Producer", binding.provider),
+                ReportEntity("RPC method", identity),
+                ReportEntity("RPC service", binding.rpc_service),
+                ReportEntity("Client call", f"{method.file}:{method.line}:{method.column}"),
+                ReportEntity(
+                    "Provider declaration", f"{binding.provider_file}:{binding.provider_line}"
+                ),
+                ReportEntity("Comparison", "source-bound client → provider"),
+            ),
+        ),
+    )
 
 
 async def compare_buf(
@@ -403,8 +500,26 @@ async def compare_buf(
             if left.service == right.service:
                 continue
             compared += 1
-            findings.extend(await _compare(left, right, identity, severity=Severity.WARNING))
-            findings.extend(await _compare(right, left, identity, severity=Severity.WARNING))
+            bindings = [
+                binding
+                for binding in facts.source_bindings
+                if binding.rpc_service == identity
+                and {binding.consumer, binding.provider} == {left.service, right.service}
+            ]
+            bound = len({(b.consumer, b.provider) for b in bindings}) == 1
+            if bound:
+                for binding in bindings:
+                    provider = left if binding.provider == left.service else right
+                    retained = {method.name for method in _rpc_methods(provider, identity)}
+                    for method in binding.required:
+                        if method.name not in retained:
+                            findings.append(_required_method_missing(binding, method, provider))
+            findings.extend(
+                await _compare(left, right, identity, severity=Severity.WARNING, source_bound=bound)
+            )
+            findings.extend(
+                await _compare(right, left, identity, severity=Severity.WARNING, source_bound=bound)
+            )
     current = {image.service: image for image in facts.images}
     for previous in facts.baseline_images:
         revision = current.get(previous.service)

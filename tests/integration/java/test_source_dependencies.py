@@ -130,3 +130,33 @@ class SourceDependencyTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(
                 any(d.file.split("/")[0] in {"left", "right", "base"} for d in facts.dtos)
             )
+
+    async def test_no_owned_java_skips_worker_but_preserves_mixed_service_facts(self):
+        from unittest.mock import patch
+
+        from orchestrator.core.discovery.services import Service
+        from orchestrator.core.java.models import JavaFacts
+        from orchestrator.core.tooling.toolchain import run_tool_batch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "scripts").mkdir()
+            (root / "scripts/main.py").write_text("print('unsupported provider')")
+            scripts = Service("scripts", "scripts")
+            with patch(
+                "orchestrator.core.java.extraction.run_tool_batch",
+                side_effect=AssertionError("No Java work exists"),
+            ):
+                facts = await extract_java(root, (scripts,))
+            self.assertEqual(facts, JavaFacts())
+            java = root / "app/src/main/java"
+            java.mkdir(parents=True)
+            (java / "Item.java").write_text("public class Item { public String name; }")
+            app = Service("app", "app")
+            expected = await extract_java(root, (app,))
+            with patch(
+                "orchestrator.core.java.extraction.run_tool_batch", wraps=run_tool_batch
+            ) as batch:
+                actual = await extract_java(root, (scripts, app))
+            self.assertEqual(actual, expected)
+            self.assertEqual(len(batch.call_args.args[1]), 1)

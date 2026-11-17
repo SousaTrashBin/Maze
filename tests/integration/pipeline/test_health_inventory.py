@@ -55,7 +55,7 @@ class HealthInventoryTests(unittest.IsolatedAsyncioTestCase):
                 "SECRET_CANARY", str(enabled_result.to_dict()) + str(disabled_result.to_dict())
             )
             assert report.analysis is not None
-            self.assertEqual(len(report.analysis.results), 21)
+            self.assertEqual(len(report.analysis.results), 22)
 
     async def test_selected_kubernetes_probes_do_not_borrow_sidecar_or_image_health(self):
         with tempfile.TemporaryDirectory() as temporary:

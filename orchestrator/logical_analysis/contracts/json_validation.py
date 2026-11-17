@@ -1,3 +1,5 @@
+import re
+
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.application import ApplicationModel
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
@@ -65,6 +67,19 @@ class JsonSchemaValidator(ContractAnalysisValidator):
                                 ReportEntity("Service", payload.service),
                                 ReportEntity("Parameter", f"{payload.type} {payload.parameter}"),
                                 ReportEntity("Declaration", f"{payload.file}:{payload.line}"),
+                                *(
+                                    (
+                                        ReportEntity(
+                                            "Body kind", "scalar collection (declared type)"
+                                        ),
+                                    )
+                                    if re.fullmatch(
+                                        r"(?:java\.util\.)?(?:List|ArrayList|Set|HashSet|Collection)"
+                                        r"\s*<\s*(?:java\.lang\.)?(?:String|Boolean|Byte|Short|Integer|Long|Float|Double|Character)\s*>",
+                                        payload.type,
+                                    )
+                                    else ()
+                                ),
                             ),
                         ),
                         issue=f"Complex JSON body parameter '{payload.parameter}' has no declared @Valid/@Validated annotation.",
@@ -77,6 +92,6 @@ class JsonSchemaValidator(ContractAnalysisValidator):
             violations=tuple(violations),
             coverage=tuple(coverage),
             notes=(
-                "JSON validation checks explicit Spring/Quarkus bodies and bounded JAX-RS entity parameters; form/model parameters and binary/scalar inputs are excluded. Media expressions retain gaps. An annotation does not prove DTO constraints or custom validation are complete.",
+                "JSON validation checks explicit Spring/Quarkus bodies and bounded JAX-RS entity parameters; form/model parameters and binary/scalar inputs are excluded. Media expressions retain gaps. Annotation absence does not prove input is unvalidated: manual guards and custom validation are not assessed. An annotation does not prove useful DTO constraints or complete validation.",
             ),
         )

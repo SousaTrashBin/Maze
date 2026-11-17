@@ -10,6 +10,8 @@ from orchestrator.core.results import AnalysisStatus, LogicalScope
 from orchestrator.logical_analysis.registry import build_validators
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 
+UNAVAILABLE_REASON = "No static analyzer implemented; no score or estimate produced."
+
 
 def report_identity(model: ApplicationModel, pillar: Pillar) -> PillarReport:
     return PillarReport(
@@ -32,7 +34,7 @@ def _unavailable_report(model: ApplicationModel, pillar: Pillar) -> PillarReport
         raise ValueError("Logical analysis has an implementation")
     return replace(
         report_identity(model, pillar),
-        reason="No static analyzer implemented; no score or estimate produced.",
+        reason=UNAVAILABLE_REASON,
     )
 
 

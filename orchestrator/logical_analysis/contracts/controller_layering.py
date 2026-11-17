@@ -34,6 +34,31 @@ class ControllerLayeringValidator(ContractAnalysisValidator):
                 for field in controller.fields
             )
             if has_repository and not has_service:
+                sources = list(
+                    source_excerpt(
+                        model.source_files, controller.file, controller.line, controller.service
+                    )
+                )
+                entities = [
+                    ReportEntity("Service", controller.service),
+                    ReportEntity("Controller", controller.name),
+                    ReportEntity("Declaration", f"{controller.file}:{controller.line}"),
+                ]
+                for repository in controller.repositories:
+                    entities.append(ReportEntity("Repository type", repository.type))
+                    for line in (repository.line, *(call.line for call in repository.calls)):
+                        sources.extend(
+                            source_excerpt(
+                                model.source_files, controller.file, line, controller.service
+                            )
+                        )
+                    for call in repository.calls:
+                        entities.append(
+                            ReportEntity(
+                                "Direct repository call",
+                                f"{repository.name}.{call.name} at {controller.file}:{call.line}:{call.column}",
+                            )
+                        )
                 violations.append(
                     Violation(
                         rule_id=RuleId.CONTROLLER_LAYERING,
@@ -42,12 +67,7 @@ class ControllerLayeringValidator(ContractAnalysisValidator):
                         line_number=controller.line,
                         line_content="",
                         presentation=FindingPresentation(
-                            sources=source_excerpt(
-                                model.source_files,
-                                controller.file,
-                                controller.line,
-                                controller.service,
-                            ),
+                            sources=tuple(dict.fromkeys(sources)),
                             identity=(
                                 controller.service,
                                 controller.file,
@@ -56,11 +76,7 @@ class ControllerLayeringValidator(ContractAnalysisValidator):
                             ),
                             title="Controller layering candidate",
                             category="repository field without service/use-case field",
-                            entities=(
-                                ReportEntity("Service", controller.service),
-                                ReportEntity("Controller", controller.name),
-                                ReportEntity("Declaration", f"{controller.file}:{controller.line}"),
-                            ),
+                            entities=tuple(entities),
                         ),
                         issue=f"Controller layering candidate: '{controller.name}' declares a repository field without a declared service/use-case field.",
                     )
@@ -76,6 +92,6 @@ class ControllerLayeringValidator(ContractAnalysisValidator):
                 if "JavaParser" in c.detail or c.reason is CoverageReason.UNSUPPORTED_SOURCE
             ),
             notes=(
-                "This is a declaration-level layering heuristic, not proof of CRUD-oriented service decomposition; inherited/constructor-only dependencies and active-record patterns are not modeled.",
+                "This is a declaration-level layering heuristic, not proof of CRUD-oriented service decomposition; qualified repository types and direct field calls are source witnesses, not execution evidence. Inherited dependencies, constructor parameters without declared fields, aliases and active-record patterns are not modeled.",
             ),
         )

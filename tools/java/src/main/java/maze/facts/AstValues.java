@@ -144,6 +144,13 @@ final class AstValues {
       }
       return result;
     }
+    try {
+      var declaration = expression.isFieldAccessExpr() ? expression.asFieldAccessExpr().resolve()
+          : expression.isNameExpr() ? expression.asNameExpr().resolve() : null;
+      if (declaration != null && declaration.toAst().isPresent()) return null;
+    } catch (RuntimeException unresolved) {
+      // External library constants are qualified by their explicit imports below.
+    }
     String name =
         expression.isFieldAccessExpr()
             ? expression.asFieldAccessExpr().getNameAsString()

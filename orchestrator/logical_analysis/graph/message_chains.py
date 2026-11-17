@@ -5,7 +5,7 @@ from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
-from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
+from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator, edge_evidence
 
 
 class MessageChainsValidator(GraphAnalysisValidator):
@@ -77,7 +77,9 @@ class MessageChainsValidator(GraphAnalysisValidator):
                     issue="Chain search budget reached; additional chains may exist.",
                 )
             )
+        evidence_for = edge_evidence(model)
         for path, chain_str in zip(sorted(unique_chains), maximal_chains, strict=True):
+            sources, evidence = evidence_for(zip(path[:-1], path[1:], strict=True))
             violations.append(
                 Violation(
                     rule_id=RuleId.CHAIN,
@@ -89,9 +91,11 @@ class MessageChainsValidator(GraphAnalysisValidator):
                         identity=path,
                         title="Message-chain dependency candidate",
                         category="dependency path",
+                        sources=sources,
                         entities=(
                             ReportEntity("Dependency path", " → ".join(path)),
                             ReportEntity("Threshold", str(self.chain_length)),
+                            *evidence,
                         ),
                     ),
                     issue=f"Message-chain candidate: dependency path includes {self.chain_length} services (configured threshold). Execution order, latency and failure propagation are unknown.",

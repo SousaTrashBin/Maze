@@ -43,7 +43,7 @@ class Code2DFDCliTests(unittest.TestCase):
             )
             logical = next(p for p in report["reports"] if p["pillar"] == "logical")
             self.assertNotEqual(logical["status"], "INCOMPLETE", result.stdout + result.stderr)
-            self.assertEqual(len(logical["results"]), 21)
+            self.assertEqual(len(logical["results"]), 22)
             self.assertIn("code2dfd", report["tool_versions"])
             self.assertFalse(list(target.rglob("*.class")))
             self.assertFalse((root / "reports/manifest.json").exists())

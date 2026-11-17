@@ -17,13 +17,16 @@ from orchestrator.core.java.models import (
     JavaEndpoint,
     JavaFacts,
     JavaField,
+    JavaGrpcBinding,
     JavaGrpcCall,
     JavaGrpcKind,
+    JavaGrpcRole,
     JavaHttpCall,
     JavaHttpDestination,
     JavaLoopCall,
     JavaMessage,
     JavaPayload,
+    JavaRepositoryField,
     JavaRequest,
     JavaResponse,
     JavaResponseKind,
@@ -102,6 +105,9 @@ def _decode_http_calls(
             or not isinstance(row.get("arguments"), list)
             or not all(isinstance(a, str) for a in row["arguments"])
             or row.get("receiver") not in {kind.value for kind in HttpReceiverKind}
+            or type(row.get("default_uri_handler")) is not bool
+            or row.get("default_uri_handler")
+            and row.get("receiver") != HttpReceiverKind.SUPPORTED.value
             or row.get("receiver") == HttpReceiverKind.WEBCLIENT.value
             and row.get("name") not in {"retrieve", "exchangeToMono", "exchangeToFlux"}
             or (row.get("destination") is not None and not isinstance(row["destination"], str))
@@ -150,6 +156,7 @@ def _decode_http_calls(
                         JavaHttpDestination(d["value"], d["kind"], d["path_known"], d["line"])
                         for d in alternatives
                     ),
+                    row["default_uri_handler"],
                 )
             )
 
@@ -162,6 +169,8 @@ def _decode_grpc_calls(
     directory: Path,
     service: Service,
     services: tuple[Service, ...],
+    *,
+    bound_type: str | None = None,
 ) -> tuple[JavaGrpcCall, ...]:
     import re
 
@@ -193,7 +202,14 @@ def _decode_grpc_calls(
                 or row["name"] not in {"forAddress", "forTarget"}
             )
             or row["kind"] != "channel"
+            and bound_type is None
             and not row["service_type"].endswith("Grpc")
+            or bound_type is not None
+            and (
+                row["kind"] != "rpc"
+                or row["service_type"] != bound_type
+                or row["deadline_line"] is not None
+            )
             or row["kind"] == "stub"
             and row["name"] not in {"newStub", "newBlockingStub", "newFutureStub"}
             or row["deadline_line"] is not None
@@ -223,6 +239,104 @@ def _decode_grpc_calls(
         if owner(relative, services) == service.name:
             facts.append(
                 JavaGrpcCall(**(row | {"file": relative, "kind": JavaGrpcKind(row["kind"])}))
+            )
+    return tuple(facts)
+
+
+def _decode_grpc_bindings(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[JavaGrpcBinding, ...]:
+    import re
+
+    rows = data.get("grpc_bindings")
+    if not isinstance(rows, list):
+        raise ScanError("JavaParser returned invalid gRPC binding facts")
+    facts = []
+    seen = set()
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or set(row)
+            != {
+                "file",
+                "line",
+                "column",
+                "name",
+                "role",
+                "service_type",
+                "client_name",
+                "calls",
+                "limits",
+            }
+            or not isinstance(row["file"], str)
+            or Path(row["file"]).is_absolute()
+            or ".." in Path(row["file"]).parts
+            or not row["file"].endswith(".java")
+            or any(type(row[k]) is not int or row[k] < 1 for k in ("line", "column"))
+            or not isinstance(row["name"], str)
+            or not re.fullmatch(r"[A-Za-z_$][\w$]*", row["name"])
+            or not isinstance(row["role"], str)
+            or row["role"] not in {"client", "provider"}
+            or row["service_type"] is not None
+            and (
+                not isinstance(row["service_type"], str)
+                or not re.fullmatch(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*", row["service_type"])
+            )
+            or row["client_name"] is not None
+            and (
+                not isinstance(row["client_name"], str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]+", row["client_name"])
+            )
+            or row["role"] == "provider"
+            and (row["client_name"] is not None or row["calls"] != [])
+            or row["service_type"] is None
+            and row["calls"] != []
+            or not isinstance(row["limits"], list)
+            or any(not isinstance(limit, str) or not limit for limit in row["limits"])
+        ):
+            raise ScanError("JavaParser returned invalid gRPC binding provenance")
+        path = (directory / row["file"]).resolve()
+        if not path.is_relative_to(target) or not path.is_file():
+            raise ScanError("JavaParser gRPC binding escapes source")
+        lines = path.read_text(encoding="utf-8").split("\n")
+        line = lines[row["line"] - 1] if row["line"] <= len(lines) else ""
+        tail = line.encode("utf-16-le")[2 * (row["column"] - 1) :].decode(
+            "utf-16-le", errors="replace"
+        )
+        if not re.match(re.escape(row["name"]) + r"(?![\w$])", tail):
+            raise ScanError("JavaParser gRPC binding disagrees with source")
+        calls = _decode_grpc_calls(
+            {"grpc_calls": row["calls"]},
+            target,
+            directory,
+            service,
+            services,
+            bound_type=row["service_type"],
+        )
+        if any(call.file != path.relative_to(target).as_posix() for call in calls):
+            raise ScanError("JavaParser gRPC call disagrees with binding source")
+        relative = path.relative_to(target).as_posix()
+        identity = (relative, row["line"], row["column"])
+        if identity in seen:
+            raise ScanError("Duplicate JavaParser gRPC binding")
+        seen.add(identity)
+        if owner(relative, services) == service.name:
+            facts.append(
+                JavaGrpcBinding(
+                    relative,
+                    row["line"],
+                    row["column"],
+                    row["name"],
+                    JavaGrpcRole(row["role"]),
+                    row["service_type"],
+                    row["client_name"],
+                    calls,
+                    tuple(row["limits"]),
+                )
             )
     return tuple(facts)
 
@@ -371,11 +485,25 @@ def _decode_structure(
                     not isinstance(row.get("fields"), list)
                     or not all(isinstance(f, str) for f in row["fields"])
                     or not isinstance(row.get("name"), str)
+                    or not isinstance(row.get("repositories"), list)
                 ):
                     raise ScanError("JavaParser returned invalid controller")
+                try:
+                    repositories = tuple(JavaRepositoryField.parse(r) for r in row["repositories"])
+                    if len({r.name for r in repositories}) != len(repositories):
+                        raise ValueError("Duplicate repository field")
+                except (ValueError, TypeError) as error:
+                    raise ScanError(
+                        "JavaParser returned invalid controller repository witnesses"
+                    ) from error
                 controllers.append(
                     JavaController(
-                        service.name, relative, row["line"], row["name"], tuple(row["fields"])
+                        service.name,
+                        relative,
+                        row["line"],
+                        row["name"],
+                        tuple(row["fields"]),
+                        repositories,
                     )
                 )
             elif key == "endpoints":
@@ -718,6 +846,7 @@ def decode_java(
     source_methods = _decode_source_methods(data, target, directory, service, services)
     http_calls = _decode_http_calls(data, target, directory, service, services)
     grpc_calls = _decode_grpc_calls(data, target, directory, service, services)
+    grpc_bindings = _decode_grpc_bindings(data, target, directory, service, services)
     source_sizes = _decode_source_sizes(data, target, directory, service, services)
     clients, client_methods, coverage, customizations = _decode_capabilities(
         data, target, directory, service, services
@@ -748,4 +877,5 @@ def decode_java(
         source_methods,
         grpc_calls,
         source_sizes,
+        grpc_bindings,
     )

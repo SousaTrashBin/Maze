@@ -19,6 +19,24 @@ from tests.support.environment import tool_environment
 
 
 class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_packages_named_like_layout_folders_are_scanned(self):
+        endpoint = 'class C {{ String url = "http://127.0.0.{}:8080/x"; }}\n'
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, tool_environment()):
+            target = Path(temporary)
+            files = {
+                "shop/src/main/java/com/acme/build/Builds.java": True,
+                "shop/src/main/java/com/acme/test/Probe.java": True,
+                "shop/src/test/java/com/acme/ProbeTest.java": False,
+                "shop/build/generated/Generated.java": False,
+                "tests/Fixture.java": False,
+            }
+            for index, name in enumerate(files, 1):
+                (target / name).parent.mkdir(parents=True, exist_ok=True)
+                (target / name).write_text(endpoint.format(index))
+            scan = await run_semgrep(target, rule_path(RULES[0]))
+            found = {f.path.relative_to(target.resolve()).as_posix() for f in scan.findings}
+            self.assertEqual(found, {name for name, kept in files.items() if kept})
+
     async def test_missing_or_malformed_skip_metadata_cannot_be_a_clean_scan(self):
         from orchestrator.core.tooling.semgrep import _scan_process
 

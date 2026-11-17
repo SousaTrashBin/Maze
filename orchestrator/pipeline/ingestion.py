@@ -11,7 +11,7 @@ from networkx import DiGraph
 
 from orchestrator.core.analysis.basis import source_limitations
 from orchestrator.core.analysis.cache import ExtractionCache
-from orchestrator.core.analysis.probes import container_image_lines, local_probe_lines
+from orchestrator.core.analysis.probes import infrastructure_endpoint_lines
 from orchestrator.core.analysis.proto_declarations import ProtoDeclarations
 from orchestrator.core.application import (
     ApplicationModel,
@@ -32,6 +32,7 @@ from orchestrator.core.contracts.generation import (
     generation_coverage,
     selected_generation_requests,
 )
+from orchestrator.core.contracts.grpc_sources import bind_grpc_sources
 from orchestrator.core.contracts.openapi_repository import OpenApiSpecRepository
 from orchestrator.core.contracts.openapi_schema import effective_operation_paths
 from orchestrator.core.contracts.protobuf import ProtoBundle, extract_protobuf
@@ -52,6 +53,7 @@ from orchestrator.core.discovery.deployment import (
 from orchestrator.core.discovery.health import extract_health
 from orchestrator.core.discovery.inventory import BuildModule, ProjectInventory, project_inventory
 from orchestrator.core.discovery.maven import projects
+from orchestrator.core.discovery.observability import observability_declarations
 from orchestrator.core.discovery.service_size import service_sizes
 from orchestrator.core.discovery.services import Service, discover_services, owner
 from orchestrator.core.java.extraction import extract_java
@@ -67,7 +69,7 @@ from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import rule_path, source_excerpt
-from orchestrator.core.tooling.errors import ScanError
+from orchestrator.core.tooling.errors import failure_reason
 from orchestrator.core.tooling.execution import (
     CURRENT_EXECUTION,
     Execution,
@@ -80,12 +82,6 @@ from orchestrator.core.tooling.semgrep import run_semgrep_many
 from orchestrator.core.tooling.toolchain import tool_versions, verify_tools
 
 RULES = ("infra-rules.yml", "persistency-rules.yml")
-
-
-def _failure_reason(stage: str, exc: Exception) -> str:
-    # ScanError adapters sanitize diagnostics; parser exceptions may contain credentials.
-    reason = f"{stage} failed ({type(exc).__name__})"
-    return f"{reason}: {exc}" if isinstance(exc, ScanError) else reason + "."
 
 
 @timed("pipeline.fingerprint")
@@ -219,12 +215,18 @@ def _provider_endpoints(cache: ExtractionCache) -> tuple[JavaEndpoint, ...]:
                 == (service, operation.file, operation.line)
             ]
             witness = witnesses[0] if len(witnesses) == 1 else None
+            declared_media = (
+                witness.declared_media
+                if witness and witness.methods and operation.method in witness.methods
+                else None
+            )
             endpoints.append(
                 replace(
                     witness,
                     paths=tuple(sorted(paths)),
                     uncertain=unknown or witness.uncertain,
                     methods=(operation.method,),
+                    declared_media=declared_media,
                 )
                 if witness
                 else JavaEndpoint(
@@ -297,7 +299,7 @@ async def _provider_contracts(
             root, services, cache=cache, manifest=generation_input, requests=requests
         )
     except Exception as exc:
-        provider_failure = _failure_reason("Provider extraction", exc)
+        provider_failure = failure_reason("Provider extraction", exc)
     # Acquisition owns these obligations for both captures; selection only forwards them.
     contract_coverage = (
         *repository.coverage,
@@ -320,7 +322,7 @@ async def _buf_facts(root: Path, services: tuple[Service, ...]) -> tuple[BufFact
     try:
         buf = await extract_buf(root, services)
     except Exception as exc:
-        buf_failure = _failure_reason("Protobuf extraction", exc)
+        buf_failure = failure_reason("Protobuf extraction", exc)
         buf = BufFacts(coverage=(CoverageIssue(CoverageReason.UNSUPPORTED, ".", 0, buf_failure),))
     return buf, buf_failure
 
@@ -362,7 +364,7 @@ async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFa
             buf_failure,
         )
     except Exception as exc:
-        failure = _failure_reason("Extraction", exc)
+        failure = failure_reason("Extraction", exc)
         facts = _BaselineFacts(ingestion_failures=(failure,), buf_failure=failure)
     return replace(
         facts,
@@ -408,7 +410,7 @@ async def _extract_facts(
         with timed("pipeline.rest"):
             cache.rest = with_java_facts(extract_rest(root, services, java, cache=cache), java)
             cache.rest = replace(
-                cache.rest, coverage=(*cache.rest.coverage, *source_limitations(root))
+                cache.rest, coverage=(*cache.rest.coverage, *source_limitations(root, cache=cache))
             )
         with timed("pipeline.configuration"):
             configuration = {
@@ -442,6 +444,10 @@ async def _extract_facts(
         with timed("pipeline.protobuf"):
             protobuf = extract_protobuf(root, services, source_files=proto_files)
             buf, buf_failure = await _buf_facts(root, services)
+            if not buf_failure:
+                buf = bind_grpc_sources(
+                    root, services, buf, java, configuration, source_files, cache=cache
+                )
         if buf_failure:
             failures.append(buf_failure)
     declarations = []
@@ -462,8 +468,7 @@ async def _extract_facts(
     hardcoded = []
     findings = cache.scans["infra-rules.yml"].findings
     probe_lines = {
-        relative: local_probe_lines(relative, source_files.get(relative, ""))
-        | container_image_lines(relative, source_files.get(relative, ""))
+        relative: infrastructure_endpoint_lines(relative, source_files.get(relative, ""))
         for relative in dict.fromkeys(f.path.relative_to(root).as_posix() for f in findings)
     }
     for finding in findings:
@@ -630,6 +635,9 @@ async def _extract_facts(
         resilience=resilience,
         health=extract_health(root, services, cache),
         service_sizes=service_sizes(services, inventory.modules, java, cache.java_inputs),
+        observability=observability_declarations(
+            root, source_files, services, inventory.modules, configuration, cache
+        ),
         declarations=declaration_facts(
             source_files, services, configuration, cache.deployment_context
         ),
@@ -659,7 +667,7 @@ async def _extract(
     try:
         model = await _extract_facts(root, captured, deployment)
     except Exception as exc:
-        failure = _failure_reason("Extraction", exc)
+        failure = failure_reason("Extraction", exc)
         model = ApplicationModel(
             services=(),
             calls=(),

@@ -227,6 +227,28 @@ class CaptureTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "changed while capturing"):
                     capture(root)
 
+    def test_build_output_is_skipped_but_same_named_packages_are_captured(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in (
+                "shop/src/main/java/com/acme/build/Builds.java",
+                "shop/src/main/java/com/acme/target/Targets.java",
+                "shop/src/main/java/com/acme/dist/Dist.java",
+                "shop/build/classes/Builds.java",
+                "shop/target/generated/Targets.java",
+                "dist/bundle.js",
+            ):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text("class X {}\n")
+            self.assertEqual(
+                sorted(capture(root).files),
+                [
+                    "shop/src/main/java/com/acme/build/Builds.java",
+                    "shop/src/main/java/com/acme/dist/Dist.java",
+                    "shop/src/main/java/com/acme/target/Targets.java",
+                ],
+            )
+
     def test_symbolic_link_is_rejected_before_reading(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

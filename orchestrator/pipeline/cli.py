@@ -6,6 +6,7 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 
 from orchestrator.core.analysis.checks import required_check_ids
@@ -18,11 +19,12 @@ from orchestrator.core.tooling.execution import (
     timed,
     verify_timing_location,
 )
-from orchestrator.pipeline.analysis import analyze, report_identity
+from orchestrator.pipeline.analysis import UNAVAILABLE_REASON, analyze, report_identity
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 from orchestrator.pipeline.policy import DecisionPolicy
 from orchestrator.pipeline.reporting import render_run, require_fresh_output, write_report
 from orchestrator.reporting.grouping import ReportView
+from orchestrator.reporting.safety import redact
 from orchestrator.reporting.session import ConsoleSession
 from orchestrator.reporting.terminal import TextReporter
 
@@ -80,9 +82,7 @@ def failed_reports(
                 ),
             )
         else:
-            identity = replace(
-                identity, reason="No static analyzer implemented; no score or estimate produced."
-            )
+            identity = replace(identity, reason=UNAVAILABLE_REASON)
         reports.append(identity)
     return tuple(reports)
 
@@ -159,15 +159,18 @@ async def execute(args: argparse.Namespace) -> int:
             policy_mode=args.policy_mode,
         )
         published = True
+        terminal = StringIO()
         render_run(
             reports,
             decision,
             reporter=reporter,
-            stream=session.output,
+            stream=terminal,
             policy_mode=args.policy_mode,
             output=output,
             target_name=model.target_name if model else target.name,
         )
+        # CI logs are published too; mask credentials the same way as the report files.
+        session.output.write(redact(terminal.getvalue()))
     except BaseException as exc:
         message = f"Report publication failed ({type(exc).__name__})."
         try:

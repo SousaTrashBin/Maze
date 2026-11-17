@@ -34,6 +34,7 @@ class RuleId(StrEnum):
     GATEWAY_DECLARATION = "maze:gateway-declaration-review"
     HEALTH_DECLARATION = "maze:health-declaration-review"
     SERVICE_SIZE = "maze:service-size-review"
+    OBSERVABILITY_DECLARATION = "maze:observability-declaration"
     PROTO_SYNTAX = "maze:protobuf-syntax-declared"
     PROTO_PACKAGE = "maze:protobuf-package-declared"
     PROTO_JAVA_PACKAGE = "maze:protobuf-java-package-declared"
@@ -51,6 +52,11 @@ class RuleDefinition:
 
 
 RULES: dict[str, RuleDefinition] = {
+    RuleId.OBSERVABILITY_DECLARATION: RuleDefinition(
+        "Local observability declaration",
+        "Review the captured logging or scrape declaration. Runtime logging, collection and monitoring remain unverified.",
+        50,
+    ),
     RuleId.SERVICE_SIZE: RuleDefinition(
         "Relative service size should be reviewed",
         "Review owned Java measurement and population; MARS-inspired candidates do not establish architectural defects.",

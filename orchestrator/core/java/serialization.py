@@ -9,7 +9,7 @@ import xmltodict
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.discovery.config import read_config
 from orchestrator.core.discovery.maven import load_project
-from orchestrator.core.discovery.services import IGNORED, Service, discover_services, owner
+from orchestrator.core.discovery.services import Service, discover_services, ignored, owner
 
 
 class SerializerKind(StrEnum):
@@ -51,10 +51,7 @@ def source_customizations(
     for path in sorted((root / service.root).rglob("*.java")):
         relative = path.relative_to(root)
         if (
-            any(
-                part in IGNORED or part.startswith(".")
-                for part in path.relative_to(root / service.root).parts
-            )
+            ignored(path.relative_to(root / service.root).parts)
             or owner(relative.as_posix(), services) != service.name
         ):
             continue

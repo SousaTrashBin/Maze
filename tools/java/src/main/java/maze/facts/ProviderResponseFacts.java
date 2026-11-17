@@ -119,21 +119,30 @@ final class ProviderResponseFacts {
   }
 
   private record Media(boolean present, List<String> values) {}
-  private static Media explicitMedia(List<AnnotationExpr> annotations) {
+  private static Media explicitMedia(List<AnnotationExpr> annotations, boolean declared) {
     for (var a : annotations) {
       String n = AstValues.qualified(a);
       var attrs = AstValues.attributes(a);
-      if (n.equals("jakarta.ws.rs.Produces")) return new Media(true, AstValues.strings(attrs.get("value")));
+      if (n.equals("jakarta.ws.rs.Produces")) return new Media(true,
+          declared ? AstValues.mediaStrings(attrs.get("value")) : AstValues.strings(attrs.get("value")));
       if ((METHODS.containsKey(n) || n.equals(SPRING + "RequestMapping")) && attrs.containsKey("produces"))
-        return new Media(true, AstValues.strings(attrs.get("produces")));
+        return new Media(true, declared ? AstValues.mediaStrings(attrs.get("produces")) : AstValues.strings(attrs.get("produces")));
     }
     return new Media(false, null);
   }
 
   static List<String> media(ClassOrInterfaceDeclaration cls, MethodDeclaration method) {
     if (!scalarSafe(cls, method)) return null;
-    Media value = explicitMedia(method.getAnnotations());
-    if (!value.present()) value = explicitMedia(cls.getAnnotations());
+    Media value = explicitMedia(method.getAnnotations(), false);
+    if (!value.present()) value = explicitMedia(cls.getAnnotations(), false);
     return value.values() != null && value.values().equals(List.of("application/json")) ? value.values() : null;
+  }
+
+  static List<String> declaredMedia(ClassOrInterfaceDeclaration cls, MethodDeclaration method) {
+    Media value = explicitMedia(method.getAnnotations(), true);
+    if (!value.present()) value = explicitMedia(cls.getAnnotations(), true);
+    var values = value.values();
+    return values == null || values.isEmpty() || values.stream().anyMatch(String::isBlank)
+        ? null : values.stream().distinct().toList();
   }
 }

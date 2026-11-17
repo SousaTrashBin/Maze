@@ -38,7 +38,7 @@ class DeclarationInventoryTests(unittest.IsolatedAsyncioTestCase):
                 ci = await CiDeclarationValidator().validate(model)
                 gateway = await GatewayDeclarationValidator().validate(model)
             assert supporting.analysis is not None
-            self.assertEqual(len(supporting.analysis.results), 21)
+            self.assertEqual(len(supporting.analysis.results), 22)
             self.assertEqual(
                 {r.check_id for r in supporting.analysis.results},
                 required_check_ids(LogicalScope.CORE_AND_SUPPORTING_CHECKS),

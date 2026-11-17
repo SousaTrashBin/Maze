@@ -17,10 +17,12 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
     async def test_runner_reports_failures_but_preserves_cancellation(self) -> None:
         success = ValidationResult(validator_name="Healthy")
         report = await run_validators(
-            (StubValidator(ValueError("failed")), StubValidator(success)), application_model()
+            (StubValidator(ValueError("password=hunter2")), StubValidator(success)),
+            application_model(),
         )
         self.assertIs(report.results[0].status, AnalysisStatus.INCOMPLETE)
-        self.assertIn("ValueError: failed", report.results[0].failure_reason)
+        # Exception text can quote configuration credentials; only the type is published.
+        self.assertEqual(report.results[0].failure_reason, "Check failed (ValueError).")
         self.assertIs(report.results[1], success)
         self.assertEqual(report.exit_code, 1)
         with self.assertRaises(asyncio.CancelledError):
@@ -32,8 +34,9 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         ):
             report = await run_validators((malformed, StubValidator(success)), application_model())
         self.assertIs(report.results[0].status, AnalysisStatus.INCOMPLETE)
-        self.assertIn(
-            "TypeError: Validator must return ValidationResult", report.results[0].failure_reason
+        self.assertEqual(
+            report.results[0].failure_reason,
+            "Check failed (ScanError): Validator must return ValidationResult",
         )
         self.assertIs(report.results[1], success)
         self.assertEqual(report.exit_code, 1)

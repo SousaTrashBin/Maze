@@ -417,3 +417,58 @@ class ReportViewTests(unittest.TestCase):
                     ["run", "--target", directory, "--output", "/tmp/report", "--debug"]
                 )
             self.assertEqual(error.exception.code, 2)
+
+    def test_conditional_rest_alternatives_group_only_the_same_source_call_site(self):
+        import asyncio
+
+        from orchestrator.core.application import ContractDocument
+        from orchestrator.core.communication.http import RestExtraction, RestOperation
+        from orchestrator.logical_analysis.contracts.rest_compatibility import (
+            RestCompatibilityValidator,
+        )
+        from orchestrator.reporting.explanations import explain
+        from tests.support.models import application_model
+
+        calls = tuple(
+            RestOperation(
+                "consumer",
+                producer,
+                "Client.java",
+                8,
+                "POST",
+                "/items/{id}",
+                column=column,
+                path_uncertain=True,
+            )
+            for producer, column in (("first", 3), ("second", 3), ("first", 30))
+        )
+        model = application_model(
+            rest=RestExtraction(calls),
+            contracts=tuple(
+                ContractDocument.from_schema(
+                    producer,
+                    {
+                        "openapi": "3.0.3",
+                        "info": {"title": producer, "version": "1"},
+                        "paths": {
+                            "/items/{id}": {"delete": {"responses": {"200": {"description": "OK"}}}}
+                        },
+                    },
+                )
+                for producer in ("first", "second")
+            ),
+        )
+        result = asyncio.run(RestCompatibilityValidator().validate(model))
+        self.assertEqual(len(result.warnings), 3)
+        analysis = AnalysisReport((result,))
+        detailed = issue_groups(analysis)
+        overview = issue_groups(analysis, overview=True)
+        self.assertEqual(len(overview), 2)
+        self.assertEqual(sum(len(group.findings) for group in overview), 3)
+        self.assertEqual(
+            {f.presentation.identity for g in overview for f in g.findings},
+            {f.presentation.identity for g in detailed for f in g.findings},
+        )
+        grouped = next(g for g in overview if len(g.findings) == 2)
+        self.assertIn("one source call site", explain(grouped).uncertainty)
+        self.assertIn("alternatives", explain(grouped).review)

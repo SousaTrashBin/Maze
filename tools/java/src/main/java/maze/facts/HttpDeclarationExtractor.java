@@ -8,13 +8,18 @@ import static maze.facts.RouteAnnotations.uncertain;
 import static maze.facts.RouteAnnotations.versioned;
 
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.expr.AnnotationExpr;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.nodeTypes.NodeWithAnnotations;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,6 +46,10 @@ final class HttpDeclarationExtractor {
   private static final Set<String> RESPONSE_BODY_ANNOTATIONS =
       Set.of("RestController", "Path", "ResponseBody");
   private static final Set<String> CLIENT_ANNOTATIONS = Set.of("FeignClient", "RegisterRestClient");
+  private static final Set<String> REPOSITORY_TYPES = Set.of(
+      "org.springframework.data.repository.Repository", "org.springframework.data.repository.CrudRepository",
+      "org.springframework.data.repository.ListCrudRepository", "org.springframework.data.repository.PagingAndSortingRepository",
+      "org.springframework.data.jpa.repository.JpaRepository");
   private static final Set<String> UNSUPPORTED_HTTP_PACKAGES =
       Set.of(
           "io.micronaut",
@@ -81,7 +90,8 @@ final class HttpDeclarationExtractor {
         if (!field.isStatic())
           for (var variable : field.getVariables()) fields.add(variable.getType().asString());
       facts.controllers.add(
-          new FactDocument.Controller(file, line(cls), cls.getNameAsString(), fields));
+          new FactDocument.Controller(file, line(cls), cls.getNameAsString(), fields,
+              repositoryFields(cls)));
       var prefixes = paths(cls.getAnnotations());
       for (var method : cls.getMethods()) {
         if (method.getAnnotations().stream()
@@ -107,6 +117,7 @@ final class HttpDeclarationExtractor {
               String joined = suffix.isEmpty() ? base : base.replaceFirst("/$", "") + "/" + tail;
               routes.add("/" + joined.replaceFirst("^/", ""));
             }
+        var methods = ProviderResponseFacts.methods(cls, method);
         facts.endpoints.add(
             new FactDocument.Endpoint(
                 file,
@@ -114,11 +125,87 @@ final class HttpDeclarationExtractor {
                 routes,
                 versioned(cls.getAnnotations()) || versioned(method.getAnnotations()),
                 unresolved || uncertain(cls.getAnnotations()) || uncertain(method.getAnnotations()),
-                ProviderResponseFacts.methods(cls, method),
+                methods,
                 ProviderResponseFacts.responseType(cls, method),
-                ProviderResponseFacts.media(cls, method)));
+                ProviderResponseFacts.media(cls, method),
+                methods == null ? null : ProviderResponseFacts.declaredMedia(cls, method)));
       }
     }
+  }
+
+  private static List<FactDocument.RepositoryField> repositoryFields(ClassOrInterfaceDeclaration cls) {
+    List<FactDocument.RepositoryField> fields = new ArrayList<>();
+    for (var field : cls.getFields()) {
+      if (field.isStatic()) continue;
+      for (var variable : field.getVariables()) {
+        String qualified;
+        try {
+          qualified = knownRepository(variable.getType());
+          if (qualified == null) {
+            var type = variable.getType().resolve();
+            if (!type.isReferenceType()) continue;
+            var reference = type.asReferenceType();
+            var declaration = reference.getTypeDeclaration().flatMap(d -> d.toAst()).orElse(null);
+            if (!(declaration instanceof ClassOrInterfaceDeclaration repository)
+                || !repositoryType(repository, new HashSet<>())) continue;
+            qualified = reference.getQualifiedName();
+          }
+        } catch (RuntimeException unresolved) { continue; }
+        List<FactDocument.RepositoryCall> calls = new ArrayList<>();
+        for (var call : cls.findAll(MethodCallExpr.class)) {
+          if (!AstValues.ancestor(call, ClassOrInterfaceDeclaration.class).filter(c -> c == cls).isPresent()
+              || call.getScope().isEmpty() || anonymousBody(call, cls)) continue;
+          var scope = call.getScope().get();
+          Node declaration;
+          try {
+            if (scope.isNameExpr()) declaration = scope.asNameExpr().resolve().toAst().orElse(null);
+            else if (scope.isFieldAccessExpr() && scope.asFieldAccessExpr().getScope().isThisExpr())
+              declaration = scope.asFieldAccessExpr().resolve().toAst().orElse(null);
+            else continue;
+          } catch (RuntimeException unresolved) { continue; }
+          if (declaration instanceof FieldDeclaration resolved && resolved.getVariables().size() == 1)
+            declaration = resolved.getVariable(0);
+          if (declaration != variable) continue;
+          var position = call.getName().getBegin().orElseThrow();
+          calls.add(new FactDocument.RepositoryCall(position.line, position.column, call.getNameAsString()));
+        }
+        fields.add(new FactDocument.RepositoryField(variable.getNameAsString(), qualified, line(variable), calls));
+      }
+    }
+    return fields;
+  }
+
+  private static boolean anonymousBody(Node call, Node controller) {
+    for (Node parent = call.getParentNode().orElse(null); parent != null && parent != controller;
+         parent = parent.getParentNode().orElse(null))
+      if (parent instanceof ObjectCreationExpr creation && creation.getAnonymousClassBody().isPresent()
+          && creation.getAnonymousClassBody().get().stream().anyMatch(member -> member.isAncestorOf(call)))
+        return true;
+    return false;
+  }
+
+  private static String knownRepository(com.github.javaparser.ast.type.Type type) {
+    if (!type.isClassOrInterfaceType()) return null;
+    String spelling = type.asClassOrInterfaceType().getNameWithScope();
+    return REPOSITORY_TYPES.stream()
+        .filter(known -> ProgrammaticRequestFacts.qualified(spelling, known, type)).findFirst().orElse(null);
+  }
+
+  private static boolean repositoryType(ClassOrInterfaceDeclaration cls, Set<String> seen) {
+    String name = cls.getFullyQualifiedName().orElse(cls.getNameAsString());
+    if (seen.size() >= 16 || !seen.add(name)) return false;
+    if (cls.getAnnotations().stream().anyMatch(a -> AstValues.qualified(a).equals("org.springframework.stereotype.Repository")))
+      return true;
+    var parents = new ArrayList<>(cls.getExtendedTypes());
+    parents.addAll(cls.getImplementedTypes());
+    for (var parent : parents) {
+      if (knownRepository(parent) != null) return true;
+      try {
+        var declaration = parent.resolve().asReferenceType().getTypeDeclaration().flatMap(d -> d.toAst()).orElse(null);
+        if (declaration instanceof ClassOrInterfaceDeclaration source && repositoryType(source, seen)) return true;
+      } catch (RuntimeException unresolved) { /* Unresolved ancestry is not repository proof. */ }
+    }
+    return false;
   }
 
   private static final String SPRING = "org.springframework.web.bind.annotation.";
@@ -359,7 +446,7 @@ final class HttpDeclarationExtractor {
           facts.endpoints.removeIf(endpoint -> endpoint.file().equals(file) && endpoint.line() == line(method));
           facts.endpoints.add(new FactDocument.Endpoint(file, line(method), routes,
               versioned(prefix.getAnnotations()) || versioned(method.getAnnotations()), !conditions.isEmpty(),
-              verbs, null, null, "direct_source", List.copyOf(witnesses), conditions));
+              verbs, null, null, null, "direct_source", List.copyOf(witnesses), conditions));
           continue;
         }
         if (!complete) continue;
@@ -410,7 +497,7 @@ final class HttpDeclarationExtractor {
             : List.of();
         facts.endpoints.add(new FactDocument.Endpoint(file, line(method), routes,
             versioned(prefix.getAnnotations()) || versioned(declaration.getAnnotations()), !conditions.isEmpty(),
-            verbs, null, null, "direct_source", List.of(
+            verbs, null, null, null, "direct_source", List.of(
                 new FactDocument.Witness(file, line(cls), "Concrete provider implementation"),
                 new FactDocument.Witness(file, line(method), "Concrete HTTP implementation method"),
                 new FactDocument.Witness(candidate.owner().file(), line(parent), "Owned provider interface declaration"),

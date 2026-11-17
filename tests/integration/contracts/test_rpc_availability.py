@@ -3,10 +3,17 @@
 import json
 import unittest
 from dataclasses import replace
+from io import StringIO
 
+from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.contracts.buf import compare_buf, extract_buf
-from orchestrator.core.results import Severity
+from orchestrator.core.presentation import ReportEntity
+from orchestrator.core.results import AnalysisReport, Severity, ValidationResult
+from orchestrator.core.rules import RuleId
 from orchestrator.core.tooling.errors import ScanError
+from orchestrator.reporting.grouping import ReportView, issue_groups
+from orchestrator.reporting.markdown import MarkdownReporter
+from orchestrator.reporting.terminal import TextReporter
 from tests.support.applications import microservices
 
 PROTO = """syntax = "proto3";
@@ -110,6 +117,13 @@ service Shop { rpc Gone(Request) returns(Reply); }
             self.assertEqual(count, 1)
             self.assertEqual(len(removed), 1)
             self.assertIs(removed[0].severity, Severity.WARNING)
+            self.assertIn("replica contract disagreement", removed[0].issue)
+            self.assertIn("roles unresolved", removed[0].presentation.title)
+            self.assertEqual(
+                removed[0].presentation.identity,
+                ("replica", "orders", "payments", "shop.Shop/Removed"),
+            )
+            self.assertTrue(any("not a WIRE_JSON" in detail for detail in removed[0].details))
 
     async def test_adding_a_method_preserves_baseline_method_availability(self):
         with microservices() as target:
@@ -121,6 +135,44 @@ service Shop { rpc Gone(Request) returns(Reply); }
             findings, _, count = await compare_buf(replace(after, baseline_images=before.images))
             self.assertEqual(count, 1)
             self.assertFalse([f for f in findings if f.rule_id == "maze:grpc-method-retained"])
+
+    async def test_replica_method_differences_group_by_directed_pair_only_in_overview(self):
+        with microservices() as target:
+            (target / "orders/shop.proto").write_text(PROTO)
+            (target / "payments/shop.proto").write_text(
+                PROTO.replace("  rpc Removed(Request) returns (Reply);\n", "")
+                .replace("  rpc Other(Request) returns (Reply);\n", "")
+                .replace("rpc Kept", "rpc Extra")
+            )
+            findings, _, _ = await compare_buf(await extract_buf(target))
+        methods = tuple(f for f in findings if f.rule_id == RuleId.GRPC_METHOD)
+        self.assertEqual(len(methods), 4)
+        for method in methods:
+            self.assertIn(ReportEntity("RPC service", "shop.Shop"), method.presentation.entities)
+        analysis = AnalysisReport(
+            (
+                ValidationResult(
+                    validator_name="gRPC",
+                    violations=methods,
+                    check_id=LogicalCheckId.GRPC_COMPATIBILITY,
+                ),
+            )
+        )
+        overview = issue_groups(analysis, overview=True)
+        self.assertEqual(sorted(len(g.findings) for g in overview), [1, 3])
+        self.assertEqual(sorted(len(g.findings) for g in issue_groups(analysis)), [1, 1, 1, 1])
+        output = StringIO()
+        TextReporter(view=ReportView.OVERVIEW, width=160).render(analysis, stream=output)
+        for rendered in (output.getvalue(), MarkdownReporter().render(analysis)):
+            self.assertIn("2 issue groups · 4 findings", rendered)
+            self.assertIn("orders declares methods absent from payments for shop.Shop", rendered)
+            self.assertIn("client/server roles unresolved", rendered.lower())
+            self.assertIn("shop.Shop/Kept, shop.Shop/Other, shop.Shop/Removed", rendered)
+        for view in (ReportView.DETAILED, ReportView.DEBUG):
+            rendered = MarkdownReporter().render(analysis, view)
+            self.assertIn("4 issue groups · 4 findings", rendered)
+            for method in methods:
+                self.assertIn(method.line_content, rendered)
 
     async def test_removed_methods_have_distinct_investigation_identities(self):
         with microservices() as target:

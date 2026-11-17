@@ -1,0 +1,7 @@
+{
+  "file": "maze_headless.py",
+  "before_sha256": "98fdec346c3aee98dd02b295175273c0f5bc79f246d1052f15838e3278833b90",
+  "after_sha256": "14ad44c955769eefafce33dbc99d4324dc2091d27705b0b33a8881287566b267",
+  "original": "    with contextlib.redirect_stdout(io.StringIO()):\n        services, flows, external = DFD_extraction(write_outputs=False)",
+  "replacement": "    from core.file_interaction import source_inventory\n\n    with source_inventory(), contextlib.redirect_stdout(io.StringIO()):\n        services, flows, external = DFD_extraction(write_outputs=False)"
+}

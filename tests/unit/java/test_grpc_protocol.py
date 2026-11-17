@@ -6,7 +6,7 @@ from pathlib import Path
 
 from orchestrator.core.contracts.protobuf import parse_proto
 from orchestrator.core.discovery.services import Service
-from orchestrator.core.java.protocol import _decode_grpc_calls
+from orchestrator.core.java.protocol import _decode_grpc_bindings, _decode_grpc_calls
 from orchestrator.core.tooling.errors import ScanError
 
 
@@ -53,6 +53,50 @@ class GrpcProtocolTests(unittest.TestCase):
                 decode([row, row])
             with self.assertRaises(ScanError):
                 decode(None)
+
+    def test_binding_requires_owned_role_and_matching_call_provenance(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "Client.java").write_text("Shop shop;\nshop.used(null);\n")
+            service = Service("client", ".")
+            call = dict(
+                file="Client.java",
+                line=2,
+                column=6,
+                name="used",
+                kind="rpc",
+                service_type="wire.Shop",
+                deadline_line=None,
+            )
+            row = dict(
+                file="Client.java",
+                line=1,
+                column=6,
+                name="shop",
+                role="client",
+                service_type="wire.Shop",
+                client_name="shop",
+                calls=[call],
+                limits=[],
+            )
+
+            def decode(rows):
+                return _decode_grpc_bindings(
+                    {"grpc_bindings": rows}, root, root, service, (service,)
+                )
+
+            self.assertEqual(decode([row])[0].calls[0].name, "used")
+            for invalid in (
+                row | {"role": "provider"},
+                row | {"file": "../Client.java"},
+                row | {"column": 5},
+                row | {"calls": [call | {"service_type": "wire.Other"}]},
+                row | {"calls": [call | {"deadline_line": 1}]},
+            ):
+                with self.subTest(invalid=invalid), self.assertRaises(ScanError):
+                    decode([invalid])
+            with self.assertRaises(ScanError):
+                decode([row, row])
 
     def test_local_proto_java_namespace_and_empty_rpc_body_remain_bounded(self):
         text = (

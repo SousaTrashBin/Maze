@@ -259,6 +259,16 @@ def review_entities(group: IssueGroup, *, detailed: bool = True) -> tuple[Report
     compact_cycle = not detailed and _compact_cycle(group)
     entities = []
     for entity in group.entities:
+        if (
+            not detailed
+            and group.identity[0] == "overview-grpc-method"
+            and entity.label
+            in {
+                "RPC method",
+                "Reference declaration",
+            }
+        ):
+            continue
         if compact_cycle:
             if entity.label == "Services" and len(entity.items) <= 2:
                 # The title names all members only for one- and two-service components.
@@ -316,6 +326,13 @@ def review_entities(group: IssueGroup, *, detailed: bool = True) -> tuple[Report
             entities.append(ReportEntity(label, value, entity.items))
         else:
             entities.append(entity)
+    if not detailed and group.identity[0] == "overview-grpc-method":
+        entities.append(
+            ReportEntity(
+                "RPC methods",
+                ", ".join(sorted({e.value for e in group.entities if e.label == "RPC method"})),
+            )
+        )
     return tuple(
         sorted(
             entities,
@@ -339,6 +356,15 @@ def _entity_items(group: IssueGroup, label: str) -> tuple[str, ...]:
 
 
 def _explain_rest_compatibility(group: IssueGroup, category: str) -> ReviewExplanation:
+    if ReportEntity("Evidence", "conditional destination/path candidate") in group.entities:
+        return ReviewExplanation(
+            "Possible HTTP method mismatch"
+            if category == "missing operation"
+            else "Possible HTTP route mismatch",
+            "Source declarations support a possible disagreement at the reported call site.",
+            "Resolve destination alternatives and the symbolic path against the selected deployment and provider contracts.",
+            "Candidates at one source call site are alternatives, not independent runtime failures. Effective routing and custom adapters remain unverified.",
+        )
     consumer, producer, request = (
         _entity_value(group, "Consumer"),
         _entity_value(group, "Producer"),
@@ -397,7 +423,24 @@ def _explain_grpc_compatibility(
         _entity_value(group, "Reference service"),
         _entity_value(group, "Compared service"),
     )
+    if group.identity[0] == "overview-grpc-method":
+        methods = "a method" if len(group.findings) == 1 else "methods"
+        return ReviewExplanation(
+            f"{reference} declares {methods} absent from {compared} for {rpc} "
+            "(client/server roles unresolved).",
+            review="Compare both RPC contracts and verify the intended client/server roles.",
+        )
+    if _entity_value(group, "Comparison") == "source-bound client → provider":
+        method = _entity_value(group, "RPC method")
+        producer = _entity_value(group, "Producer")
+        return ReviewExplanation(
+            f"Source call requires {method}, absent from {producer}'s contract.",
+            "The selected provider contract lacks an operation referenced by the client.",
+            "Compare the client call and provider contract, then review the selected configuration.",
+            "Runtime invocation and availability remain unverified.",
+        )
     baseline = _entity_value(group, "Comparison") == "baseline → current"
+    replica = _entity_value(group, "Comparison") == "replica; client/server roles unresolved"
     if category == "RPC service removal" and rpc and service:
         title = f"{service}'s updated gRPC contract removes {rpc}."
     elif rpc and reference and compared:
@@ -408,6 +451,8 @@ def _explain_grpc_compatibility(
         )
     else:
         title = "The compared gRPC schemas disagree."
+    if replica:
+        title = "gRPC replica contract disagreement (client/server roles unresolved): " + title
     return ReviewExplanation(
         title,
         "Clients using the affected schema elements may need changes.",
@@ -604,6 +649,11 @@ def explain(group: IssueGroup) -> ReviewExplanation:
     if check == LogicalCheckId.CHATTY_CALLS:
         return _explain_chatty_calls(group)
     guidance: dict[str, tuple[str, str, str]] = {
+        LogicalCheckId.OBSERVABILITY_DECLARATIONS: (
+            "The captured source declares file logging or a local Prometheus scrape target.",
+            "Review the configuration location, selected deployment and declared target.",
+            "Effective runtime logging, collection and monitoring remain unverified.",
+        ),
         LogicalCheckId.SHARED_LIBRARIES: (
             "Shared libraries can couple module changes.",
             "Review the artifact's role, versioning and release independence.",
@@ -670,6 +720,9 @@ def explain(group: IssueGroup) -> ReviewExplanation:
         title = group.title
         if check == LogicalCheckId.JSON_VALIDATION:
             title = "No cascaded validation annotation declared"
+            if _entity_value(group, "Body kind") == "scalar collection (declared type)":
+                review = "Review element-content, collection-size and business-ID constraints before adding an annotation."
+                uncertainty = "Cascading alone does not impose collection size or scalar-element constraints. Declared type spellings and runtime validation remain unverified."
         if check == LogicalCheckId.SHARED_LIBRARIES and _entity_value(group, "Artifact"):
             title = f"Multiple modules depend on the repository-local library {_entity_value(group, 'Artifact')}."
         return ReviewExplanation(title, consequence, review, uncertainty)

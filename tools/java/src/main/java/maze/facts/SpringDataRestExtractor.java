@@ -380,7 +380,7 @@ final class SpringDataRestExtractor {
         if (guard != null) conditions.add(guard);
       }
     facts.endpoints.add(new FactDocument.Endpoint(file, AstValues.line(repository), List.of(path), false,
-        !conditions.isEmpty(), methods, null, List.of("application/hal+json"),
+        !conditions.isEmpty(), methods, null, List.of("application/hal+json"), null,
         "framework_convention", witnesses.stream().distinct().toList(), conditions.stream().distinct().toList()));
   }
 

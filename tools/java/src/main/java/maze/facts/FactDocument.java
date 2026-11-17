@@ -21,6 +21,9 @@ final class FactDocument {
   @SerializedName("grpc_calls")
   final List<GrpcCall> grpcCalls = new ArrayList<>();
 
+  @SerializedName("grpc_bindings")
+  final List<GrpcBinding> grpcBindings = new ArrayList<>();
+
   @SerializedName("source_sizes")
   final List<SourceSize> sourceSizes = new ArrayList<>();
 
@@ -76,17 +79,24 @@ final class FactDocument {
     }
   }
 
-  record Controller(String file, int line, String name, List<String> fields) {}
+  record RepositoryCall(int line, int column, String name) {}
+
+  record RepositoryField(String name, String type, int line, List<RepositoryCall> calls) {}
+
+  record Controller(String file, int line, String name, List<String> fields,
+      List<RepositoryField> repositories) {}
 
   record Endpoint(
       String file, int line, List<String> paths, boolean versioned, boolean uncertain,
       List<String> methods,
       @SerializedName("response_type") String responseType,
       @SerializedName("response_media") List<String> responseMedia,
+      @SerializedName("declared_media") List<String> declaredMedia,
       String origin, List<Witness> witnesses, List<Guard> conditions) {
     Endpoint(String file, int line, List<String> paths, boolean versioned, boolean uncertain,
-        List<String> methods, String responseType, List<String> responseMedia) {
-      this(file, line, paths, versioned, uncertain, methods, responseType, responseMedia,
+        List<String> methods, String responseType, List<String> responseMedia,
+        List<String> declaredMedia) {
+      this(file, line, paths, versioned, uncertain, methods, responseType, responseMedia, declaredMedia,
           "direct_source", List.of(), List.of());
     }
   }
@@ -128,7 +138,8 @@ final class FactDocument {
       List<String> arguments,
       String destination,
       String method,
-      List<HttpDestination> destinations) {}
+      List<HttpDestination> destinations,
+      @SerializedName("default_uri_handler") boolean defaultUriHandler) {}
 
   record SourceMethod(
       String file,
@@ -141,6 +152,11 @@ final class FactDocument {
   record GrpcCall(String file, int line, int column, String name, String kind,
       @SerializedName("service_type") String serviceType,
       @SerializedName("deadline_line") Integer deadlineLine) {}
+
+  record GrpcBinding(String file, int line, int column, String name, String role,
+      @SerializedName("service_type") String serviceType,
+      @SerializedName("client_name") String clientName,
+      List<GrpcCall> calls, List<String> limits) {}
 
   record Annotation(String name, @SerializedName("qualified_name") String qualifiedName, int line, @SerializedName("end_line") int endLine, String arguments) {}
 

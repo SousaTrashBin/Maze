@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from orchestrator.core.discovery.services import IGNORED, Service
+from orchestrator.core.discovery.services import Service, ignored
 from orchestrator.core.tooling.toolchain import java_runtime_version, tool_versions
 
 if TYPE_CHECKING:
@@ -109,8 +109,7 @@ def source_inputs(
             directories[:] = [
                 name
                 for name in directories
-                if name not in IGNORED
-                and not name.startswith(".")
+                if not ignored((current / name).relative_to(root).parts)
                 and (service is None or owned(current / name, service.name))
             ]
             if current.parts[-3:] == ("src", "main", "java"):

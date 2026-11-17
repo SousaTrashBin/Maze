@@ -1,10 +1,12 @@
 """Conservative service-root discovery shared by topology and change planning."""
 
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from orchestrator.core.analysis.cache import ExtractionCache
+from orchestrator.core.capture import layout_parts
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.dockerfile import read_dockerfile
 
@@ -29,6 +31,13 @@ IGNORED = frozenset(
         "__pycache__",
     }
 )
+
+
+def ignored(parts: Sequence[str], *, hidden: bool = True) -> bool:
+    """Skip layout folders like build/ or tests/, never same-named packages inside a source set."""
+    return any(part in IGNORED for part in layout_parts(parts)) or (
+        hidden and any(part.startswith(".") for part in parts)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,18 +72,11 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
         )
     for marker in ("build.gradle", "build.gradle.kts", "package.json"):
         roots.update(
-            p.parent
-            for p in target.rglob(marker)
-            if not any(
-                part in IGNORED or part.startswith(".") for part in p.relative_to(target).parts[:-1]
-            )
+            p.parent for p in target.rglob(marker) if not ignored(p.relative_to(target).parts[:-1])
         )
     for marker in ("pyproject.toml", "requirements.txt", "Dockerfile"):
         for path in target.rglob(marker):
-            if any(
-                part in IGNORED or part.startswith(".")
-                for part in path.relative_to(target).parts[:-1]
-            ):
+            if ignored(path.relative_to(target).parts[:-1]):
                 continue
             directory = path.parent
             if marker == "pyproject.toml":
@@ -118,7 +120,7 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
         Service(name=p.relative_to(target).as_posix(), root=p.relative_to(target).as_posix())
         for p in sorted(roots)
         if p.relative_to(target).as_posix() not in libraries
-        if not any(part in IGNORED or part.startswith(".") for part in p.relative_to(target).parts)
+        if not ignored(p.relative_to(target).parts)
     )
 
 

@@ -83,7 +83,7 @@
     ]
   },
   "code2dfd": {
-    "version": "77aa436524c1034f98b46c4ca06cad559999f66e+maze-source-reliability.2",
+    "version": "77aa436524c1034f98b46c4ca06cad559999f66e+maze-source-reliability.3",
     "upstream": "https://github.com/tuhh-softsec/code2DFD",
     "fork": "https://github.com/SousaTrashBin/code2DFD",
     "url": "https://codeload.github.com/SousaTrashBin/code2DFD/tar.gz/77aa436524c1034f98b46c4ca06cad559999f66e",
@@ -116,6 +116,14 @@
       {
         "path": "tools/patches/code2dfd-nginx-source-files.json",
         "sha256": "a04ec51b6cd2d1a6fb618d17df95a3b6aa1571151448e7410b8c224f26396bed"
+      },
+      {
+        "path": "tools/patches/code2dfd-source-inventory.json",
+        "sha256": "357a559563b854c9dcca3b239be52706f2e0dc50affbeac74069e62c8fff15d8"
+      },
+      {
+        "path": "tools/patches/code2dfd-inventory-scope.json",
+        "sha256": "b4b8c72fd3490e3b21b7e06190da0cba4f7943d33eac892d5217df0bddbc9c5a"
       }
     ]
   },
