@@ -41,6 +41,30 @@ class ContractDiscoveryTests(unittest.TestCase):
             self.assertEqual(ContractDocument.from_schema(".", schema).decode(), schema)
             self.assertNotIsInstance(yaml.safe_load("value: 2022-03-10")["value"], str)
 
+    def test_swagger_2_is_a_scoped_gap_and_invalid_documents_still_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for service in ("consumer-service", "orders-service"):
+                (root / service).mkdir()
+                (root / service / "package.json").write_text("{}")
+            swagger = {"swagger": "2.0", "paths": {"/consumers": {"post": {}}}}
+            schema = {"openapi": "3.0.3", "paths": {"/orders": {"get": {}}}}
+            (root / "consumer-service" / "consumer_service_swagger.json").write_text(
+                json.dumps(swagger)
+            )
+            (root / "orders-service" / "openapi.json").write_text(json.dumps(schema))
+            repository = OpenApiSpecRepository()
+            self.assertEqual(repository.load(root), {"orders-service": schema})
+            self.assertEqual(
+                [(gap.reason, gap.file) for gap in repository.coverage],
+                [(CoverageReason.UNSUPPORTED, "consumer-service/consumer_service_swagger.json")],
+            )
+            (root / "orders-service" / "openapi.json").write_text(
+                json.dumps({"openapi": "4.0", "paths": {}})
+            )
+            with self.assertRaisesRegex(ValueError, "Only OpenAPI 3.x"):
+                OpenApiSpecRepository().load(root)
+
     def test_generated_aliases_manifest_and_ambiguity_are_conservative(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

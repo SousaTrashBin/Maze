@@ -16,7 +16,7 @@ uv run --locked --no-sync python -m orchestrator.pipeline run \
 
 Setup compiles MAZE's own analyzer helper. Target build scripts and dependencies are never executed. Semgrep, JavaParser, Code2DFD and AutoOAS extract source facts; oasdiff and Buf compare captured contracts.
 
-Capture supports UTF-8 and legacy ISO-8859-1 `.properties` text while fingerprinting the original bytes. Recognized binary documents, JKS keystores, BSON dumps and editor swaps are excluded from source analysis. Other unreadable source inputs remain explicit failures.
+Capture supports UTF-8 and legacy ISO-8859-1 `.properties` text while fingerprinting the original bytes. Recognized binary documents, JKS keystores, BSON dumps and editor swaps are excluded from source analysis. Unreadable files that an analyzer reads remain explicit failures; other undecodable assets (web assets, broker or database state) and Swagger/OpenAPI 2 documents are reported as coverage gaps, and archives are skipped.
 
 Without `--output`, MAZE creates a unique `maze-reports-*` directory in system temporary storage and prints its location. Reports remain after MAZE exits, but the operating system may clean them up. For permanent storage, pass `--output /path/to/reports`; that directory must be fresh and outside both candidate and baseline sources. Existing completed reports are never overwritten.
 

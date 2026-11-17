@@ -368,7 +368,7 @@ async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFa
         facts = _BaselineFacts(ingestion_failures=(failure,), buf_failure=failure)
     return replace(
         facts,
-        contract_coverage=(*facts.contract_coverage, *captured.coverage),
+        contract_coverage=(*facts.contract_coverage, *captured.coverage, *captured.excluded),
         ingestion_failures=(
             *facts.ingestion_failures,
             *(f"{issue.file}: {issue.detail}" for issue in captured.coverage),
@@ -690,7 +690,7 @@ async def _extract(
         )
     return replace(
         model,
-        coverage=(*model.coverage, *captured.coverage),
+        coverage=(*model.coverage, *captured.coverage, *captured.excluded),
         ingestion_failures=(
             *model.ingestion_failures,
             *(f"{issue.file}: {issue.detail}" for issue in captured.coverage),

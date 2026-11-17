@@ -35,6 +35,19 @@ class _OpenApiLoader(yaml.SafeLoader):
 _OpenApiLoader.add_constructor("tag:yaml.org,2002:timestamp", _OpenApiLoader.timestamp)
 
 
+class UnsupportedOpenApiVersion(ValueError):
+    """A well-formed Swagger/OpenAPI 2 document; recorded as a scoped gap, not a failed scan."""
+
+
+def _swagger_gap(relative: str) -> CoverageIssue:
+    return CoverageIssue(
+        CoverageReason.UNSUPPORTED,
+        relative,
+        1,
+        "Swagger/OpenAPI 2 document is not compared; only OpenAPI 3.x contracts are checked.",
+    )
+
+
 def _document(path: Path, root: Path) -> dict[str, Any]:
     data = (
         json.loads(path.read_text())
@@ -44,6 +57,8 @@ def _document(path: Path, root: Path) -> dict[str, Any]:
     relative = path.relative_to(root)
     if not isinstance(data, dict) or not isinstance(data.get("paths"), dict):
         raise ValueError(f"Invalid OpenAPI document: {relative}")
+    if str(data.get("swagger", "")).startswith("2.") and "openapi" not in data:
+        raise UnsupportedOpenApiVersion(f"Swagger/OpenAPI 2 document: {relative}")
     if not str(data.get("openapi", "")).startswith("3."):
         raise ValueError(f"Only OpenAPI 3.x compatibility is supported: {relative}")
     return data
@@ -155,7 +170,11 @@ class OpenApiSpecRepository:
                 # Baseline-only directories retain their explicit directory identity.
                 if service is None and not services and len(rel.parts) > 1:
                     service = rel.parts[0]
-            data = _document(path, directory)
+            try:
+                data = _document(path, directory)
+            except UnsupportedOpenApiVersion:
+                coverage.append(_swagger_gap(rel.as_posix()))
+                continue
             if service is None:
                 coverage.append(
                     CoverageIssue(
@@ -175,7 +194,11 @@ class OpenApiSpecRepository:
         for path in sorted(external_files):
             relative = path.relative_to(directory).as_posix()
             key = "external:" + relative
-            specs[key] = _document(path, directory)
+            try:
+                specs[key] = _document(path, directory)
+            except UnsupportedOpenApiVersion:
+                coverage.append(_swagger_gap(relative))
+                continue
             paths[key] = (relative,)
         self.coverage = tuple(coverage)
         self.paths = paths
