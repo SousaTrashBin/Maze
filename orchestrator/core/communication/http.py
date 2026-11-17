@@ -698,7 +698,7 @@ def _literal_uri_substitution(call: JavaHttpCall, value: str) -> str | None:
 
 _FLUENT_RECEIVERS = {HttpReceiverKind.WEBCLIENT, HttpReceiverKind.RESTCLIENT}
 _METHOD_ONLY_RECEIVERS = _FLUENT_RECEIVERS | {HttpReceiverKind.HTTP_SERVICE}
-_SEGMENT_TEMPLATE = re.compile(r"\{[\w.-]+\}")
+SEGMENT_TEMPLATE = re.compile(r"\{[\w.-]+\}")
 
 
 def _fluent_url(value: str | None) -> tuple[str, str | None]:
@@ -715,7 +715,7 @@ def _fluent_url(value: str | None) -> tuple[str, str | None]:
     if any(
         "{" in part or "}" in part
         for part in path.split("/")
-        if not _SEGMENT_TEMPLATE.fullmatch(part)
+        if not SEGMENT_TEMPLATE.fullmatch(part)
     ):
         return value, None
     return value, path

@@ -8,7 +8,7 @@ from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.analysis.contracts import ContractFacts, contract_facts
 from orchestrator.core.application import ApplicationModel
-from orchestrator.core.communication.http import RestOperation
+from orchestrator.core.communication.http import SEGMENT_TEMPLATE, RestOperation
 from orchestrator.core.contracts.generation import ContractSource
 from orchestrator.core.contracts.openapi_schema import effective_operation_paths
 from orchestrator.core.contracts.openapi_schema import resolve_schema as _resolve
@@ -48,20 +48,16 @@ class _Route:
     operation: dict[str, Any] | None
 
 
-_SEGMENT_TEMPLATE = re.compile(r"\{[\w.-]+\}")
-
-
 def _overlaps_symbolic(left: str, right: str) -> bool:
     left_parts, right_parts = left.split("/"), right.split("/")
     return len(left_parts) == len(right_parts) and all(
-        a == b
-        or bool(a and b and (_SEGMENT_TEMPLATE.fullmatch(a) or _SEGMENT_TEMPLATE.fullmatch(b)))
+        a == b or bool(a and b and (SEGMENT_TEMPLATE.fullmatch(a) or SEGMENT_TEMPLATE.fullmatch(b)))
         for a, b in zip(left_parts, right_parts, strict=True)
     )
 
 
 def _route_family(path: str) -> tuple[str, ...]:
-    return tuple("{}" if _SEGMENT_TEMPLATE.fullmatch(part) else part for part in path.split("/"))
+    return tuple("{}" if SEGMENT_TEMPLATE.fullmatch(part) else part for part in path.split("/"))
 
 
 def _routes(spec: dict[str, Any], call: RestOperation) -> tuple[tuple[_Route, ...], bool]:
