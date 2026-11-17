@@ -46,9 +46,11 @@ scanning; MAZE does not fetch those repositories or start trace collection.
 
 ## Supporting declaration and size checks
 
-Every run selects all 21 checks: the 13 cross-service/infrastructure checks,
-the four OpenAPI/protobuf/validation/layering checks, and these four declaration/
-size checks. There is no check-selection switch. All use ingestion facts and never
+Every run selects all 28 checks: the 13 core cross-service/infrastructure checks,
+the four OpenAPI/protobuf/validation/layering checks, the declaration, observability
+and size checks below, and six catalog-smell review checks (ESB usage, too many
+standards, wrong cuts, service intimacy, manual configuration, multiple instances per
+host). There is no check-selection switch. All use ingestion facts and never
 reopen target files.
 
 | Check | Source evidence and unit | Bounds |
@@ -81,3 +83,34 @@ labels are MARS-inspired, but this metric/population differs from MARS extractio
 counts are not interchangeable. There are no size-threshold options or service-name
 blacklists. Candidate counts are not precision/recall, runtime health or energy
 measurements. Unknown inputs and unjudged source cases remain unscored.
+
+## Analysis behavior notes
+
+Capture supports UTF-8 and legacy ISO-8859-1 `.properties` text while fingerprinting
+the original bytes. Recognized binary documents, JKS keystores, BSON dumps and editor
+swaps are excluded from source analysis. Unreadable files that an analyzer reads remain
+explicit failures; other undecodable assets (web assets, broker or database state) and
+Swagger/OpenAPI 2 documents are reported as coverage gaps, and archives are skipped.
+
+Analysis uses up to four analyzer workers, bounded by available CPUs;
+`MAZE_ANALYZER_WORKERS=1` selects serial execution. Input selection is specific to each
+analyzer. Captured paths and Maven evidence are reused within a run, JavaParser jobs
+with no owned Java sources are omitted, and Code2DFD reuses a per-extraction path/text
+inventory. No inventory is reused between runs.
+
+For qualified Java Quarkus gRPC clients, MAZE compares observed calls with the selected
+local provider's declared operations. Ambiguous source roles or configuration retain
+replica comparisons and coverage limits. Buf payload and baseline compatibility
+comparisons are separate.
+
+JSON-body warnings report missing cascaded-validation annotations; manual guards and
+useful DTO constraints are not inferred. Scalar-collection guidance calls out element
+and size constraints separately. OpenAPI-tooling absence applies to application
+modules: proven libraries are excluded, while unresolved ownership retains a qualified
+observation and coverage gap. Conditional REST method candidates at the same known call
+site are grouped in the overview; JSON and detailed evidence retain every alternative.
+
+Earlier MAZE versions offered a native CLI, prepared-bundle replay, scenario matrices,
+extraction variants, target build/classpath/generator inputs, remote configuration
+materialization and runtime pilots. These were removed; regenerate old results with the
+single `run` command.

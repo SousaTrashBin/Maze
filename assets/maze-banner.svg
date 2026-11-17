@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="220" viewBox="0 0 960 220" role="img" aria-labelledby="title description">
   <title id="title">MAZE — Microservices Analysis with Zero Execution</title>
-  <desc id="description">Temporary project banner. Static microservice validation for CI/CD.</desc>
+  <desc id="description">Static microservice validation for CI/CD.</desc>
   <rect width="960" height="220" rx="16" fill="#111827"/>
   <rect x="40" y="40" width="5" height="140" rx="2" fill="#38bdf8"/>
   <text x="72" y="101" fill="#f8fafc" font-family="Arial, Helvetica, sans-serif" font-size="54" font-weight="700" letter-spacing="3">MAZE</text>
   <text x="74" y="141" fill="#cbd5e1" font-family="Arial, Helvetica, sans-serif" font-size="21">Microservices Analysis with Zero Execution</text>
   <text x="74" y="176" fill="#94a3b8" font-family="Arial, Helvetica, sans-serif" font-size="16">Static validation for CI/CD</text>
-  <text x="914" y="43" text-anchor="end" fill="#94a3b8" font-family="Arial, Helvetica, sans-serif" font-size="12" letter-spacing="1">TEMPORARY BANNER</text>
 </svg>
