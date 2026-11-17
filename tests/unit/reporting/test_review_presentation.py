@@ -618,6 +618,12 @@ class ExplanationWordingTests(unittest.TestCase):
             LogicalCheckId.HEALTH_DECLARATIONS: "runtime health",
             LogicalCheckId.SERVICE_SIZE: "energy use",
             LogicalCheckId.OBSERVABILITY_DECLARATIONS: "runtime logging",
+            LogicalCheckId.ESB_USAGE: "runtime traffic",
+            LogicalCheckId.TOO_MANY_STANDARDS: "recognized Maven dependencies",
+            LogicalCheckId.WRONG_CUTS: "business domain",
+            LogicalCheckId.SERVICE_INTIMACY: "datasource declarations",
+            LogicalCheckId.MANUAL_CONFIGURATION: "Platform-level configuration",
+            LogicalCheckId.MULTIPLE_INSTANCES_PER_HOST: "outside the repository",
         }
         self.assertEqual(set(limits), set(LogicalCheckId))
         for check, limit in limits.items():

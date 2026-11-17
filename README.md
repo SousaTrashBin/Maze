@@ -24,7 +24,7 @@ The command writes `report.json`, `report.txt` and `summary.md`. JSON retains th
 
 Analysis uses up to four analyzer workers, bounded by available CPUs; `MAZE_ANALYZER_WORKERS=1` selects serial execution. `--view debug` also saves step and tool timings under the report directory's `performance/` folder. See [performance diagnostics](examples/development/performance.md) for timing controls and measurement limits.
 
-All 22 logical checks run by default. They cover cross-service contracts and communication, graph and shared-resource evidence, OpenAPI/protobuf/JSON validation and layering review, CI/gateway/health declarations, informational bounded file-logging and Prometheus scrape declarations, and MARS-inspired Java relative-size candidates. There is no check-selection switch. These are bounded static observations, not proof of runtime correctness or energy efficiency.
+All 28 logical checks run by default. They cover cross-service contracts and communication, graph and shared-resource evidence, OpenAPI/protobuf/JSON validation and layering review, CI/gateway/health declarations, informational bounded file-logging and Prometheus scrape declarations, MARS-inspired Java relative-size candidates, and review candidates for further MSANose/MARS catalog smells (ESB usage, too many standards, wrong cuts, service intimacy, manual configuration, multiple instances per host). There is no check-selection switch. These are bounded static observations, not proof of runtime correctness or energy efficiency.
 
 For qualified Java Quarkus gRPC clients, MAZE compares observed calls with the
 selected local provider's declared operations. Ambiguous source roles or

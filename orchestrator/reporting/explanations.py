@@ -649,6 +649,36 @@ def explain(group: IssueGroup) -> ReviewExplanation:
     if check == LogicalCheckId.CHATTY_CALLS:
         return _explain_chatty_calls(group)
     guidance: dict[str, tuple[str, str, str]] = {
+        LogicalCheckId.ESB_USAGE: (
+            "A service links to nearly all others in both directions, like an enterprise service bus.",
+            "Check whether it relays calls that services could make directly.",
+            "Source edges are possible dependencies; runtime traffic is not measured.",
+        ),
+        LogicalCheckId.TOO_MANY_STANDARDS: (
+            "Several framework standards are used within one layer across services.",
+            "Check whether the variety is intentional for each service.",
+            "Only recognized Maven dependencies and detected frameworks are counted.",
+        ),
+        LogicalCheckId.WRONG_CUTS: (
+            "The service holds an outlying share of one technical layer's artifacts.",
+            "Check whether services are split by business capability rather than by layer.",
+            "Artifact counts come from annotations and file types, not from the business domain.",
+        ),
+        LogicalCheckId.SERVICE_INTIMACY: (
+            "The service uses a database shared with another service besides its own.",
+            "Check which service owns the shared data and whether an API should mediate access.",
+            "Database ownership is inferred from captured datasource declarations.",
+        ),
+        LogicalCheckId.MANUAL_CONFIGURATION: (
+            "The service has configuration but no configuration-management library.",
+            "Check how configuration is supplied in each environment.",
+            "Platform-level configuration, such as environment injection, is not visible in dependencies.",
+        ),
+        LogicalCheckId.MULTIPLE_INSTANCES_PER_HOST: (
+            "No service declares its own container image or orchestration workload.",
+            "Check how services are packaged and isolated when deployed.",
+            "Deployment declarations outside the repository are not visible.",
+        ),
         LogicalCheckId.OBSERVABILITY_DECLARATIONS: (
             "The captured source declares file logging or a local Prometheus scrape target.",
             "Review the configuration location, selected deployment and declared target.",

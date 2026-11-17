@@ -24,6 +24,14 @@ from orchestrator.logical_analysis.graph.hublike_dependency import (
     HublikeDependencyValidator,
 )
 from orchestrator.logical_analysis.graph.message_chains import MessageChainsValidator
+from orchestrator.logical_analysis.infrastructure.catalog_smells import (
+    EsbUsageValidator,
+    ManualConfigurationValidator,
+    MultipleInstancesPerHostValidator,
+    ServiceIntimacyValidator,
+    TooManyStandardsValidator,
+    WrongCutsValidator,
+)
 from orchestrator.logical_analysis.infrastructure.client_resilience import ClientResilienceValidator
 from orchestrator.logical_analysis.infrastructure.declarations import (
     CiDeclarationValidator,
@@ -71,6 +79,12 @@ def build_validators(
         HealthDeclarationValidator(),
         ServiceSizeValidator(),
         ObservabilityDeclarationValidator(),
+        EsbUsageValidator(),
+        TooManyStandardsValidator(),
+        WrongCutsValidator(),
+        ServiceIntimacyValidator(),
+        ManualConfigurationValidator(),
+        MultipleInstancesPerHostValidator(),
     ]
     validators.extend(
         (

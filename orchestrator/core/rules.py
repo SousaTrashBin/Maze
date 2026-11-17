@@ -35,6 +35,12 @@ class RuleId(StrEnum):
     HEALTH_DECLARATION = "maze:health-declaration-review"
     SERVICE_SIZE = "maze:service-size-review"
     OBSERVABILITY_DECLARATION = "maze:observability-declaration"
+    ESB_USAGE = "maze:esb-usage-review"
+    TOO_MANY_STANDARDS = "maze:too-many-standards-review"
+    WRONG_CUTS = "maze:wrong-cuts-review"
+    SERVICE_INTIMACY = "maze:service-intimacy-review"
+    MANUAL_CONFIGURATION = "maze:manual-configuration-review"
+    MULTIPLE_INSTANCES_PER_HOST = "maze:multiple-instances-per-host-review"
     PROTO_SYNTAX = "maze:protobuf-syntax-declared"
     PROTO_PACKAGE = "maze:protobuf-package-declared"
     PROTO_JAVA_PACKAGE = "maze:protobuf-java-package-declared"
@@ -52,6 +58,36 @@ class RuleDefinition:
 
 
 RULES: dict[str, RuleDefinition] = {
+    RuleId.ESB_USAGE: RuleDefinition(
+        "Possible ESB-style hub should be reviewed",
+        "Review whether this service relays calls for nearly all others; source edges do not show runtime traffic.",
+        40,
+    ),
+    RuleId.TOO_MANY_STANDARDS: RuleDefinition(
+        "Framework diversity within a layer should be reviewed",
+        "Review whether the standards in this layer are intentional; recognized dependencies only.",
+        40,
+    ),
+    RuleId.WRONG_CUTS: RuleDefinition(
+        "Service decomposition by technical layer should be reviewed",
+        "Review whether the service was split by layer rather than by business capability.",
+        40,
+    ),
+    RuleId.SERVICE_INTIMACY: RuleDefinition(
+        "Access to another service's database should be reviewed",
+        "Review why the service reads a shared database besides its own; ownership is inferred from datasources.",
+        40,
+    ),
+    RuleId.MANUAL_CONFIGURATION: RuleDefinition(
+        "Configuration management should be reviewed",
+        "Review how configuration reaches this service; an external tool may manage it.",
+        40,
+    ),
+    RuleId.MULTIPLE_INSTANCES_PER_HOST: RuleDefinition(
+        "Per-service deployment declarations should be reviewed",
+        "Review how services are packaged and deployed; external deployment may exist.",
+        40,
+    ),
     RuleId.OBSERVABILITY_DECLARATION: RuleDefinition(
         "Local observability declaration",
         "Review the captured logging or scrape declaration. Runtime logging, collection and monitoring remain unverified.",
