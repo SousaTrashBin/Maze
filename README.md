@@ -92,13 +92,14 @@ review warnings and never block on their own.
 
 Together they cover the smell catalogs of [MSANose](https://doi.org/10.3390/app10217800) and
 [MARS](https://doi.org/10.1016/j.jss.2023.111755). Some are approximations: CI, gateway, health
-and monitoring smells are checked as declaration reviews. Thresholds come from those papers and
-are shown in each finding. Findings are bounded static observations, not proof of runtime
-behavior.
+and monitoring smells are checked as declaration reviews, and service size uses MAZE's own
+measurement. Every finding shows the thresholds it used. Findings are bounded static
+observations, not proof of runtime behavior.
 
 **Inputs MAZE understands:** Java (Spring Boot, Quarkus) and Python HTTP clients; OpenAPI 3 and
 protobuf contracts; Spring and Quarkus configuration; Docker Compose, Dockerfiles, Kubernetes
-manifests and Nginx; Kafka messaging; Maven and Gradle builds. Swagger 2 documents
+manifests and Nginx; Kafka messaging; Maven builds (Gradle projects are recognized as
+services). Swagger 2 documents
 and other unsupported inputs are reported as coverage gaps.
 
 ## How it works
