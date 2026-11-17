@@ -157,3 +157,7 @@ make check     # Ruff, mypy, unit, integration (real analyzers), E2E and actionl
 ```
 
 actionlint is installed separately (`brew install actionlint` on macOS).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
