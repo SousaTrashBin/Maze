@@ -1,63 +1,159 @@
-<p align="center"><img src="assets/maze-banner.svg" alt="MAZE" width="960"></p>
+<p align="center"><img src="assets/maze-banner.svg" alt="MAZE: Microservices Analysis with Zero Execution" width="860"></p>
 
-MAZE detects microservice smells and bounded cross-service contract disagreements from source, configuration, deployment declarations and API contracts. Its source adapters support Java Spring Boot and Quarkus; unsupported patterns remain explicit coverage gaps.
+<p align="center">
+  <a href="https://github.com/SousaTrashBin/Maze/actions/workflows/ci.yml"><img src="https://github.com/SousaTrashBin/Maze/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.13%2B-3776ab" alt="Python 3.13+">
+  <img src="https://img.shields.io/badge/targets-Spring%20Boot%20%7C%20Quarkus-6db33f" alt="Spring Boot and Quarkus">
+  <img src="https://img.shields.io/badge/GitHub%20Action-available-2088ff" alt="GitHub Action">
+</p>
 
-MAZE captures inputs once, builds a shared application model, runs logical/security/energy pillars and publishes one CI result. It never builds, generates code for, starts, or calls target applications. Security and energy remain **NOT_IMPLEMENTED**, with null metrics.
+<p align="center"><b>Catch cross-service breakage in microservice pull requests, without building or running anything.</b></p>
 
-## Run
+MAZE reads an application's source code, configuration, deployment files and API contracts,
+builds one model of how the services talk to each other, and checks that model in CI. It finds
+the problems that per-service linters miss: a client calling a route its provider no longer
+declares, a breaking contract change, a dependency cycle, two services sharing a database.
 
-Install Python 3.13+, uv and JDK 21+, then run:
+- **Zero execution.** MAZE never builds, generates code for, starts or calls the target
+  application. It only needs a checkout.
+- **Cross-service by design.** Every check runs on one application model, so findings name both
+  sides: the consumer, the provider and the evidence that links them.
+- **Honest coverage.** Unsupported code, ambiguous ownership and skipped checks are reported as
+  coverage gaps. An incomplete scan never passes as a clean one.
+- **One CI decision.** Findings, coverage and the pass/block decision are kept separate in a
+  single JSON report, with terminal and Markdown views for people.
+
+## Quick start
+
+Requirements: Python 3.13+, [uv](https://docs.astral.sh/uv/) and JDK 21+.
+
+```bash
+git clone https://github.com/SousaTrashBin/Maze.git && cd Maze
+make setup     # Python dependencies and checksum-pinned analyzers
+uv run --locked --no-sync python -m orchestrator.pipeline run --target /path/to/application
+```
+
+Example on a two-service fixture where the consumer calls a route the producer does not declare
+(abridged):
+
+```text
+MAZE · rest-broken ──────────────────────────────────────────────
+Run         Completed
+Coverage    Partial
+Gate        Blocked
+  Logical errors block CI.
+Findings    4 issue groups · 4 findings (1 error, 3 warnings, 0 informational)
+
+G001 ERROR: Possible HTTP route mismatch · 1 finding
+  producer does not declare REST path /missing.
+  Source: consumer/Client.java:1
+  Consumer: consumer
+  Producer: producer
+  Request: GET /missing
+  Producer contracts: producer/openapi.json
+  Review: Check the call path and producer contract, including gateway rewrites and API versions.
+  Rule: maze:rest-route-declared
+```
+
+The exit code is non-zero when the gate blocks or the analysis is incomplete.
+
+## Use in GitHub Actions
+
+```yaml
+jobs:
+  maze:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: SousaTrashBin/Maze@<commit-sha>
+        with:
+          target: .
+```
+
+The action installs pinned analyzers, runs the same command and uploads the reports as an
+artifact, also when analysis fails. To check a pull request against its base, check the base out
+next to it and pass `baseline-path`. See [GitHub Action](examples/reporting/github-action.md)
+for every input and output.
+
+## What it checks
+
+All 28 checks run on every scan. **Core** checks can block a change; **supporting** checks are
+review warnings and never block on their own.
+
+| Area | Core checks | Supporting checks |
+| --- | --- | --- |
+| Contracts | REST compatibility, OpenAPI diff against a baseline, gRPC compatibility, provider spec drift, API versioning | OpenAPI tooling, protobuf declarations, JSON validation, controller layering |
+| Communication graph | Cyclic dependencies, message chains, hub-like services, chatty calls | ESB usage |
+| Infrastructure | Hard-coded endpoints, shared persistence, shared libraries, client resilience | CI, gateway, health and observability declarations; service size; too many standards; wrong cuts; service intimacy; manual configuration; multiple instances per host |
+
+Together they cover the smell catalogs of [MSANose](https://doi.org/10.3390/app10217800) and
+[MARS](https://doi.org/10.1016/j.jss.2023.111755). Some are approximations: CI, gateway, health
+and monitoring smells are checked as declaration reviews, and service size uses MAZE's own
+measurement. Every finding shows the thresholds it used. Findings are bounded static
+observations, not proof of runtime behavior.
+
+**Inputs MAZE understands:** Java (Spring Boot, Quarkus) and Python HTTP clients; OpenAPI 3 and
+protobuf contracts; Spring and Quarkus configuration; Docker Compose, Dockerfiles, Kubernetes
+manifests and Nginx; Kafka messaging; Maven builds (Gradle projects are recognized as
+services). Swagger 2 documents
+and other unsupported inputs are reported as coverage gaps.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Checkout] --> B[Capture inputs once]
+    B --> C[Extract facts<br/>Semgrep · JavaParser<br/>Code2DFD · AutoOAS]
+    C --> D[Application model]
+    D --> E[Logical checks]
+    D -. planned .-> F[Security · Energy]
+    E --> G[Decision + reports]
+```
+
+MAZE captures and fingerprints the inputs once, so every analyzer sees the same bytes. The
+extractors feed one application model, and oasdiff and Buf compare captured contracts with a
+baseline. Security and energy pillars are planned; until they exist they report
+`NOT_IMPLEMENTED` with null metrics and are never counted as passed.
+
+## Options
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `--target PATH` | required | Application checkout to analyze |
+| `--baseline PATH` | none | Existing baseline checkout for evolution checks |
+| `--deployment-context PATH` | auto | Select one deployment context when several exist |
+| `--output PATH` | temporary folder | Fresh report folder outside both checkouts |
+| `--view` | `overview` | `overview`, `detailed` or `debug` |
+| `--policy-mode` | `enforce` | `report` publishes the decision without failing on findings |
+| `--require-complete-coverage` | off | Also block on coverage gaps and skipped checks |
+| `--chain-length N`, `--hub-degree N` | 4, 5 | Graph thresholds |
+
+Each run writes `report.json` (complete results, coverage, pillars and decision), `report.txt`
+and `summary.md`. See [Reports](examples/reporting/README.md).
+
+## Documentation
+
+| Topic | Where |
+| --- | --- |
+| Reports, views and the CI decision | [examples/reporting](examples/reporting/README.md) |
+| Analyzers, supporting checks and labelled evaluation | [examples/integrations](examples/integrations/README.md) |
+| Deployment contexts | [examples/deployment](examples/deployment/README.md) |
+| OpenAPI evidence | [examples/openapi](examples/openapi/README.md) |
+| Performance and timing | [examples/development/performance.md](examples/development/performance.md) |
+| Architecture and contributing | [examples/development](examples/development/README.md) |
+
+The [maze-benchmark](https://github.com/SousaTrashBin/maze-benchmark) repository holds the
+24-project evaluation corpus, the comparison with MSANose and MARS, and the energy test pipeline.
+
+## Development
 
 ```bash
 make setup
-uv run --locked --no-sync python -m orchestrator.pipeline run \
-  --target /path/to/application
+make check     # Ruff, mypy, unit, integration (real analyzers), E2E and actionlint
 ```
 
-Setup compiles MAZE's own analyzer helper. Target build scripts and dependencies are never executed. Semgrep, JavaParser, Code2DFD and AutoOAS extract source facts; oasdiff and Buf compare captured contracts.
-
-Capture supports UTF-8 and legacy ISO-8859-1 `.properties` text while fingerprinting the original bytes. Recognized binary documents, JKS keystores, BSON dumps and editor swaps are excluded from source analysis. Unreadable files that an analyzer reads remain explicit failures; other undecodable assets (web assets, broker or database state) and Swagger/OpenAPI 2 documents are reported as coverage gaps, and archives are skipped.
-
-Without `--output`, MAZE creates a unique `maze-reports-*` directory in system temporary storage and prints its location. Reports remain after MAZE exits, but the operating system may clean them up. For permanent storage, pass `--output /path/to/reports`; that directory must be fresh and outside both candidate and baseline sources. Existing completed reports are never overwritten.
-
-The command writes `report.json`, `report.txt` and `summary.md`. JSON retains the complete results, coverage, three pillar reports and decision. Use `--view overview|detailed|debug` to select presentation detail. `--no-color` disables terminal colors.
-
-Analysis uses up to four analyzer workers, bounded by available CPUs; `MAZE_ANALYZER_WORKERS=1` selects serial execution. `--view debug` also saves step and tool timings under the report directory's `performance/` folder. See [performance diagnostics](examples/development/performance.md) for timing controls and measurement limits.
-
-All 28 logical checks run by default. They cover cross-service contracts and communication, graph and shared-resource evidence, OpenAPI/protobuf/JSON validation and layering review, CI/gateway/health declarations, informational bounded file-logging and Prometheus scrape declarations, MARS-inspired Java relative-size candidates, and review candidates for further MSANose/MARS catalog smells (ESB usage, too many standards, wrong cuts, service intimacy, manual configuration, multiple instances per host). There is no check-selection switch. These are bounded static observations, not proof of runtime correctness or energy efficiency.
-
-For qualified Java Quarkus gRPC clients, MAZE compares observed calls with the
-selected local provider's declared operations. Ambiguous source roles or
-configuration retain replica comparisons and coverage limits. Buf payload and
-baseline compatibility comparisons are separate.
-
-
-JSON-body warnings report missing cascaded-validation annotations; manual guards and useful DTO constraints are not inferred. Scalar-collection guidance calls out element and size constraints separately. OpenAPI-tooling absence applies to application modules: proven libraries are excluded, while unresolved ownership retains a qualified observation and coverage gap. Conditional REST method candidates at the same known call site are grouped in the overview; JSON and detailed evidence retain every alternative.
-
-Input selection is specific to each analyzer. Captured paths and Maven evidence are reused within a run, JavaParser jobs with no owned Java sources are omitted, and Code2DFD reuses a per-extraction path/text inventory. Unsupported-language ownership and coverage, shared-source resolution and configuration/deployment evidence remain available. No inventory is reused between runs.
-
-The [declaration and size checks](examples/integrations/README.md#supporting-declaration-and-size-checks) report bounded review evidence. Missing local CI/gateway declarations and absent or disabled selected-container health declarations are warnings, not proof of architectural or runtime failure. Java size candidates require a complete measured population and expose their inputs and fixed thresholds.
-
-Optional inputs and policy:
-
-- `--baseline PATH`: independently capture an existing baseline checkout for evolution checks.
-- `--deployment-context PATH`: select one source-local deployment context. Unambiguous declarations may enrich source analysis automatically; alternative deployments are never merged silently.
-- `--chain-length N`, `--hub-degree N`: graph thresholds (defaults 4 and 5).
-- `--require-complete-coverage`: also reject recorded gaps and skipped checks.
-- `--policy-mode report`: publish blocked decisions without failing for application findings. Operational failures still fail. Enforcement is the default.
-
-Logical errors and incomplete analysis fail CI; warnings alone do not. Unimplemented future pillars are never counted as successful analysis.
-
-## CI and development
-
-The root [GitHub Action](examples/reporting/github-action.md) uses the same command and defaults. Supply `baseline-path` for an already checked-out baseline. Reports are uploaded even when analysis fails.
-
-```bash
-make check
-```
-
-The quality gate runs Ruff, mypy, unit/integration/E2E tests and actionlint. Install actionlint separately (`brew install actionlint` on macOS). Integration tests use actual source analyzers and isolated fixtures.
-
-[Development ownership](examples/development/README.md), [reporting](examples/reporting/README.md) and [analyzers/static evaluation](examples/integrations/README.md) describe extension points. Dynamic ground-truth evaluation belongs outside this repository.
-
-This is a breaking simplification: native CLI, prepared-bundle replay, scenario matrices, extraction variants, target build/classpath/generator inputs, remote configuration materialization and runtime pilots have been removed. Existing reports remain historical evidence; regenerate results using the single run command.
+actionlint is installed separately (`brew install actionlint` on macOS).

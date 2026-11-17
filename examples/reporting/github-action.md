@@ -40,6 +40,5 @@ Outputs are `reports-path`, `artifact-id`, `source-revision`, `analysis-complete
 
 [Report details](README.md) explains the views and their coverage limits.
 
-All 21 logical checks run by default. The former `include-supporting-checks` input
-and CLI switch are removed; remove them from existing invocations. Warnings alone
-remain allowed, and coverage/strict-coverage semantics are unchanged.
+All 28 logical checks run on every scan; there is no check-selection input. Supporting
+checks report warnings, and warnings alone do not fail the job.
