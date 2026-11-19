@@ -1,7 +1,6 @@
 """The energy pillar reports exactly the per-request work a change adds, from captured source."""
 
 import os
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -13,59 +12,15 @@ from orchestrator.pipeline.policy import DecisionPolicy
 from tests.support.environment import tool_environment
 from tests.support.ingestion import captured_model
 
-POM = (
-    "<project><modelVersion>4.0.0</modelVersion><groupId>example</groupId>"
-    "<artifactId>{name}</artifactId><version>1</version><dependencies><dependency>"
-    "<groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId>"
-    "<version>3.4.0</version></dependency></dependencies></project>"
-)
-
-
-def application(root: Path, *, repeated: bool) -> Path:
-    for name in ("orders", "stock"):
-        (root / name / "src/main/java/example").mkdir(parents=True)
-        (root / name / "src/main/resources").mkdir(parents=True)
-        (root / name / "pom.xml").write_text(POM.format(name=name))
-        (root / name / "src/main/resources/application.properties").write_text(
-            f"spring.application.name={name}\n"
-        )
-    orders = root / "orders/src/main/java/example"
-    (orders / "StockClient.java").write_text(
-        "package example;\nimport org.springframework.web.client.RestTemplate;\n"
-        "class StockClient {\n  private RestTemplate rest;\n"
-        "  String stock() {\n"
-        '    return rest.getForObject("http://stock/stock/items", String.class);\n  }\n}\n'
-    )
-    (orders / "OrderController.java").write_text(
-        "package example;\nimport org.springframework.web.bind.annotation.*;\n"
-        "@RestController\nclass OrderController {\n  private StockClient client;\n"
-        '  @GetMapping("/orders")\n  String get() {\n'
-        + ("    client.stock();\n" if repeated else "")
-        + "    return client.stock();\n  }\n}\n"
-    )
-    stock = root / "stock/src/main/java/example"
-    (stock / "ItemRepository.java").write_text(
-        "package example;\nimport org.springframework.data.jpa.repository.JpaRepository;\n"
-        "interface ItemRepository extends JpaRepository<Item, Long> {}\n"
-    )
-    (stock / "Item.java").write_text("package example;\nclass Item { Long id; }\n")
-    (stock / "StockController.java").write_text(
-        "package example;\nimport org.springframework.web.bind.annotation.*;\n"
-        "@RestController\nclass StockController {\n  private ItemRepository repository;\n"
-        '  @GetMapping("/stock/items")\n  String items() {\n'
-        + ("    repository.findAll();\n" if repeated else "")
-        + "    return String.valueOf(repository.count());\n  }\n}\n"
-    )
-    return root
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/energy"
 
 
 class EnergyDeltaPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_repeated_remote_call_and_added_repository_call_are_the_only_deltas(self):
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
-            root = Path(directory).resolve()
-            baseline = application(root / "baseline", repeated=False)
-            target = application(root / "candidate", repeated=True)
-            model = await captured_model(target, baseline)
+        # Candidate repeats one remote call and adds one repository call; the CI consumer
+        # workflow scans the same pair.
+        with patch.dict(os.environ, tool_environment()):
+            model = await captured_model(FIXTURES / "candidate", FIXTURES / "baseline")
             report = await analyze(model, Pillar.ENERGY)
         assert report.analysis is not None
         (result,) = report.analysis.results

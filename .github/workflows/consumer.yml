@@ -24,6 +24,13 @@ jobs:
         with:
           target: tests/fixtures/labeled/integrations/spring-aligned-clean
           deployment-context: context.json
+      - name: Compare a change with its baseline
+        id: energy
+        uses: ./
+        with:
+          target: tests/fixtures/energy/candidate
+          baseline-path: tests/fixtures/energy/baseline
+          policy-mode: report
       - name: Exercise failure publication
         id: missing
         continue-on-error: true
@@ -40,7 +47,10 @@ jobs:
           MISSING_OUTCOME: ${{ steps.missing.outcome }}
           MISSING_COMPLETE: ${{ steps.missing.outputs.analysis-complete }}
           MISSING_ALLOWED: ${{ steps.missing.outputs.gate-allowed }}
+          ENERGY_REPORTS: ${{ steps.energy.outputs.reports-path }}
         run: |
+          # The baseline reaches the energy pillar: three per-service work deltas, none blocking.
+          python3 -c 'import json, os, sys; r = json.load(open(os.environ["ENERGY_REPORTS"] + "/report.json")); e = next(p for p in r["reports"] if p["pillar"] == "energy"); sys.exit(not (e["status"] == "PASSED" and e["warnings"] == 3 and r["decision"]["allowed"]))'
           test "$SOURCE_COMPLETE" = true
           test "$SOURCE_ALLOWED" = true
           test "$MISSING_OUTCOME" = failure
