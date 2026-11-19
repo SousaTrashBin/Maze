@@ -13,6 +13,7 @@ from orchestrator.core.java.models import (
     JavaClient,
     JavaClientMethod,
     JavaController,
+    JavaDataAccess,
     JavaDto,
     JavaEndpoint,
     JavaFacts,
@@ -82,6 +83,44 @@ def _decode_source_methods(
 
             source_methods.append(replace(method, file=relative))
     return tuple(source_methods)
+
+
+_DATA_ACCESS_KINDS = frozenset({"repository", "panache", "jdbc", "mongo", "jpa"})
+
+
+def _decode_data_access(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[JavaDataAccess, ...]:
+    rows = data.get("data_access")
+    if not isinstance(rows, list):
+        raise ScanError("JavaParser returned invalid data-access facts")
+    accesses = []
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"file", "line", "column", "kind", "receiver"}
+            or not isinstance(row["file"], str)
+            or any(type(row[k]) is not int or row[k] < 1 for k in ("line", "column"))
+            or row["kind"] not in _DATA_ACCESS_KINDS
+            or not isinstance(row["receiver"], str)
+            or not row["receiver"]
+        ):
+            raise ScanError("JavaParser returned invalid data-access facts")
+        path = (directory / row["file"]).resolve()
+        if not path.is_relative_to(target) or not path.is_file():
+            raise ScanError("Java data-access witness escapes source")
+        relative = path.relative_to(target).as_posix()
+        if owner(relative, services) == service.name:
+            accesses.append(
+                JavaDataAccess(
+                    service.name, relative, row["line"], row["column"], row["kind"], row["receiver"]
+                )
+            )
+    return tuple(accesses)
 
 
 def _decode_http_calls(
@@ -909,4 +948,5 @@ def decode_java(
         grpc_calls,
         source_sizes,
         grpc_bindings,
+        _decode_data_access(data, target, directory, service, services),
     )

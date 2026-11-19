@@ -39,6 +39,7 @@ class MavenProject:
     plugins: tuple[MavenPlugin, ...]
     packaging: str = "jar"
     managed_dependencies: tuple[MavenDependency, ...] = ()
+    modules: tuple[str, ...] = ()  # <modules> entries, profiles included
 
     @property
     def coordinates(self) -> tuple[str, str]:
@@ -158,7 +159,45 @@ def load_project(
         plugins=tuple(plugins),
         packaging=project.get("packaging", "jar"),
         managed_dependencies=tuple(managed.values()),
+        modules=_modules(project),
     )
+
+
+def _modules(project: dict[str, Any]) -> tuple[str, ...]:
+    profiles = _items((project.get("profiles") or {}).get("profile"))
+    names: list[str] = []
+    for block in (project.get("modules"), *(profile.get("modules") for profile in profiles)):
+        if isinstance(block, dict):
+            entries = block.get("module")
+            names.extend(
+                entry.strip()
+                for entry in (entries if isinstance(entries, list) else [entries])
+                if isinstance(entry, str) and entry.strip()
+            )
+    return tuple(names)
+
+
+def reactor_roots(directory: Path, *, cache: ExtractionCache | None = None) -> set[str] | None:
+    """Module roots reachable from the root POM's <modules>; None without a root aggregator."""
+    directory = directory.resolve()
+    by_root = {
+        path.parent.relative_to(directory).as_posix(): project
+        for path, project in projects(directory, cache=cache)
+    }
+    if "." not in by_root or not by_root["."].modules:
+        return None
+    seen: set[str] = set()
+    pending = ["."]
+    while pending:
+        root = pending.pop()
+        if root in seen or root not in by_root:
+            continue
+        seen.add(root)
+        for name in by_root[root].modules:
+            child = Path(root, name)
+            if ".." not in child.parts:
+                pending.append(child.as_posix())
+    return seen
 
 
 def projects(

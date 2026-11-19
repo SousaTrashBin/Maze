@@ -34,9 +34,33 @@ Enforcement is enabled by default. Logical errors and failed/incomplete analysis
 | `policy-mode` | `enforce` | `enforce` or `report` |
 | `cache` | `true` | Reuse verified analyzer downloads and analyzer compilation |
 
+To compare a pull request with its base, check both out side by side so neither tree contains
+the other, and pass the base as `baseline-path`. On pushes there is no base; the energy pillar is
+then `INCOMPLETE`.
+
+```yaml
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: app
+          persist-credentials: false
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: SousaTrashBin/Maze@REVIEWED_COMMIT
+        with:
+          target: app
+          baseline-path: ${{ github.event_name == 'pull_request' && 'base' || '' }}
+```
+
+The default pull request checkout is the merge commit with `base.sha`, so the deltas are exactly
+what merging the pull request changes.
+
 Baseline comparison uses a checkout supplied by the calling workflow. MAZE does not fetch revisions or create baseline worktrees. Candidate and baseline inputs are captured separately. Optional deployment input selects one context; alternative deployments are not merged silently.
 
-Outputs are `reports-path`, `artifact-id`, `source-revision`, `analysis-complete`, `coverage-complete` and `gate-allowed`. Completion, coverage and acceptance are separate: a completed analysis may have partial coverage or block the change. Security and energy remain `NOT_IMPLEMENTED` with null metrics.
+Outputs are `reports-path`, `artifact-id`, `source-revision`, `analysis-complete`, `coverage-complete` and `gate-allowed`. Completion, coverage and acceptance are separate: a completed analysis may have partial coverage or block the change. Security remains `NOT_IMPLEMENTED` with null metrics. Energy is report-only: it lists per-service work deltas against the baseline, keeps null metrics and never blocks.
 
 [Report details](README.md) explains the views and their coverage limits.
 

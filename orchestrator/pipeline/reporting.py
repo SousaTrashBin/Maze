@@ -21,8 +21,18 @@ def _analysis_complete(reports: Sequence[PillarReport], decision: GateDecision) 
         logical
         and logical.analysis_complete
         and not decision.operational_failure
-        and not any(r.status is PillarStatus.INCOMPLETE for r in reports)
+        # Energy is report-only; a missing baseline leaves it incomplete, not the run.
+        and not any(
+            r.status is PillarStatus.INCOMPLETE for r in reports if r.pillar is not Pillar.ENERGY
+        )
     )
+
+
+def _energy_findings(reports: Sequence[PillarReport]) -> list[str]:
+    energy = next((r for r in reports if r.pillar is Pillar.ENERGY), None)
+    if energy is None or energy.analysis is None:
+        return []
+    return [f"{v.severity.value}: {v.issue}" for r in energy.analysis.results for v in r.violations]
 
 
 def render_run(
@@ -71,6 +81,9 @@ def render_run(
         reporter._line(f"  {report.pillar.value:<10} {report.status.value}", stream)
         if report.reason:
             reporter._line(report.reason, stream, indent="    ", style="dim")
+        if report.pillar is Pillar.ENERGY:
+            for finding in _energy_findings(reports):
+                reporter._line(finding, stream, indent="    ")
     if logical and logical.analysis is not None:
         from orchestrator.reporting.grouping import issue_groups
 
@@ -160,8 +173,12 @@ def write_report(
                 + "Analysis uses captured source; runtime deployment is unverified.\n\n"
                 + "| Pillar | Status |\n| --- | --- |\n"
                 + "".join(f"| {r.pillar.value} | {r.status.value} |\n" for r in reports)
-                + "\nSecurity and energy are NOT_IMPLEMENTED; their metrics are null.\n\n"
+                + "\nSecurity is NOT_IMPLEMENTED. Energy reports static per-request work deltas "
+                + "against a baseline, never blocks, and estimates no energy; metrics are null.\n\n"
             )
+            for finding in _energy_findings(reports):
+                summary += "- Energy " + prose(finding) + "\n"
+
             for reason in decision.reasons:
                 summary += "- " + prose(reason) + "\n"
             if logical and logical.reason:

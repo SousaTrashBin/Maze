@@ -143,7 +143,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                 TextReporter(view=view).render(report, stream=terminal)
                 self.assertTrue(terminal.getvalue())
                 self.assertTrue(MarkdownReporter().render(report, view))
-        self.assertEqual(len(report.results), 28)
+        self.assertEqual(len(report.results), 33)
         self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
         found = {r.check_id for r in report.results if r.violations}
         self.assertTrue(
@@ -217,7 +217,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                     )
                 actual = await run_validators(validators, captured)
             self.assertEqual(actual, expected)
-            self.assertEqual(len(actual.results), 28)
+            self.assertEqual(len(actual.results), 33)
 
     async def test_graph_consumers_share_evidence_without_sharing_mutable_graphs(self):
         from orchestrator.core.communication.topology import call_graph
@@ -279,7 +279,7 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
                 r for r in report.results if r.check_id == LogicalCheckId.CYCLIC_DEPENDENCY
             )
             topology = evaluate_topology(model, None, cycle)
-        self.assertEqual(len(report.results), 28)
+        self.assertEqual(len(report.results), 33)
         self.assertFalse([r.failure_reason for r in report.results if r.failure_reason])
         for builder in builders:
             builder.assert_called_once_with(model)
@@ -414,6 +414,14 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
             model, configuration={"provider": {"server.servlet.context-path": "/v2"}}
         )
         self.assertFalse((await ApiVersioningValidator().validate(configured)).violations)
+        unknown = replace(
+            model, configuration={"provider": {"quarkus.http.root-path": "${MAZE_UNRESOLVED}"}}
+        )
+        abstained = await ApiVersioningValidator().validate(unknown)
+        self.assertFalse(abstained.violations)
+        self.assertTrue(any("path prefix" in c.detail for c in abstained.coverage))
+        unversioned = replace(model, configuration={"provider": {"quarkus.http.root-path": "/api"}})
+        self.assertTrue((await ApiVersioningValidator().validate(unversioned)).violations)
         uncertain = replace(
             model, provider_endpoints=(replace(model.provider_endpoints[0], uncertain=True),)
         )

@@ -30,7 +30,14 @@ class ServiceSizeTests(unittest.IsolatedAsyncioTestCase):
                     )
                     for i, value in enumerate(rows)
                 )
-                with patch.object(Path, "open", side_effect=AssertionError("model-only")):
+                with (
+                    patch.object(Path, "open", side_effect=AssertionError("model-only")),
+                    # Relative boundaries only; the absolute mega floor is tested separately.
+                    patch(
+                        "orchestrator.logical_analysis.infrastructure.service_size.MEGA_MINIMUM_LINES",
+                        0,
+                    ),
+                ):
                     report = await ServiceSizeValidator().validate(
                         application_model(service_sizes=facts)
                     )
@@ -65,4 +72,50 @@ class ServiceSizeTests(unittest.IsolatedAsyncioTestCase):
                         "nano-service smell candidate: small" in f.issue for f in report.violations
                     ),
                     expected,
+                )
+
+    async def test_infrastructure_servers_are_not_nano_candidates(self):
+        from orchestrator.core.application import MavenModule
+        from orchestrator.core.discovery.maven import MavenDependency
+        from orchestrator.core.discovery.services import Service
+
+        facts = (
+            ServiceSize("config", "config", 9, 1, ()),
+            ServiceSize("other", "other", 20, 5, ()),
+            ServiceSize("large", "large", 31, 6, ()),
+        )
+        server = MavenModule(
+            "config",
+            "acme",
+            "config",
+            "jar",
+            (MavenDependency("org.springframework.cloud", "spring-cloud-config-server"),),
+            (),
+        )
+        services = tuple(Service(f.service, f.root) for f in facts)
+        plain = await ServiceSizeValidator().validate(
+            application_model(service_sizes=facts, services=services)
+        )
+        self.assertTrue(
+            any("nano-service smell candidate: config" in f.issue for f in plain.violations)
+        )
+        report = await ServiceSizeValidator().validate(
+            application_model(service_sizes=facts, services=services, modules=(server,))
+        )
+        self.assertFalse(any("nano" in f.issue for f in report.violations))
+        self.assertTrue(any("Infrastructure servers" in note for note in report.notes))
+
+    async def test_mega_needs_an_absolute_floor(self):
+        for lines, expected in ((900, 0), (1200, 1)):
+            with self.subTest(lines=lines):
+                facts = (
+                    ServiceSize("big", "big", lines, 20, ()),
+                    ServiceSize("a", "a", 100, 5, ()),
+                    ServiceSize("b", "b", 100, 5, ()),
+                )
+                report = await ServiceSizeValidator().validate(
+                    application_model(service_sizes=facts)
+                )
+                self.assertEqual(
+                    sum("mega-service" in f.issue for f in report.violations), expected
                 )

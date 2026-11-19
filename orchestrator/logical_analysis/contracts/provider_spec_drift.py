@@ -279,6 +279,17 @@ class ProviderSpecDriftValidator(BaseValidator):
                     )
                     continue
                 source = inventory_evidence[0]
+                media = next(
+                    (
+                        e.declared_media
+                        for e in (*model.rest.endpoints, *model.provider_endpoints)
+                        if (e.file, e.line) == (source.file, source.line)
+                    ),
+                    None,
+                )
+                # An undocumented HTML page is a UI route, not drift in the API description.
+                if media and all(m.split(";", 1)[0].strip().lower() == "text/html" for m in media):
+                    continue
                 findings.append(
                     Violation(
                         severity=Severity.WARNING,

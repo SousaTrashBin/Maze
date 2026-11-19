@@ -188,7 +188,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
             baseline.mkdir()
             model = await captured_model(target, baseline)
             report = await analyze(model, Pillar.LOGICAL)
-            self.assertEqual(len(report.analysis.results), 28)
+            self.assertEqual(len(report.analysis.results), 33)
             diff = next(r for r in report.analysis.results if r.check_id == "contract.openapi_diff")
             self.assertIn("Baseline checkout has no existing OpenAPI specs", diff.skipped_reason)
             self.assertFalse(report.coverage_complete)

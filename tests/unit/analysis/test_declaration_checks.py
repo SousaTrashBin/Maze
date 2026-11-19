@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from orchestrator.core.capture import capture
 from orchestrator.core.discovery.declarations import declaration_facts
+from orchestrator.core.discovery.services import Service
 from orchestrator.logical_analysis.infrastructure.declarations import (
     CiDeclarationValidator,
     GatewayDeclarationValidator,
@@ -44,7 +45,9 @@ class DeclarationTests(unittest.IsolatedAsyncioTestCase):
         for files, ci, gateway in cases:
             with self.subTest(files=list(files)):
                 facts = declaration_facts(files, (), {}, None)
-                model = application_model(declarations=facts)
+                model = application_model(
+                    declarations=facts, services=(Service("web", "web"), Service("api", "api"))
+                )
                 with patch.object(Path, "open", side_effect=AssertionError("target access")):
                     results = [
                         await v.validate(model)
@@ -139,6 +142,8 @@ class DeclarationTests(unittest.IsolatedAsyncioTestCase):
             ".circleci/config.yml": "version: 2.1\njobs:\n  build:\n    steps:\n      - checkout\n      - run: mvn verify\n",
             "azure-pipelines.yml": "steps:\n  - script: mvn verify\n",
             "bitbucket-pipelines.yml": "pipelines:\n  default:\n    - step:\n        script:\n          - mvn verify\n",
+            # CircleCI 1.0 (blog-microservices).
+            "circle.yml": "machine:\n  java:\n    version: oraclejdk8\ndependencies:\n  post:\n    - ./build-all.sh\n",
         }
         for file, text in known.items():
             with self.subTest(file=file):
@@ -219,3 +224,17 @@ class DeclarationTests(unittest.IsolatedAsyncioTestCase):
                 fact = declaration_facts({file: mixed}, (), {}, None)[0]
                 self.assertTrue(fact.witnesses)
                 self.assertTrue(fact.coverage)
+
+
+class GatewayApplicabilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_single_service_applications_skip_gateway_review(self):
+        from orchestrator.logical_analysis.infrastructure.declarations import (
+            GatewayDeclarationValidator,
+        )
+
+        fact = declaration_facts({}, (), {}, None)[1]
+        result = await GatewayDeclarationValidator().validate(
+            application_model(declarations=(fact,), services=(Service("app", "."),))
+        )
+        self.assertFalse(result.violations)
+        self.assertTrue(result.skipped_reason)

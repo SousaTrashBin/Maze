@@ -1,5 +1,8 @@
+from dataclasses import replace
+
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.application import ApplicationModel
+from orchestrator.core.communication.operation_flow import Flow, OperationFlow
 from orchestrator.core.communication.topology import call_graph
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
@@ -78,8 +81,19 @@ class MessageChainsValidator(GraphAnalysisValidator):
                 )
             )
         evidence_for = edge_evidence(model)
+        flows = OperationFlow(model)
+        disproved = 0
         for path, chain_str in zip(sorted(unique_chains), maximal_chains, strict=True):
+            checked = flows.check(path)
+            if checked.flow is Flow.NO_FLOW:
+                disproved += 1
+                continue
             sources, evidence = evidence_for(zip(path[:-1], path[1:], strict=True))
+            flow_entity = (
+                ReportEntity("Operation flow", " ; ".join(checked.witness), checked.witness)
+                if checked.flow is Flow.FLOWS
+                else ReportEntity("Operation flow", f"unverified: {checked.reason}")
+            )
             violations.append(
                 Violation(
                     rule_id=RuleId.CHAIN,
@@ -95,10 +109,21 @@ class MessageChainsValidator(GraphAnalysisValidator):
                         entities=(
                             ReportEntity("Dependency path", " → ".join(path)),
                             ReportEntity("Threshold", str(self.chain_length)),
+                            flow_entity,
                             *evidence,
                         ),
                     ),
                     issue=f"Message-chain candidate: dependency path includes {self.chain_length} services (configured threshold). Execution order, latency and failure propagation are unknown.",
                 )
             )
-        return self.graph_result(graph, violations, additional_coverage=tuple(coverage))
+        result = self.graph_result(graph, violations, additional_coverage=tuple(coverage))
+        if disproved:
+            result = replace(
+                result,
+                notes=(
+                    *result.notes,
+                    f"{disproved} dependency paths were not reported: source facts show that no "
+                    "handler reached from one hop makes the next call.",
+                ),
+            )
+        return result

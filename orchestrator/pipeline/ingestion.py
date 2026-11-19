@@ -21,6 +21,7 @@ from orchestrator.core.application import (
 )
 from orchestrator.core.capture import CapturedInputs, _inventory, capture
 from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
+from orchestrator.core.communication.operation_flow import FlowFacts
 from orchestrator.core.communication.python_http import python_http
 from orchestrator.core.communication.resilience import extract_resilience
 from orchestrator.core.communication.routing import extract_routing
@@ -335,6 +336,7 @@ class _BaselineFacts:
     buf: BufFacts = BufFacts()
     ingestion_failures: tuple[str, ...] = ()
     buf_failure: str | None = None
+    flow: FlowFacts | None = None
 
 
 async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFacts:
@@ -362,6 +364,7 @@ async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFa
             buf,
             tuple(f for f in (provider_failure, buf_failure) if f),
             buf_failure,
+            FlowFacts(services, java, cache.rest, _provider_endpoints(cache)),
         )
     except Exception as exc:
         failure = failure_reason("Extraction", exc)
@@ -756,6 +759,7 @@ async def build_application_model(
                 baseline_contracts=old.contracts,
                 baseline_generated_contracts=old.generated_contracts,
                 baseline_contract_coverage=old.contract_coverage,
+                baseline_flow=old.flow,
                 buf=replace(
                     model.buf,
                     baseline_images=old.buf.images,

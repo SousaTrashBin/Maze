@@ -9,6 +9,11 @@ from orchestrator.core.rules import RuleId
 from orchestrator.core.source import source_excerpt
 from orchestrator.logical_analysis.contracts.base import ContractAnalysisValidator
 
+_SCALAR_COLLECTION = re.compile(
+    r"(?:java\.util\.)?(?:List|ArrayList|Set|HashSet|Collection)"
+    r"\s*<\s*(?:java\.lang\.)?(?:String|Boolean|Byte|Short|Integer|Long|Float|Double|Character)\s*>"
+)
+
 
 class JsonSchemaValidator(ContractAnalysisValidator):
     check_id = LogicalCheckId.JSON_VALIDATION
@@ -44,10 +49,13 @@ class JsonSchemaValidator(ContractAnalysisValidator):
                     )
                 )
             elif not payload.validated:
+                scalar = bool(_SCALAR_COLLECTION.fullmatch(payload.type))
                 violations.append(
                     Violation(
                         rule_id=RuleId.JSON_VALIDATION,
-                        severity=Severity.WARNING,
+                        # Bean validation does not cascade into scalar elements; size/element
+                        # constraints remain guidance, not a missing @Valid.
+                        severity=Severity.INFO if scalar else Severity.WARNING,
                         file=payload.file,
                         line_number=payload.line,
                         line_content="",
@@ -73,11 +81,7 @@ class JsonSchemaValidator(ContractAnalysisValidator):
                                             "Body kind", "scalar collection (declared type)"
                                         ),
                                     )
-                                    if re.fullmatch(
-                                        r"(?:java\.util\.)?(?:List|ArrayList|Set|HashSet|Collection)"
-                                        r"\s*<\s*(?:java\.lang\.)?(?:String|Boolean|Byte|Short|Integer|Long|Float|Double|Character)\s*>",
-                                        payload.type,
-                                    )
+                                    if scalar
                                     else ()
                                 ),
                             ),

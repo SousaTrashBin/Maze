@@ -48,6 +48,7 @@ class Service:
 
 def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> tuple[Service, ...]:
     from orchestrator.core.discovery.inventory import ModuleRole, project_inventory
+    from orchestrator.core.discovery.maven import projects, reactor_roots
 
     target = target.resolve()
     modules = project_inventory(target, cache=cache).modules
@@ -116,10 +117,33 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
             s.root for s in read_compose(target, cache=cache).services if s.root is not None
         }
         roots = {p for p in roots if p.relative_to(target).as_posix() in selected_roots}
+    # Maven modules outside the root reactor (e.g. archived copies) are not built with the
+    # application; they stay services only when a deployment declaration uses them.
+    reactor = reactor_roots(target, cache=cache)
+    outside: set[str] = set()
+    if reactor is not None:
+        deployed = {s.root for s in read_compose(target, cache=cache).services if s.root}
+        if cache is not None and cache.deployment_context is not None:
+            deployed.update(s.root for s in cache.deployment_context.services)
+        # Standalone modules packaged as runnable applications or images are still services.
+        runnable = ("spring-boot-maven-plugin", "quarkus-maven-plugin", "docker", "jib")
+        packaged = {
+            path.parent.relative_to(target).as_posix()
+            for path, project in projects(target, cache=cache)
+            if any(marker in p.artifact_id for p in project.plugins for marker in runnable)
+            or any(path.parent.glob("Dockerfile*"))
+        }
+        outside = {
+            module.root
+            for module in modules
+            if module.build_system == "maven"
+            and module.root not in reactor
+            and module.root not in deployed | packaged
+        }
     return tuple(
         Service(name=p.relative_to(target).as_posix(), root=p.relative_to(target).as_posix())
         for p in sorted(roots)
-        if p.relative_to(target).as_posix() not in libraries
+        if p.relative_to(target).as_posix() not in libraries | outside
         if not ignored(p.relative_to(target).parts)
     )
 

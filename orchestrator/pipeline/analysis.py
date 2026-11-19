@@ -7,6 +7,7 @@ from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.application import ApplicationModel
 from orchestrator.core.discovery.inventory import ModuleRole
 from orchestrator.core.results import AnalysisStatus, LogicalScope
+from orchestrator.energy_analysis.analyzer import OperationDeltaValidator
 from orchestrator.logical_analysis.registry import build_validators
 from orchestrator.pipeline.models import Pillar, PillarReport, PillarStatus
 
@@ -30,8 +31,8 @@ def report_identity(model: ApplicationModel, pillar: Pillar) -> PillarReport:
 
 
 def _unavailable_report(model: ApplicationModel, pillar: Pillar) -> PillarReport:
-    if pillar is Pillar.LOGICAL:
-        raise ValueError("Logical analysis has an implementation")
+    if pillar is not Pillar.SECURITY:
+        raise ValueError(f"{pillar.value.capitalize()} analysis has an implementation")
     return replace(
         report_identity(model, pillar),
         reason=UNAVAILABLE_REASON,
@@ -73,6 +74,22 @@ class LogicalAnalyzer:
         )
 
 
+async def _energy_report(model: ApplicationModel) -> PillarReport:
+    """Report-only static work deltas; never FAILED, so energy cannot block a change."""
+    report = await run_validators((OperationDeltaValidator(),), model)
+    complete = not model.ingestion_failures and all(
+        r.status in {AnalysisStatus.PASSED, AnalysisStatus.WARNINGS} and not r.coverage
+        for r in report.results
+    )
+    return replace(
+        report_identity(model, Pillar.ENERGY),
+        status=PillarStatus.PASSED if complete else PillarStatus.INCOMPLETE,
+        analysis=report,
+        reason="; ".join(model.ingestion_failures)
+        or next((r.skipped_reason for r in report.results if r.skipped_reason), None),
+    )
+
+
 async def analyze(
     model: ApplicationModel,
     pillar: Pillar,
@@ -81,4 +98,6 @@ async def analyze(
 ) -> PillarReport:
     if pillar is Pillar.LOGICAL:
         return await LogicalAnalyzer(chain_length, hub_degree).analyze(model)
+    if pillar is Pillar.ENERGY:
+        return await _energy_report(model)
     return _unavailable_report(model, pillar)

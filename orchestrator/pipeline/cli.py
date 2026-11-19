@@ -81,6 +81,8 @@ def failed_reports(
                     settings.scope,
                 ),
             )
+        elif pillar is Pillar.ENERGY:
+            identity = replace(identity, status=PillarStatus.INCOMPLETE, reason=reason)
         else:
             identity = replace(identity, reason=UNAVAILABLE_REASON)
         reports.append(identity)

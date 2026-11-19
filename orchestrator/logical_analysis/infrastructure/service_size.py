@@ -6,6 +6,31 @@ from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.infrastructure.base import InfraAnalysisValidator
+from orchestrator.logical_analysis.infrastructure.catalog_smells import _service_dependencies
+
+# Infrastructure servers are small by design; MARS excludes them from nano with a name ban list,
+# MAZE recognizes them by their server dependency instead.
+# MARS's mega rule is relative only; MAZE adds an absolute floor for small applications.
+MEGA_MINIMUM_LINES = 1000
+
+_INFRASTRUCTURE_SERVERS = (
+    "org.springframework.cloud:spring-cloud-config-server",
+    "org.springframework.cloud:spring-cloud-starter-config-server",
+    "org.springframework.cloud:spring-cloud-netflix-eureka-server",
+    "org.springframework.cloud:spring-cloud-starter-netflix-eureka-server",
+    "org.springframework.cloud:spring-cloud-starter-eureka-server",
+    "org.springframework.cloud:spring-cloud-starter-netflix-zuul",
+    "org.springframework.cloud:spring-cloud-starter-zuul",
+    "org.springframework.cloud:spring-cloud-starter-gateway",
+    "org.springframework.cloud:spring-cloud-starter-netflix-hystrix-dashboard",
+    "org.springframework.cloud:spring-cloud-starter-hystrix-dashboard",
+    "org.springframework.cloud:spring-cloud-starter-netflix-turbine",
+    "org.springframework.cloud:spring-cloud-starter-turbine",
+    "org.springframework.cloud:spring-cloud-netflix-turbine",
+    "org.springframework.cloud:spring-cloud-netflix-hystrix-dashboard",
+    "de.codecentric:spring-boot-admin-starter-server",
+    "de.codecentric:spring-boot-admin-server",
+)
 
 
 class ServiceSizeValidator(InfraAnalysisValidator):
@@ -52,13 +77,27 @@ class ServiceSizeValidator(InfraAnalysisValidator):
             )
         line_threshold, file_threshold = total // (2 * len(facts)), files // (2 * len(facts))
         population = ", ".join(f.service for f in facts)
-        detail = f"MARS-inspired Java token measurement; population={population}; services={len(facts)}; total code lines={total}; total source files={files}; mega >39% ({39 * total}/100 lines); nano lines <floor(0.5*average)={line_threshold} AND files <floor(0.5*average)={file_threshold}. Counts differ from MARS extraction and are not interchangeable."
+        detail = f"MARS-inspired Java token measurement; population={population}; services={len(facts)}; total code lines={total}; total source files={files}; mega >39% ({39 * total}/100 lines) and at least {MEGA_MINIMUM_LINES} lines; nano lines <floor(0.5*average)={line_threshold} AND files <floor(0.5*average)={file_threshold}. Counts differ from MARS extraction and are not interchangeable."
         notes.append(detail)
+        dependencies, _ = _service_dependencies(model)
+        servers = {
+            name
+            for name, coordinates in dependencies.items()
+            if any(c.startswith(_INFRASTRUCTURE_SERVERS) for c in coordinates)
+        }
+        if servers:
+            notes.append(
+                f"Infrastructure servers are not nano candidates: {', '.join(sorted(servers))}."
+            )
         findings = []
         for fact in facts:
             assert fact.code_lines is not None and fact.source_files is not None
-            mega = fact.code_lines * 100 > 39 * total
-            nano = fact.code_lines < line_threshold and fact.source_files < file_threshold
+            mega = fact.code_lines * 100 > 39 * total and fact.code_lines >= MEGA_MINIMUM_LINES
+            nano = (
+                fact.code_lines < line_threshold
+                and fact.source_files < file_threshold
+                and fact.service not in servers
+            )
             for label, applies in (("mega", mega), ("nano", nano)):
                 if applies:
                     findings.append(

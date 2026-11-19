@@ -649,6 +649,31 @@ def explain(group: IssueGroup) -> ReviewExplanation:
     if check == LogicalCheckId.CHATTY_CALLS:
         return _explain_chatty_calls(group)
     guidance: dict[str, tuple[str, str, str]] = {
+        LogicalCheckId.NO_HEALTH_CHECK: (
+            "The service declares no health-check library and no container health check.",
+            "Check how unavailable instances are detected and restarted.",
+            "Health probes configured outside the repository are not visible.",
+        ),
+        LogicalCheckId.LOCAL_LOGGING: (
+            "No log-shipping library or log collector is declared for the service.",
+            "Check whether its logs reach a shared, searchable store.",
+            "Platform log collection outside the repository is not visible.",
+        ),
+        LogicalCheckId.INSUFFICIENT_MONITORING: (
+            "The service declares no metrics or tracing library and no scrape target.",
+            "Check whether its performance and failures are tracked.",
+            "Agents attached at deployment time are not visible in dependencies.",
+        ),
+        LogicalCheckId.TIMEOUTS: (
+            "The service fixes timeout values and declares no circuit breaker.",
+            "Check that each value is tuned and that repeated failures are bounded.",
+            "Only literal values in source and application configuration are found.",
+        ),
+        LogicalCheckId.MICROSERVICE_GREEDY: (
+            "The service holds far fewer artifacts in one layer than the others.",
+            "Check whether it is too small to justify its own deployment.",
+            "Artifact counts come from annotations and file types, not from the business domain.",
+        ),
         LogicalCheckId.ESB_USAGE: (
             "A service links to nearly all others in both directions, like an enterprise service bus.",
             "Check whether it relays calls that services could make directly.",

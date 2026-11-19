@@ -59,23 +59,27 @@ final class HttpCallExtractor {
 
   private static void collectLoops(CompilationUnit unit, String file, FactDocument facts) {
     for (MethodCallExpr call : unit.findAll(MethodCallExpr.class)) {
-      Node ancestor = call.getParentNode().orElse(null);
-      while (ancestor != null
-          && !(ancestor instanceof MethodDeclaration)
-          && !(ancestor instanceof LambdaExpr)) {
-        if (ancestor instanceof ForStmt
-            || ancestor instanceof ForEachStmt
-            || ancestor instanceof WhileStmt
-            || ancestor instanceof DoStmt) {
-          var position = call.getName().getBegin().orElseThrow();
-          facts.loops.add(
-              new FactDocument.LoopCall(
-                  file, position.line, position.column, call.getNameAsString()));
-          break;
-        }
-        ancestor = ancestor.getParentNode().orElse(null);
+      if (inLoop(call)) {
+        var position = call.getName().getBegin().orElseThrow();
+        facts.loops.add(
+            new FactDocument.LoopCall(file, position.line, position.column, call.getNameAsString()));
       }
     }
+  }
+
+  /** Whether a loop statement encloses the call within its method or lambda. */
+  static boolean inLoop(MethodCallExpr call) {
+    Node ancestor = call.getParentNode().orElse(null);
+    while (ancestor != null
+        && !(ancestor instanceof MethodDeclaration)
+        && !(ancestor instanceof LambdaExpr)) {
+      if (ancestor instanceof ForStmt
+          || ancestor instanceof ForEachStmt
+          || ancestor instanceof WhileStmt
+          || ancestor instanceof DoStmt) return true;
+      ancestor = ancestor.getParentNode().orElse(null);
+    }
+    return false;
   }
 
   private static void collectCalls(CompilationUnit unit, String file, FactDocument facts, List<CompilationUnit> units) {

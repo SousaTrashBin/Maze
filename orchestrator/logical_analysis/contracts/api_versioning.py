@@ -1,9 +1,11 @@
 import re
+from dataclasses import replace
 
 from orchestrator.core.analysis.checks import LogicalCheckId
 from orchestrator.core.application import ApplicationModel
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.evidence import EvidenceOrigin
+from orchestrator.core.java.models import JavaEndpoint
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
@@ -33,14 +35,15 @@ class ApiVersioningValidator(ContractAnalysisValidator):
         return "Checks REST endpoint paths and their service's default version prefix."
 
     async def validate(self, model: ApplicationModel) -> ValidationResult:
-        versioned = {
-            service.name
-            for service in model.services
-            if any(
-                VERSION_SEGMENT.search(model.configuration.get(service.root, {}).get(key, ""))
-                for key in VERSION_PATH_PROPERTIES
-            )
-        }
+        versioned = set()
+        unresolved = {}
+        for service in model.services:
+            values = model.configuration.get(service.root, {})
+            prefixes = {key: values[key] for key in VERSION_PATH_PROPERTIES if key in values}
+            if any(VERSION_SEGMENT.search(value) for value in prefixes.values()):
+                versioned.add(service.name)
+            elif unknown := sorted(k for k, v in prefixes.items() if "${" in v or "#{" in v):
+                unresolved[service.name] = (service.root, unknown)
         facts = model.rest
         endpoints = model.provider_endpoints
         coverage = [
@@ -49,9 +52,32 @@ class ApiVersioningValidator(ContractAnalysisValidator):
             if "JavaParser" in c.detail or c.reason is CoverageReason.UNSUPPORTED_SOURCE
         ]
         coverage.extend(model.contract_coverage)
+        # An unknown service path prefix may carry the version, so its routes abstain.
+        coverage.extend(
+            CoverageIssue(
+                CoverageReason.UNKNOWN_SCHEMA,
+                root,
+                0,
+                f"{name}: path prefix {', '.join(keys)} is unresolved; route versioning is unknown.",
+            )
+            for name, (root, keys) in sorted(unresolved.items())
+            if any(e.service == name for e in endpoints)
+        )
         violations = []
+        # A mapping without a method is one declaration, not one finding per HTTP method.
+        merged: dict[tuple[str, str, int, tuple[str, ...]], JavaEndpoint] = {}
         for endpoint in endpoints:
-            if endpoint.versioned or endpoint.service in versioned:
+            key = (endpoint.service, endpoint.file, endpoint.line, endpoint.paths)
+            if (previous := merged.get(key)) is None:
+                merged[key] = endpoint
+            elif previous.methods is not None and endpoint.methods is not None:
+                merged[key] = replace(
+                    previous, methods=tuple(dict.fromkeys((*previous.methods, *endpoint.methods)))
+                )
+            else:
+                merged[key] = replace(previous, methods=None)
+        for endpoint in merged.values():
+            if endpoint.versioned or endpoint.service in versioned | unresolved.keys():
                 continue
             if (
                 endpoint.uncertain
@@ -84,6 +110,8 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                 for path in endpoint.paths
                 if not VERSION_SEGMENT.search(path)
                 and not any(segment in {"error", "actuator"} for segment in path.split("/"))
+                # Gateway circuit-breaker fallbacks answer for unavailable services, not as an API.
+                and "fallback" not in path.rsplit("/", 1)[-1].lower()
             ]
             if unversioned:
                 violations.append(

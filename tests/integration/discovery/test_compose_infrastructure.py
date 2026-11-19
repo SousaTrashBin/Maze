@@ -308,6 +308,31 @@ logging: {driver: syslog, options: {syslog-address: 'udp://10.1.2.12:514'}}
             )
             self.assertIn("http://10.1.2.5:9000", result.violations[0].line_content)
 
+    async def test_self_identity_metadata_dev_profile_and_load_tests_are_not_endpoints(self):
+        require_semgrep()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            root = Path(directory)
+            (root / "svc").mkdir()
+            (root / "svc" / "build.gradle").write_text("// Static marker\n")
+            (root / "compose.yml").write_text(
+                "services:\n  kafka:\n    environment:\n"
+                "      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093\n"
+                "      HOSTNAME_COMMAND: curl http://169.254.169.254/latest/meta-data\n"
+            )
+            (root / "svc" / "application.yml").write_text(
+                "eureka:\n  instance:\n    hostname: localhost\n"
+                "  client:\n    serviceUrl:\n      defaultZone: http://localhost:8761/eureka/\n"
+            )
+            (root / "svc" / "application.properties").write_text(
+                "%dev.site.url=http://localhost:8080\n"
+            )
+            (root / "svc" / "get.hf.yml").write_text("http:\n  host: localhost:8080\n")
+            result = await HardcodedEndpointsValidator().validate(await captured_model(root))
+            self.assertEqual(
+                [(v.file, v.line_number) for v in result.violations],
+                [("svc/application.yml", 6)],
+            )
+
     async def test_listener_exclusions_and_shared_sqlite_mounts(self) -> None:
         require_semgrep()
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):

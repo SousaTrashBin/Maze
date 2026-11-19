@@ -46,7 +46,14 @@ class ServiceSizeInventoryTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
             shutil.rmtree(root)
-            with patch.object(Path, "open", side_effect=AssertionError("target access")):
+            with (
+                patch.object(Path, "open", side_effect=AssertionError("target access")),
+                # Tiny fixture: test the relative rule without the absolute mega floor.
+                patch(
+                    "orchestrator.logical_analysis.infrastructure.service_size.MEGA_MINIMUM_LINES",
+                    0,
+                ),
+            ):
                 result = await ServiceSizeValidator().validate(model)
                 abstained = await ServiceSizeValidator().validate(incomplete)
                 supporting = await analyze(model, Pillar.LOGICAL)
@@ -56,5 +63,5 @@ class ServiceSizeInventoryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("mega-service smell candidate: large", result.violations[0].issue)
             self.assertIn("total code lines=19", str(result.to_dict()))
             assert supporting.analysis is not None
-            self.assertEqual(len(supporting.analysis.results), 28)
-            self.assertEqual(len({r.check_id for r in supporting.analysis.results}), 28)
+            self.assertEqual(len(supporting.analysis.results), 33)
+            self.assertEqual(len({r.check_id for r in supporting.analysis.results}), 33)

@@ -34,6 +34,15 @@ class LogicalCheckId(StrEnum):
     SERVICE_INTIMACY = "infra.service_intimacy"
     MANUAL_CONFIGURATION = "infra.manual_configuration"
     MULTIPLE_INSTANCES_PER_HOST = "infra.multiple_instances_per_host"
+    NO_HEALTH_CHECK = "infra.no_health_check"
+    LOCAL_LOGGING = "infra.local_logging"
+    INSUFFICIENT_MONITORING = "infra.insufficient_monitoring"
+    TIMEOUTS = "infra.timeouts"
+    MICROSERVICE_GREEDY = "infra.microservice_greedy"
+
+
+class EnergyCheckId(StrEnum):
+    OPERATION_DELTAS = "energy.operation_deltas"
 
 
 _SUPPORTING = frozenset(
@@ -53,6 +62,11 @@ _SUPPORTING = frozenset(
         LogicalCheckId.SERVICE_INTIMACY,
         LogicalCheckId.MANUAL_CONFIGURATION,
         LogicalCheckId.MULTIPLE_INSTANCES_PER_HOST,
+        LogicalCheckId.NO_HEALTH_CHECK,
+        LogicalCheckId.LOCAL_LOGGING,
+        LogicalCheckId.INSUFFICIENT_MONITORING,
+        LogicalCheckId.TIMEOUTS,
+        LogicalCheckId.MICROSERVICE_GREEDY,
     }
 )
 _CORE = frozenset(LogicalCheckId) - _SUPPORTING

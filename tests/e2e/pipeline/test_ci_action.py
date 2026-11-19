@@ -55,7 +55,7 @@ class ConsumerActionTests(unittest.TestCase):
                 self.assertTrue(payload["analysis_complete"])
                 self.assertTrue(payload["decision"]["allowed"])
                 self.assertEqual(len(payload["reports"]), 3)
-                self.assertEqual(len(payload["reports"][0]["results"]), 28)
+                self.assertEqual(len(payload["reports"][0]["results"]), 33)
                 self.assertTrue((output / "report.txt").is_file())
                 self.assertTrue((output / "summary.md").is_file())
             self.assertNotEqual(*outputs)

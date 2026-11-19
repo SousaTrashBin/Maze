@@ -24,9 +24,13 @@ class ControllerLayeringValidator(ContractAnalysisValidator):
     async def validate(self, model: ApplicationModel) -> ValidationResult:
         facts = model.rest
         violations = []
+        clients = {
+            c.qualified_name.rsplit(".", 1)[-1] for c in model.java.clients if c.qualified_name
+        }
         for controller in facts.controllers:
             has_repository = any(
-                field.split("<", 1)[0].rsplit(".", 1)[-1].endswith("Repository")
+                (simple := field.split("<", 1)[0].rsplit(".", 1)[-1]).endswith("Repository")
+                and simple not in clients
                 for field in controller.fields
             )
             has_service = any(

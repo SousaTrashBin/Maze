@@ -81,19 +81,20 @@ for every input and output.
 
 ## What it checks
 
-All 28 checks run on every scan. **Core** checks can block a change; **supporting** checks are
+All 33 checks run on every scan. **Core** checks can block a change; **supporting** checks are
 review warnings and never block on their own.
 
 | Area | Core checks | Supporting checks |
 | --- | --- | --- |
 | Contracts | REST compatibility, OpenAPI diff against a baseline, gRPC compatibility, provider spec drift, API versioning | OpenAPI tooling, protobuf declarations, JSON validation, controller layering |
 | Communication graph | Cyclic dependencies, message chains, hub-like services, chatty calls | ESB usage |
-| Infrastructure | Hard-coded endpoints, shared persistence, shared libraries, client resilience | CI, gateway, health and observability declarations; service size; too many standards; wrong cuts; service intimacy; manual configuration; multiple instances per host |
+| Infrastructure | Hard-coded endpoints, shared persistence, shared libraries, client resilience | CI, gateway, health and observability declarations; service size; too many standards; wrong cuts; service intimacy; manual configuration; multiple instances per host; no health check; local logging; insufficient monitoring; timeouts; microservice greedy |
+| Energy (report-only) | — | Per-request work deltas against `--baseline`: requests, data accesses and statements per service for each entry endpoint; no energy is estimated |
 
 Together they cover the smell catalogs of [MSANose](https://doi.org/10.3390/app10217800) and
-[MARS](https://doi.org/10.1016/j.jss.2023.111755). Some are approximations: CI, gateway, health
-and monitoring smells are checked as declaration reviews, and service size uses MAZE's own
-measurement. Every finding shows the thresholds it used. Findings are bounded static
+[MARS](https://doi.org/10.1016/j.jss.2023.111755). Some are approximations: health, logging,
+monitoring and circuit-breaker presence are read from declared dependencies and deployment
+files, and service size uses MAZE's own measurement. Every finding shows the thresholds it used. Findings are bounded static
 observations, not proof of runtime behavior.
 
 **Inputs MAZE understands:** Java (Spring Boot, Quarkus) and Python HTTP clients; OpenAPI 3 and
@@ -110,14 +111,19 @@ flowchart LR
     B --> C[Extract facts<br/>Semgrep · JavaParser<br/>Code2DFD · AutoOAS]
     C --> D[Application model]
     D --> E[Logical checks]
-    D -. planned .-> F[Security · Energy]
+    D --> H[Energy work deltas]
+    D -. planned .-> F[Security]
     E --> G[Decision + reports]
+    H --> G
 ```
 
 MAZE captures and fingerprints the inputs once, so every analyzer sees the same bytes. The
 extractors feed one application model, and oasdiff and Buf compare captured contracts with a
-baseline. Security and energy pillars are planned; until they exist they report
-`NOT_IMPLEMENTED` with null metrics and are never counted as passed.
+baseline. The energy pillar compares, per entry endpoint, how many requests, data accesses and
+statements each service runs for one request in the baseline and the candidate, and warns when
+work rises. It is report-only: it never blocks, its metrics stay null, and without a baseline or
+with coverage gaps it is `INCOMPLETE`. The security pillar is planned; until it exists it reports
+`NOT_IMPLEMENTED` with null metrics and is never counted as passed.
 
 ## Options
 

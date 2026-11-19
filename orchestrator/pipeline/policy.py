@@ -69,7 +69,8 @@ class DecisionPolicy:
                     "Complete logical coverage is required; gaps or skipped checks remain."
                 )
         for report in reports:
-            if report.pillar is Pillar.LOGICAL:
+            # Energy is report-only: its work deltas never block or fail a decision.
+            if report.pillar in {Pillar.LOGICAL, Pillar.ENERGY}:
                 continue
             if report.status is not PillarStatus.NOT_IMPLEMENTED or report.analysis is not None:
                 reasons.append(f"{report.pillar.value} has no implemented analyzer.")

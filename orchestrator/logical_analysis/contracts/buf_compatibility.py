@@ -62,6 +62,6 @@ class BufCompatibilityValidator(ContractAnalysisValidator):
             violations=violations,
             coverage=(*coverage, binding),
             notes=(
-                "RPC method availability is separate from Buf WIRE_JSON payload rules. Replica payloads are compared in both directions and baselines old-to-new. Qualified Java Quarkus bindings check observed client calls against provider operation declarations. No target code generation/build or endpoint calls occur.",
+                "RPC method availability is separate from Buf WIRE_JSON payload rules. Replica payloads are compared in both directions and baselines old-to-new; with roles unresolved, only same-number wire conflicts are warnings, while missing RPCs, deletions, reservations and renames are informational. Qualified Java Quarkus bindings check observed client calls against provider operation declarations. No target code generation/build or endpoint calls occur.",
             ),
         )
