@@ -533,6 +533,7 @@ class JavaSourceMethod:
     supertypes: tuple[str, ...] = ()
     loop_calls: tuple[str, ...] = ()  # the call sites of calls that sit inside a loop
     statements: int = 0  # non-block statements in the body: the in-service work proxy
+    model_attribute: bool = False  # Spring MVC runs it before each handler of its controller
 
     @property
     def key(self) -> str:
@@ -544,7 +545,8 @@ class JavaSourceMethod:
         flow = {"end_line", "calls", "supertypes", "loop_calls", "statements"}
         if (
             not isinstance(value, dict)
-            or set(value) != keys | flow
+            or set(value) - {"model_attribute"} != keys | flow
+            or type(value.get("model_attribute", False)) is not bool
             or any(
                 not isinstance(value[k], str) or not value[k]
                 for k in ("file", "declaring_type", "name")
@@ -574,6 +576,7 @@ class JavaSourceMethod:
             supertypes=tuple(value["supertypes"]),
             loop_calls=tuple(value["loop_calls"]),
             statements=value["statements"],
+            model_attribute=value.get("model_attribute", False),
         )
 
 
@@ -629,3 +632,5 @@ class JavaFacts:
     # Spring MVC view handlers; only the energy profile uses them, never contract checks.
     view_endpoints: tuple[JavaEndpoint, ...] = ()
     external_implementations: tuple[JavaExternalImplementation, ...] = ()
+    # Calls run per element by an iterating lambda; energy-only, never chatty-call candidates.
+    iterations: tuple[JavaLoopCall, ...] = ()

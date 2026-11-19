@@ -25,16 +25,27 @@ final class HttpReceiverResolver {
           "org.springframework.web.client.RestOperations");
   private static final Set<String> SPRING_HTTP_SIMPLE_TYPES =
       Set.of("RestTemplate", "RestOperations");
+  // Names an HTTP client library type plausibly has (OAuth2RestTemplate, KeycloakRestTemplate, ...).
+  private static final java.util.regex.Pattern HTTP_CLIENT_NAME = java.util.regex.Pattern.compile(
+      "RestTemplate|RestOperations|WebClient|RestClient|HttpClient|HttpExchange|Feign");
 
   private HttpReceiverResolver() {}
 
   static FactDocument.HttpReceiverKind httpReceiver(MethodCallExpr call) {
     if (call.getScope().isEmpty()) {
-      // put(...) in a double-brace `new HashMap<>() {{ ... }}` is the anonymous map's own method.
+      // An unscoped call is a method of the enclosing (possibly anonymous) class: put(...) in a
+      // double-brace map, delete(...) in a Panache repository. Only an HTTP client subclass's own
+      // methods could be HTTP calls.
       var anonymous = AstValues.ancestor(call, com.github.javaparser.ast.expr.ObjectCreationExpr.class)
           .filter(o -> o.getAnonymousClassBody().isPresent());
-      return anonymous.isPresent() && jdkCollection(anonymous.get().getType())
-          ? FactDocument.HttpReceiverKind.OTHER : FactDocument.HttpReceiverKind.UNKNOWN;
+      List<String> parents = new java.util.ArrayList<>();
+      if (anonymous.isPresent()) parents.add(anonymous.get().getType().asString());
+      else AstValues.ancestor(call, ClassOrInterfaceDeclaration.class).ifPresent(cls -> {
+        cls.getExtendedTypes().forEach(t -> parents.add(t.asString()));
+        cls.getImplementedTypes().forEach(t -> parents.add(t.asString()));
+      });
+      return parents.stream().anyMatch(t -> HTTP_CLIENT_NAME.matcher(t).find())
+          ? FactDocument.HttpReceiverKind.UNKNOWN : FactDocument.HttpReceiverKind.OTHER;
     }
     Expression scope = call.getScope().get();
     try {
@@ -43,6 +54,17 @@ final class HttpReceiverResolver {
       if (kind != FactDocument.HttpReceiverKind.UNKNOWN) return kind;
     } catch (RuntimeException unresolved) {
       /* Source-only declarations may lack dependency jars. */
+    }
+    if (scope.isMethodCallExpr()) {
+      // A getter declared in source names its return type even when that type's jar is absent.
+      try {
+        var getter = scope.asMethodCallExpr().resolve().toAst().orElse(null);
+        if (getter instanceof com.github.javaparser.ast.body.MethodDeclaration method)
+          return httpType(method.getType(), new HashSet<>());
+      } catch (RuntimeException unresolved) {
+        /* Library or generated getters stay unknown. */
+      }
+      return FactDocument.HttpReceiverKind.UNKNOWN;
     }
     Node declaration = null;
     try {
@@ -114,7 +136,18 @@ final class HttpReceiverResolver {
     }
     if (SPRING_HTTP_TYPES.contains(spelling)) return FactDocument.HttpReceiverKind.SUPPORTED;
     if (jdkCollection(declaredType)) return FactDocument.HttpReceiverKind.OTHER;
-    if (!SPRING_HTTP_SIMPLE_TYPES.contains(spelling)) return FactDocument.HttpReceiverKind.UNKNOWN;
+    if (!SPRING_HTTP_SIMPLE_TYPES.contains(spelling)) {
+      // Name rule (2026-11-19): an explicitly imported library type MAZE cannot load (jjwt Claims,
+      // Guava Cache, Mongo DBObject, Spring ModelMap) is not an HTTP client unless its name says so.
+      // This narrows the older "unresolved ancestry proves nothing" rule to unrecognizable names.
+      String raw = declaredType.isClassOrInterfaceType()
+          ? declaredType.asClassOrInterfaceType().getNameAsString() : spelling;
+      boolean imported = declaredType.findCompilationUnit().map(u -> u.getImports().stream()
+          .anyMatch(i -> !i.isStatic() && !i.isAsterisk() && i.getName().getIdentifier().equals(raw)))
+          .orElse(false);
+      return imported && !HTTP_CLIENT_NAME.matcher(spelling).find()
+          ? FactDocument.HttpReceiverKind.OTHER : FactDocument.HttpReceiverKind.UNKNOWN;
+    }
     var unit = declaredType.findCompilationUnit().orElseThrow();
     var imports = unit.getImports();
     if (imports.stream()

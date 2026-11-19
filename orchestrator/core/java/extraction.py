@@ -132,6 +132,7 @@ async def _extract_java(
     data_access: list[JavaDataAccess] = []
     views: list[JavaEndpoint] = []
     implementations: list[JavaExternalImplementation] = []
+    iterations: list[JavaLoopCall] = []
     source_sizes: list[JavaSourceSize] = []
     coverage: list[CoverageIssue] = []
     controllers: list[JavaController] = []
@@ -195,6 +196,7 @@ async def _extract_java(
         source_sizes.extend(facts.source_sizes)
         views.extend(facts.view_endpoints)
         implementations.extend(facts.external_implementations)
+        iterations.extend(facts.iterations)
     if cache is None or cache.target != target or cache.captured_hashes is None:
         verify_inputs(target, inputs, services)
     return JavaFacts(
@@ -218,6 +220,7 @@ async def _extract_java(
         tuple(data_access),
         tuple(views),
         tuple(implementations),
+        tuple(iterations),
     )
 
 

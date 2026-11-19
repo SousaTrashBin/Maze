@@ -23,6 +23,9 @@ final class FactDocument {
   record ExternalImplementation(String file, int line, String type, List<String> interfaces,
       List<NamedLine> methods) {}
   final List<LoopCall> loops = new ArrayList<>();
+
+  // Calls run per element by an iterating lambda; energy-only, never chatty-call candidates.
+  final List<LoopCall> iterations = new ArrayList<>();
   final List<Message> messages = new ArrayList<>();
   final List<Payload> payloads = new ArrayList<>();
   final List<Request> requests = new ArrayList<>();
@@ -172,7 +175,9 @@ final class FactDocument {
       // Subset of calls whose site sits inside a loop, one entry per site.
       @SerializedName("loop_calls") List<String> loopCalls,
       int statements,
-      List<String> supertypes) {}
+      List<String> supertypes,
+      // Spring MVC runs a controller's @ModelAttribute methods before each of its handlers.
+      @SerializedName("model_attribute") boolean modelAttribute) {}
 
   @SerializedName("data_access")
   final List<DataAccess> dataAccess = new ArrayList<>();

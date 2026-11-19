@@ -118,6 +118,16 @@ class OperationFlow:
         ]
         return max(candidates, key=lambda m: m.line) if candidates else None
 
+    def methods(self, service: str) -> list[JavaSourceMethod]:
+        return self._methods.get(service, [])
+
+    def model_attributes(self, service: str, declaring_type: str) -> list[JavaSourceMethod]:
+        return [
+            m
+            for m in self._methods.get(service, ())
+            if m.model_attribute and m.declaring_type == declaring_type
+        ]
+
     def handler(self, service: str, endpoint: JavaEndpoint) -> JavaSourceMethod | None:
         if method := self.enclosing(service, endpoint.file, endpoint.line):
             return method

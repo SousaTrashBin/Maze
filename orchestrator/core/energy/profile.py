@@ -83,8 +83,10 @@ def _matched_path(operation: RestOperation, endpoint: JavaEndpoint) -> str:
 class _Walk:
     def __init__(self, flow: OperationFlow, facts: FlowFacts) -> None:
         self.flow = flow
-        self.loops = {(loop.file, loop.line, loop.column) for loop in facts.java.loops}
-        self.loop_lines = {(loop.file, loop.line, loop.name) for loop in facts.java.loops}
+        # Statement loops plus calls an iterating lambda runs per element.
+        repeated = (*facts.java.loops, *facts.java.iterations)
+        self.loops = {(loop.file, loop.line, loop.column) for loop in repeated}
+        self.loop_lines = {(loop.file, loop.line, loop.name) for loop in repeated}
         # Remote calls and data accesses owned by their innermost enclosing method.
         self.operations: dict[tuple[str, str], list[RestOperation]] = defaultdict(list)
         for operation in facts.rest.operations:
@@ -127,6 +129,9 @@ class _Walk:
                 f"{service}: handler method of {verb} {path} has no source method fact",
             )
         else:
+            # Spring MVC runs the controller's @ModelAttribute methods before this handler.
+            for prepare in self.flow.model_attributes(service, handler.declaring_type):
+                self._visit(service, prepare, ONE, frozenset({(service, prepare.key)}))
             self._visit(service, handler, ONE, frozenset({(service, handler.key)}))
         return OperationProfile(
             service,
@@ -279,14 +284,25 @@ def inventory(facts: FlowFacts) -> dict[str, dict]:
                 "gaps": len(profile.coverage),
             }
         )
+    # Methods some source method calls (through dispatch): an unreached access in one of them
+    # points at a missing edge; in a method nothing calls, at dead code or a framework callback.
+    called = {
+        (s.name, target.key)
+        for s in facts.services
+        for caller in walk.flow.methods(s.name)
+        for callee in caller.calls
+        for target in walk.flow.dispatch(s.name, callee)
+    }
     for access in facts.java.data_access:
         method = walk.flow.enclosing(access.service, access.file, access.line)
+        key = (access.service, method.key) if method else None
         entry(access.service)["data_access"].append(
             {
                 "file": access.file,
                 "line": access.line,
                 "kind": access.kind,
-                "reached": method is not None and (access.service, method.key) in walk.reached,
+                "reached": key in walk.reached,
+                "called": key in walk.reached or key in called,
             }
         )
     for operation in facts.rest.operations:

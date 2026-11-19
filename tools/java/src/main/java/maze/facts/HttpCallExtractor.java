@@ -16,8 +16,8 @@ import com.github.javaparser.printer.DefaultPrettyPrinter;
 import com.github.javaparser.printer.configuration.DefaultConfigurationOption;
 import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration;
 import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration.ConfigOption;
-import java.util.Set;
 import java.util.List;
+import java.util.Set;
 
 /** Imperative-loop sites and bounded Spring HTTP calls. */
 final class HttpCallExtractor {
@@ -63,6 +63,10 @@ final class HttpCallExtractor {
         var position = call.getName().getBegin().orElseThrow();
         facts.loops.add(
             new FactDocument.LoopCall(file, position.line, position.column, call.getNameAsString()));
+      } else if (inIteration(call)) {
+        var position = call.getName().getBegin().orElseThrow();
+        facts.iterations.add(
+            new FactDocument.LoopCall(file, position.line, position.column, call.getNameAsString()));
       }
     }
   }
@@ -78,6 +82,53 @@ final class HttpCallExtractor {
           || ancestor instanceof WhileStmt
           || ancestor instanceof DoStmt) return true;
       ancestor = ancestor.getParentNode().orElse(null);
+    }
+    return false;
+  }
+
+  /**
+   * Energy-only: whether the call runs once per element although inLoop says no. It sits in a
+   * lambda passed to an iteration method (forEach, or a stream/Multi/Flux operator), or in a
+   * lambda inside a loop. Lambdas given to Optional, Mono or Uni run once. Kept apart from loops
+   * so chatty-call checks keep their statement-loop scope.
+   */
+  static boolean inIteration(MethodCallExpr call) {
+    if (inLoop(call)) return false;
+    Node ancestor = call.getParentNode().orElse(null);
+    boolean lambda = false;
+    while (ancestor != null && !(ancestor instanceof MethodDeclaration)) {
+      if (lambda && (ancestor instanceof ForStmt || ancestor instanceof ForEachStmt
+          || ancestor instanceof WhileStmt || ancestor instanceof DoStmt)) return true;
+      if (ancestor instanceof LambdaExpr expression) {
+        lambda = true;
+        if (expression.getParentNode().orElse(null) instanceof MethodCallExpr owner && iterates(owner))
+          return true;
+      }
+      ancestor = ancestor.getParentNode().orElse(null);
+    }
+    return false;
+  }
+
+  private static final Set<String> ALWAYS_ITERATES = Set.of("forEach", "forEachOrdered", "removeIf", "replaceAll");
+  private static final Set<String> OPERATORS = Set.of(
+      "map", "flatMap", "filter", "peek", "anyMatch", "allMatch", "noneMatch", "mapToObj", "mapToInt",
+      "mapToLong", "mapToDouble", "concatMap", "onItem", "transform");
+  private static final Set<String> SOURCES = Set.of(
+      "stream", "parallelStream", "fromIterable", "fromArray", "fromStream", "items", "iterable", "range");
+
+  private static boolean iterates(MethodCallExpr owner) {
+    String name = owner.getNameAsString();
+    if (ALWAYS_ITERATES.contains(name)) return true;
+    if (!OPERATORS.contains(name)) return false;
+    for (var scope = owner.getScope().orElse(null); scope != null; ) {
+      if (scope.isMethodCallExpr()) {
+        var link = scope.asMethodCallExpr();
+        if (SOURCES.contains(link.getNameAsString())) return true;
+        scope = link.getScope().orElse(null);
+      } else {
+        return scope.isNameExpr() && Set.of("Stream", "IntStream", "LongStream", "Multi", "Flux")
+            .contains(scope.asNameExpr().getNameAsString());
+      }
     }
     return false;
   }

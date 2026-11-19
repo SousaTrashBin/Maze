@@ -8,10 +8,11 @@ repository calls named like RestTemplate methods, and Quarkus OpenAPI-generator 
 import os
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.energy.profile import inventory
+from orchestrator.core.energy.profile import inventory, operation_profiles
 from orchestrator.energy_analysis.analyzer import candidate_flow
 from tests.support.environment import tool_environment
 from tests.support.ingestion import captured_model
@@ -65,24 +66,37 @@ def application(root: Path) -> Path:
             java + "PageController.java": (
                 "package shop;\nimport org.springframework.stereotype.Controller;\n"
                 "import org.springframework.web.bind.annotation.GetMapping;\n"
+                "import org.springframework.web.bind.annotation.ModelAttribute;\n"
+                "import java.util.List;\n"
                 "@Controller\nclass PageController {\n  private ItemRepository items;\n"
-                '  @GetMapping("/items.html")\n  String page() {\n    items.findAll();\n'
+                '  @ModelAttribute("count")\n  long count() {\n    return items.count();\n  }\n'
+                '  @GetMapping("/items.html")\n  String page(List<Item> added) {\n    items.findAll();\n'
+                "    added.forEach(item -> items.save(item));\n"
                 '    return "items";\n  }\n}\n'
             ),
             java + "Ledger.java": (
                 "package shop;\nimport java.sql.Connection;\nimport java.util.HashMap;\n"
                 "import java.util.Map;\nimport org.springframework.http.*;\n"
+                "import io.agroal.api.AgroalDataSource;\nimport io.jsonwebtoken.Claims;\n"
+                "import org.keycloak.adapters.springsecurity.client.KeycloakRestTemplate;\n"
                 "import org.springframework.web.client.RestTemplate;\n"
                 "import org.springframework.web.bind.annotation.GetMapping;\n"
                 "import org.springframework.web.bind.annotation.RestController;\n"
                 "@RestController\nclass Ledger {\n  private Connection connection;\n"
                 "  private RestTemplate rest;\n  private ItemRepository items;\n"
+                "  private AgroalDataSource pool;\n  private Claims claims;\n"
+                "  private KeycloakRestTemplate keycloak;\n"
                 '  @GetMapping("/ledger")\n  String total() throws Exception {\n'
                 "    Map<String, Object> model = new HashMap<>();\n"
                 '    model.put("a", 1);\n    items.delete(new Item());\n'
                 '    new HashMap<String, Object>() {{ put("b", 2); }};\n'
                 '    try (var statement = connection.prepareStatement("select 1")) {\n'
                 "      statement.executeQuery();\n    }\n"
+                "    var conn = pool.getConnection();\n"
+                '    var update = conn.prepareStatement("update item set id = 1");\n'
+                "    update.executeUpdate();\n"
+                '    claims.put("role", "admin");\n'
+                '    keycloak.put("http://fights/api/fights", "x");\n'
                 '    rest.exchange("http://fights/api/fights", HttpMethod.GET, null, String.class);\n'
                 '    return "ok";\n  }\n}\n'
             ),
@@ -97,6 +111,11 @@ def application(root: Path) -> Path:
                 "package fights;\nimport io.quarkus.hibernate.orm.panache.PanacheEntity;\n"
                 "public class Fight extends PanacheEntity {\n"
                 "  static long total() { return count(); }\n}\n"
+            ),
+            "fights/src/main/java/fights/FightRepository.java": (
+                "package fights;\nimport io.quarkus.hibernate.orm.panache.PanacheRepository;\n"
+                "public class FightRepository implements PanacheRepository<Fight> {\n"
+                '  long purge(String id) { return delete("id", id); }\n}\n'
             ),
             "fights/src/main/java/fights/FightResource.java": (
                 "package fights;\nimport fights.api.resources.FightsResource;\nimport java.util.List;\n"
@@ -121,17 +140,34 @@ class EnergyInventoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("GET", "/items.html"), routes)
         self.assertEqual(len([e for e in shop["endpoints"] if e["path"] == "/items.html"]), 1)
         self.assertNotIn("/items.html", {p for e in model.java.endpoints for p in e.paths})
-        accesses = {(a["file"].rsplit("/", 1)[1], a["kind"]) for a in shop["data_access"]}
+        accesses = [(a["file"].rsplit("/", 1)[1], a["kind"]) for a in shop["data_access"]]
         self.assertIn(("PageController.java", "repository"), accesses)  # MongoRepository
-        self.assertIn(("Ledger.java", "jdbc"), accesses)  # executeQuery on a `var` statement
+        # executeQuery on a java.sql `var` statement, and executeUpdate on one prepared from an
+        # unresolvable Agroal connection.
+        self.assertEqual(accesses.count(("Ledger.java", "jdbc")), 2)
         self.assertTrue(all(a["reached"] for a in shop["data_access"]))
-        calls = [(c["call"], c["method"], c["destination"]) for c in shop["http_calls"]]
-        # HttpMethod.GET under `import org.springframework.http.*`; no Map.put or delete call.
-        self.assertEqual(calls, [("exchange", "GET", "fights")])
+        calls = sorted((c["call"], c["method"], c["destination"]) for c in shop["http_calls"])
+        # HttpMethod.GET under `import org.springframework.http.*`. Map.put, a double-brace put,
+        # repository.delete and Claims.put are not HTTP; an unresolved KeycloakRestTemplate is.
+        self.assertEqual(calls, [("exchange", "GET", "fights"), ("put", "PUT", "")])
+
+        page = operation_profiles(candidate_flow(model))[("shop", "GET", "/items.html")]
+        # count() via @ModelAttribute and findAll() once, save() once per element: 2 + n.
+        self.assertEqual(page.demand["shop"].data_accesses, Counter({0: 2, 1: 1}))
+        self.assertFalse(any("forEach" in m.calls for m in model.java.source_methods))
+        self.assertEqual(
+            {(i.file.rsplit("/", 1)[1], i.name) for i in model.java.iterations},
+            {("PageController.java", "save")},
+        )
+        self.assertNotIn("save", {loop.name for loop in model.java.loops})
 
         generated = {(e["method"], e["path"]) for e in fights["endpoints"]}
         self.assertEqual(generated, {("GET", "/api/fights"), ("GET", "/api/fights/{id}")})
         kinds = sorted(a["kind"] for a in fights["data_access"])
         # count() inside the entity, listAll() and findById() through the entity type.
         self.assertEqual(kinds, ["panache", "panache", "panache"])
-        self.assertTrue(all(a["reached"] for a in fights["data_access"]))
+        self.assertTrue(
+            all(a["reached"] for a in fights["data_access"] if "Repository" not in a["file"])
+        )
+        # delete(...) inside a Panache repository is the repository's own method, not HTTP.
+        self.assertEqual(fights["http_calls"], [])
