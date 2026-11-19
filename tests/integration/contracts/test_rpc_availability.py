@@ -106,7 +106,7 @@ service Shop { rpc Gone(Request) returns(Reply); }
             self.assertIn("shop.Shop/Removed", removed[0].issue)
             self.assertTrue(any("invocation" in detail for detail in removed[0].details))
 
-    async def test_replica_difference_is_a_warning(self):
+    async def test_unbound_replica_method_difference_is_informational(self):
         with microservices() as target:
             (target / "orders/shop.proto").write_text(PROTO)
             (target / "payments/shop.proto").write_text(
@@ -116,7 +116,7 @@ service Shop { rpc Gone(Request) returns(Reply); }
             removed = [f for f in findings if f.rule_id == "maze:grpc-method-retained"]
             self.assertEqual(count, 1)
             self.assertEqual(len(removed), 1)
-            self.assertIs(removed[0].severity, Severity.WARNING)
+            self.assertIs(removed[0].severity, Severity.INFO)
             self.assertIn("replica contract disagreement", removed[0].issue)
             self.assertIn("roles unresolved", removed[0].presentation.title)
             self.assertEqual(
@@ -189,3 +189,22 @@ service Shop { rpc Gone(Request) returns(Reply); }
             removed = [f for f in findings if f.rule_id == "maze:grpc-method-retained"]
             self.assertEqual(len(removed), 2)
             self.assertEqual(len({f.presentation.identity for f in removed if f.presentation}), 2)
+
+
+class ReplicaWireSeverityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_replica_renames_and_omissions_are_informational_but_type_conflicts_warn(self):
+        reference = 'syntax="proto3"; package shop; message Request { string order_id=1; string source=2; } message Reply {} service Shop { rpc Get(Request) returns (Reply); rpc Extra(Request) returns (Reply); }'
+        subset = 'syntax="proto3"; package shop; message Request { string orderId=1; } message Reply {} service Shop { rpc Get(Request) returns (Reply); }'
+        with microservices() as target:
+            (target / "orders/shop.proto").write_text(reference)
+            (target / "payments/shop.proto").write_text(subset)
+            findings, _, _ = await compare_buf(await extract_buf(target))
+            self.assertTrue(findings)
+            self.assertEqual({f.severity for f in findings}, {Severity.INFO})
+            (target / "payments/shop.proto").write_text(
+                subset.replace("string orderId=1", "int64 orderId=1")
+            )
+            findings, _, _ = await compare_buf(await extract_buf(target))
+            warnings = [f for f in findings if f.severity is Severity.WARNING]
+            self.assertTrue(warnings)
+            self.assertTrue(all("type" in f.issue.lower() for f in warnings))

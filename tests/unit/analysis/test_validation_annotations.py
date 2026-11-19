@@ -18,8 +18,10 @@ class ValidationAnnotationTests(unittest.IsolatedAsyncioTestCase):
                 payload = JavaPayload("api", "Api.java", 1, "body", declared, False, True)
                 model = application_model(rest=RestExtraction((), payloads=(payload,)))
                 result = await JsonSchemaValidator().validate(model)
-                self.assertEqual(len(result.warnings), 1)
-                warning = result.warnings[0]
+                self.assertEqual(len(result.violations), 1)
+                warning = result.violations[0]
+                # Scalar collections keep element/size guidance as information, not a warning.
+                self.assertEqual(len(result.warnings), int(declared == "Item"))
                 self.assertEqual(
                     warning.issue,
                     "Complex JSON body parameter 'body' has no declared @Valid/@Validated annotation.",

@@ -89,11 +89,13 @@ class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 class Plain { public String name; }
             """)
             result = await JsonSchemaValidator().validate(await captured_model(target))
-            warnings = [v for v in result.warnings if v.file.endswith("ValidationBodies.java")]
-            self.assertEqual(len(warnings), 4)
-            self.assertTrue(all("no declared @Valid/@Validated" in v.issue for v in warnings))
-            self.assertEqual(
-                sum(any(e.label == "Body kind" for e in v.presentation.entities) for v in warnings),
-                1,
-            )
+            found = [v for v in result.violations if v.file.endswith("ValidationBodies.java")]
+            self.assertEqual(len(found), 4)
+            self.assertTrue(all("no declared @Valid/@Validated" in v.issue for v in found))
+            scalar = [
+                v for v in found if any(e.label == "Body kind" for e in v.presentation.entities)
+            ]
+            # The List<String> body keeps element/size guidance as information, not a warning.
+            self.assertEqual([v.severity.value for v in scalar], ["INFO"])
+            self.assertEqual(len([v for v in result.warnings if v in found]), 3)
             self.assertIn("manual guards", " ".join(result.notes))

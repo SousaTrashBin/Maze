@@ -414,6 +414,14 @@ class ModelValidatorTests(unittest.IsolatedAsyncioTestCase):
             model, configuration={"provider": {"server.servlet.context-path": "/v2"}}
         )
         self.assertFalse((await ApiVersioningValidator().validate(configured)).violations)
+        unknown = replace(
+            model, configuration={"provider": {"quarkus.http.root-path": "${MAZE_UNRESOLVED}"}}
+        )
+        abstained = await ApiVersioningValidator().validate(unknown)
+        self.assertFalse(abstained.violations)
+        self.assertTrue(any("path prefix" in c.detail for c in abstained.coverage))
+        unversioned = replace(model, configuration={"provider": {"quarkus.http.root-path": "/api"}})
+        self.assertTrue((await ApiVersioningValidator().validate(unversioned)).violations)
         uncertain = replace(
             model, provider_endpoints=(replace(model.provider_endpoints[0], uncertain=True),)
         )

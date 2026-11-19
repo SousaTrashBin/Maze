@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -483,6 +483,23 @@ def _required_method_missing(
     )
 
 
+def _replica_severity(finding: Violation) -> Violation:
+    """Keep only wire conflicts as replica warnings.
+
+    With client/server roles unresolved, a copy that lacks an RPC, a field or a reservation, or
+    names a field differently, still decodes the other copy's binary messages; those are evolution
+    or JSON-name rules, so they stay visible as information.
+    """
+    category = finding.presentation.category if finding.presentation else ""
+    informational = (
+        category == "RPC method availability"
+        or "NO_DELETE" in category
+        or "RESERVED" in category
+        or category.endswith(("_SAME_NAME", "_SAME_JSON_NAME"))
+    )
+    return replace(finding, severity=Severity.INFO) if informational else finding
+
+
 async def compare_buf(
     facts: BufFacts,
 ) -> tuple[tuple[Violation, ...], tuple[CoverageIssue, ...], int]:
@@ -495,6 +512,7 @@ async def compare_buf(
     for image in facts.images:
         for identity in image.rpc_services:
             by_identity.setdefault(identity, []).append(image)
+    replica_seen: set[tuple[str, int, str, str]] = set()
     for identity, images in sorted(by_identity.items()):
         for left, right in combinations(images, 2):
             if left.service == right.service:
@@ -514,12 +532,19 @@ async def compare_buf(
                     for method in binding.required:
                         if method.name not in retained:
                             findings.append(_required_method_missing(binding, method, provider))
-            findings.extend(
-                await _compare(left, right, identity, severity=Severity.WARNING, source_bound=bound)
-            )
-            findings.extend(
-                await _compare(right, left, identity, severity=Severity.WARNING, source_bound=bound)
-            )
+            for reference, compared_image in ((left, right), (right, left)):
+                for finding in await _compare(
+                    reference,
+                    compared_image,
+                    identity,
+                    severity=Severity.WARNING,
+                    source_bound=bound,
+                ):
+                    # Identical copies compared against one service repeat the same diagnostic.
+                    key = (finding.file, finding.line_number, finding.issue, finding.line_content)
+                    if key not in replica_seen:
+                        replica_seen.add(key)
+                        findings.append(_replica_severity(finding))
     current = {image.service: image for image in facts.images}
     for previous in facts.baseline_images:
         revision = current.get(previous.service)

@@ -59,6 +59,14 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.coverage)
         self.assertIsNone(result.failure_reason)
 
+    async def test_undocumented_html_page_is_not_api_drift(self):
+        model = self.model()
+        page = replace(model.rest.endpoints[0], declared_media=("text/html",))
+        result = await ProviderSpecDriftValidator().validate(
+            replace(model, rest=RestExtraction((), endpoints=(page,)))
+        )
+        self.assertFalse(result.violations)
+
     async def test_ambiguous_external_or_missing_evidence_abstains(self):
         base = self.model()
         for variant in (
