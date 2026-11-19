@@ -55,3 +55,13 @@ class GatewayDeclarationValidator(CiDeclarationValidator):
     description = "Review bounded gateway declarations; a gateway is not mandatory."
     kind = DeclarationKind.GATEWAY
     rule = RuleId.GATEWAY_DECLARATION
+
+    async def validate(self, model: ApplicationModel) -> ValidationResult:
+        # A gateway routes between services; a single-service application has nothing to route.
+        if len(model.services) < 2:
+            return ValidationResult(
+                validator_name=self.name,
+                check_id=self.check_id,
+                skipped_reason="Gateway review needs at least two application services.",
+            )
+        return await super().validate(model)

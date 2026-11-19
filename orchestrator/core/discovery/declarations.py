@@ -81,6 +81,8 @@ _LITERALS_AND_COMMENTS = re.compile(
 _HOSTED_CI = {
     ".travis.yml": ("travis", {"script", "install", "before_script"}, {"import"}),
     ".circleci/config.yml": ("circleci", {"run"}, {"orbs"}),
+    # CircleCI 1.0 phases (machine/dependencies/test) run their override/pre/post commands.
+    "circle.yml": ("circleci", {"override", "pre", "post"}, set()),
     "azure-pipelines.yml": (
         "azure-pipelines",
         {"script", "bash", "pwsh", "powershell", "task"},
@@ -104,9 +106,14 @@ def _keyed(node: Node | None, keys: set[str]) -> list[tuple[ScalarNode, Node]]:
     return found
 
 
+def _hosted_key(file: str) -> str | None:
+    """Hosted CI format of a file at the root or in a subproject (e.g. ui/.travis.yml)."""
+    return next((k for k in _HOSTED_CI if file == k or file.endswith("/" + k)), None)
+
+
 def _hosted_ci(file: str, text: str) -> tuple[bool, bool, int]:
     """Return (known pipeline, externally composed, witness line) for a hosted CI file."""
-    kind, commands, imports = _HOSTED_CI[file]
+    kind, commands, imports = _HOSTED_CI[_hosted_key(file) or file]
     root = yaml.compose(text, Loader=yaml.SafeLoader)
     top = _mapping(root)
     keys = [
@@ -131,13 +138,13 @@ def _ci(files: Mapping[str, str]) -> DeclarationFact:
             ".yml",
             ".yaml",
         }
-        if file in _HOSTED_CI:
+        if (hosted := _hosted_key(file)) is not None:
             try:
                 known, external, line = _hosted_ci(file, text)
             except (yaml.YAMLError, ValueError):
                 known, external, line = False, False, 1
             if known:
-                witnesses.append(DeclarationWitness(file, line, _HOSTED_CI[file][0]))
+                witnesses.append(DeclarationWitness(file, line, _HOSTED_CI[hosted][0]))
             if not known or external:
                 coverage.append(
                     _gap(
