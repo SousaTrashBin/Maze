@@ -18,14 +18,27 @@ from orchestrator.core.discovery.services import owner
 
 if TYPE_CHECKING:
     from orchestrator.core.application import ApplicationModel
-    from orchestrator.core.communication.http import RestOperation
-    from orchestrator.core.java.models import JavaEndpoint, JavaSourceMethod
+    from orchestrator.core.communication.http import RestExtraction, RestOperation
+    from orchestrator.core.communication.topology import ServiceCall
+    from orchestrator.core.discovery.services import Service
+    from orchestrator.core.java.models import JavaEndpoint, JavaFacts, JavaSourceMethod
 
 
 class Flow(StrEnum):
     FLOWS = "flows"
     NO_FLOW = "no_flow"
     UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class FlowFacts:
+    """The facts operation flow reads; an ApplicationModel provides the same attributes."""
+
+    services: tuple[Service, ...]
+    java: JavaFacts
+    rest: RestExtraction
+    provider_endpoints: tuple[JavaEndpoint, ...]
+    calls: tuple[ServiceCall, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,7 +55,7 @@ def _segments(path: str) -> list[str]:
     return [segment for segment in path.split("?", 1)[0].split("/") if segment]
 
 
-def _path_matches(call: str, declared: str) -> bool:
+def path_matches(call: str, declared: str) -> bool:
     left, right = _segments(call), _segments(declared)
     return len(left) == len(right) and all(
         a == b or _VARIABLE.match(a) or _VARIABLE.match(b) for a, b in zip(left, right, strict=True)
@@ -50,7 +63,7 @@ def _path_matches(call: str, declared: str) -> bool:
 
 
 class OperationFlow:
-    def __init__(self, model: ApplicationModel) -> None:
+    def __init__(self, model: FlowFacts | ApplicationModel) -> None:
         self._model = model
         self._methods: dict[str, list[JavaSourceMethod]] = defaultdict(list)
         for method in model.java.source_methods:
@@ -69,8 +82,19 @@ class OperationFlow:
         self._endpoints: dict[str, list[JavaEndpoint]] = defaultdict(list)
         for endpoint in model.provider_endpoints:
             self._endpoints[endpoint.service].append(endpoint)
+        # Callee key -> methods it may run: the declaration and overrides in subtypes.
+        self._dispatch: dict[str, dict[str, list[JavaSourceMethod]]] = {}
+        for service, methods in self._methods.items():
+            by_key = self._dispatch[service] = defaultdict(list)
+            for method in methods:
+                by_key[method.key].append(method)
+                for ancestor in method.supertypes:
+                    by_key[f"{ancestor}#{method.name}/{method.parameter_count}"].append(method)
 
-    def _enclosing(self, service: str, file: str, line: int) -> JavaSourceMethod | None:
+    def dispatch(self, service: str, callee: str) -> list[JavaSourceMethod]:
+        return self._dispatch.get(service, {}).get(callee, [])
+
+    def enclosing(self, service: str, file: str, line: int) -> JavaSourceMethod | None:
         candidates = [
             m
             for m in self._methods.get(service, ())
@@ -78,8 +102,8 @@ class OperationFlow:
         ]
         return max(candidates, key=lambda m: m.line) if candidates else None
 
-    def _handler(self, service: str, endpoint: JavaEndpoint) -> JavaSourceMethod | None:
-        if method := self._enclosing(service, endpoint.file, endpoint.line):
+    def handler(self, service: str, endpoint: JavaEndpoint) -> JavaSourceMethod | None:
+        if method := self.enclosing(service, endpoint.file, endpoint.line):
             return method
         # Endpoint lines may point at the mapping annotation just above the method.
         following = [
@@ -90,31 +114,31 @@ class OperationFlow:
         return min(following, key=lambda m: m.line) if following else None
 
     def _reach(self, service: str, start: JavaSourceMethod) -> set[str]:
-        methods = self._methods.get(service, ())
-        by_key: dict[str, list[JavaSourceMethod]] = defaultdict(list)
-        for method in methods:
-            by_key[method.key].append(method)
-            for ancestor in method.supertypes:
-                by_key[f"{ancestor}#{method.name}/{method.parameter_count}"].append(method)
         reached, pending = {start.key}, [start]
         while pending:
             for callee in pending.pop().calls:
-                for target in by_key.get(callee, ()):
+                for target in self.dispatch(service, callee):
                     if target.key not in reached:
                         reached.add(target.key)
                         pending.append(target)
         return reached
 
-    def _handlers(self, service: str, operation: RestOperation) -> list[JavaSourceMethod] | None:
-        if not operation.path or not self._methods.get(service):
-            return None
-        matches = [
+    def matching_endpoints(self, service: str, operation: RestOperation) -> list[JavaEndpoint]:
+        path = operation.path
+        if not path:
+            return []
+        return [
             e
             for e in self._endpoints.get(service, ())
             if (e.methods is None or operation.method in e.methods)
-            and any(_path_matches(operation.path, path) for path in e.paths)
+            and any(path_matches(path, declared) for declared in e.paths)
         ]
-        handlers = [self._handler(service, e) for e in matches]
+
+    def handlers(self, service: str, operation: RestOperation) -> list[JavaSourceMethod] | None:
+        if not operation.path or not self._methods.get(service):
+            return None
+        matches = self.matching_endpoints(service, operation)
+        handlers = [self.handler(service, e) for e in matches]
         if not matches or any(h is None for h in handlers):
             return None
         return [h for h in handlers if h is not None]
@@ -128,7 +152,7 @@ class OperationFlow:
             located = {(o.file, o.line) for o in operations}
             usable: list[RestOperation] = []
             for site in sorted(self._sites.get((source, destination), set()) | located):
-                method = self._enclosing(source, *site) if reached is not None else None
+                method = self.enclosing(source, *site) if reached is not None else None
                 if reached is not None and method is None:
                     unknown = (
                         unknown
@@ -153,7 +177,7 @@ class OperationFlow:
                 break
             next_reached: set[str] = set()
             for operation in usable:
-                handlers = self._handlers(destination, operation)
+                handlers = self.handlers(destination, operation)
                 if handlers is None:
                     unknown = (
                         unknown

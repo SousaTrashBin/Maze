@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from orchestrator.core.communication.operation_flow import FlowFacts
     from orchestrator.core.communication.resilience import ClientResilience
     from orchestrator.core.communication.routing import RouteTrace
     from orchestrator.core.contracts.generation import GeneratedContract
@@ -109,6 +110,8 @@ class ApplicationModel:
     proto_declarations: tuple[ProtoDeclarationFact, ...] = ()
     deployment: DeploymentContext | None = None
     baseline_present: bool = False
+    # Baseline services, Java, REST and provider facts for revision-to-revision operation flow.
+    baseline_flow: FlowFacts | None = None
     provider_failure: str | None = None
     buf_failure: str | None = None
     topology_failure: str | None = None

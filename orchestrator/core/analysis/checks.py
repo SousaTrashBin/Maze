@@ -41,6 +41,10 @@ class LogicalCheckId(StrEnum):
     MICROSERVICE_GREEDY = "infra.microservice_greedy"
 
 
+class EnergyCheckId(StrEnum):
+    OPERATION_DELTAS = "energy.operation_deltas"
+
+
 _SUPPORTING = frozenset(
     {
         LogicalCheckId.OPENAPI_TOOLING,

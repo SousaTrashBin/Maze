@@ -46,6 +46,7 @@ class RuleId(StrEnum):
     INSUFFICIENT_MONITORING = "maze:insufficient-monitoring-review"
     TIMEOUTS = "maze:timeouts-review"
     MICROSERVICE_GREEDY = "maze:microservice-greedy-review"
+    OPERATION_WORK_DELTA = "maze:operation-work-delta"
     PROTO_SYNTAX = "maze:protobuf-syntax-declared"
     PROTO_PACKAGE = "maze:protobuf-package-declared"
     PROTO_JAVA_PACKAGE = "maze:protobuf-java-package-declared"
@@ -63,6 +64,11 @@ class RuleDefinition:
 
 
 RULES: dict[str, RuleDefinition] = {
+    RuleId.OPERATION_WORK_DELTA: RuleDefinition(
+        "Per-request work change should be reviewed",
+        "Review whether the added requests, data accesses or statements on this path are needed.",
+        40,
+    ),
     RuleId.NO_HEALTH_CHECK: RuleDefinition(
         "Service health checking should be reviewed",
         "Review how the service's health is checked; an external platform probe may exist.",

@@ -371,21 +371,16 @@ class EnergyHeuristicReportTests(unittest.IsolatedAsyncioTestCase):
                         {"logical", "security", "energy"},
                     )
                     energy = next(row for row in payload["reports"] if row["pillar"] == "energy")
-                    self.assertEqual(energy["status"], "NOT_IMPLEMENTED")
-                    self.assertTrue(energy["reason"])
-                    self.assertEqual(energy["results"], [])
-                    for field in (
-                        "metrics",
-                        "errors",
-                        "warnings",
-                        "analysis_settings",
-                        "logical_scope",
-                    ):
+                    # Without a baseline the report-only energy pillar abstains.
+                    self.assertEqual(energy["status"], "INCOMPLETE")
+                    self.assertIn("baseline", energy["reason"])
+                    self.assertEqual([r["status"] for r in energy["results"]], ["SKIPPED"])
+                    for field in ("metrics", "analysis_settings", "logical_scope"):
                         self.assertIsNone(energy[field])
                     text = (directory / "report.txt").read_text()
                     markdown = (directory / "summary.md").read_text()
-                    self.assertRegex(text, r"energy\s+NOT_IMPLEMENTED")
-                    self.assertIn("| energy | NOT_IMPLEMENTED |", markdown)
+                    self.assertRegex(text, r"energy\s+INCOMPLETE")
+                    self.assertIn("| energy | INCOMPLETE |", markdown)
                     self.assertEqual(payload["decision"], decision.to_dict())
                     self.assertNotRegex(
                         json.dumps(payload) + text + markdown,
