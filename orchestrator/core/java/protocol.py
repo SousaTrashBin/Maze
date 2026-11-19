@@ -16,6 +16,7 @@ from orchestrator.core.java.models import (
     JavaDataAccess,
     JavaDto,
     JavaEndpoint,
+    JavaExternalImplementation,
     JavaFacts,
     JavaField,
     JavaGrpcBinding,
@@ -121,6 +122,54 @@ def _decode_data_access(
                 )
             )
     return tuple(accesses)
+
+
+def _decode_external_implementations(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[JavaExternalImplementation, ...]:
+    rows = data.get("external_implementations", [])
+    if not isinstance(rows, list):
+        raise ScanError("JavaParser returned invalid external implementation facts")
+    found = []
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"file", "line", "type", "interfaces", "methods"}
+            or not isinstance(row["file"], str)
+            or type(row["line"]) is not int
+            or not isinstance(row["type"], str)
+            or not isinstance(row["interfaces"], list)
+            or not all(isinstance(i, str) and i for i in row["interfaces"])
+            or not isinstance(row["methods"], list)
+            or not all(
+                isinstance(m, dict)
+                and set(m) == {"name", "line"}
+                and isinstance(m["name"], str)
+                and type(m["line"]) is int
+                for m in row["methods"]
+            )
+        ):
+            raise ScanError("JavaParser returned invalid external implementation facts")
+        path = (directory / row["file"]).resolve()
+        if not path.is_relative_to(target) or not path.is_file():
+            raise ScanError("Java external implementation escapes source")
+        relative = path.relative_to(target).as_posix()
+        if owner(relative, services) == service.name:
+            found.append(
+                JavaExternalImplementation(
+                    service.name,
+                    relative,
+                    row["line"],
+                    row["type"],
+                    tuple(row["interfaces"]),
+                    tuple((m["name"], m["line"]) for m in row["methods"]),
+                )
+            )
+    return tuple(found)
 
 
 def _decode_http_calls(
@@ -528,12 +577,15 @@ def _decode_structure(
     tuple[JavaEndpoint, ...],
     tuple[JavaLoopCall, ...],
     tuple[JavaPayload, ...],
+    tuple[JavaEndpoint, ...],
 ]:
     controllers: list[JavaController] = []
     endpoints: list[JavaEndpoint] = []
+    views: list[JavaEndpoint] = []
+    data = {**data, "view_endpoints": data.get("view_endpoints", [])}
     loops: list[JavaLoopCall] = []
     payloads: list[JavaPayload] = []
-    for key in ("controllers", "endpoints", "loops", "payloads"):
+    for key in ("controllers", "endpoints", "view_endpoints", "loops", "payloads"):
         if not isinstance(data.get(key), list):
             raise ScanError("JavaParser returned invalid structural facts")
         for row in data[key]:
@@ -576,7 +628,7 @@ def _decode_structure(
                         repositories,
                     )
                 )
-            elif key == "endpoints":
+            elif key in ("endpoints", "view_endpoints"):
                 try:
                     from orchestrator.core.evidence import EvidenceWitness
 
@@ -615,7 +667,7 @@ def _decode_structure(
                         from dataclasses import replace
 
                         endpoint = replace(endpoint, response_type=None, response_media=None)
-                    endpoints.append(endpoint)
+                    (endpoints if key == "endpoints" else views).append(endpoint)
                 except (TypeError, ValueError) as exc:
                     raise ScanError("JavaParser returned invalid endpoint") from exc
             elif key == "loops":
@@ -649,7 +701,7 @@ def _decode_structure(
                         row["json"],
                     )
                 )
-    return tuple(controllers), tuple(endpoints), tuple(loops), tuple(payloads)
+    return tuple(controllers), tuple(endpoints), tuple(loops), tuple(payloads), tuple(views)
 
 
 def _decode_messages(
@@ -921,7 +973,7 @@ def decode_java(
     clients, client_methods, coverage, customizations = _decode_capabilities(
         data, target, directory, service, services
     )
-    controllers, endpoints, loops, payloads = _decode_structure(
+    controllers, endpoints, loops, payloads, views = _decode_structure(
         data, target, directory, service, services, serializer
     )
     messages = _decode_messages(data, target, directory, service, services)
@@ -949,4 +1001,6 @@ def decode_java(
         source_sizes,
         grpc_bindings,
         _decode_data_access(data, target, directory, service, services),
+        views,
+        _decode_external_implementations(data, target, directory, service, services),
     )

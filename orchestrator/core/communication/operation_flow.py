@@ -62,6 +62,22 @@ def path_matches(call: str, declared: str) -> bool:
     )
 
 
+def _specificity(call: str, declared: str) -> int:
+    """How loosely a matching route fits the call; Spring routes to the most specific one.
+
+    A literal call segment fits a literal route segment exactly and a variable one loosely. An
+    unknown call segment fits a variable route segment, and fits a literal one only if its runtime
+    value happens to equal that literal, which is assumed not to happen.
+    """
+    score = 0
+    for a, b in zip(_segments(call), _segments(declared), strict=True):
+        if _VARIABLE.match(a):
+            score += 0 if _VARIABLE.match(b) else 2
+        elif _VARIABLE.match(b):
+            score += 1
+    return score
+
+
 class OperationFlow:
     def __init__(self, model: FlowFacts | ApplicationModel) -> None:
         self._model = model
@@ -127,12 +143,14 @@ class OperationFlow:
         path = operation.path
         if not path:
             return []
-        return [
-            e
+        scored = [
+            (min(_specificity(path, d) for d in e.paths if path_matches(path, d)), e)
             for e in self._endpoints.get(service, ())
             if (e.methods is None or operation.method in e.methods)
             and any(path_matches(path, declared) for declared in e.paths)
         ]
+        best = min((score for score, _ in scored), default=0)
+        return [e for score, e in scored if score == best]
 
     def handlers(self, service: str, operation: RestOperation) -> list[JavaSourceMethod] | None:
         if not operation.path or not self._methods.get(service):

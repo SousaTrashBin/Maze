@@ -57,13 +57,16 @@ final class DataAccessExtractor {
       "deleteById", "count", "find", "findAll", "findById", "findByIdOptional", "list",
       "listAll", "stream", "streamAll", "flush");
 
+  // Raw JDBC: only statement executions reach the database; setters and prepare calls do not.
+  private static final Set<String> JDBC_STATEMENTS = Set.of(
+      "java.sql.Statement", "java.sql.PreparedStatement", "java.sql.CallableStatement");
+
   private record Receiver(String kind, String type) {}
 
   static void extract(
       CompilationUnit unit, String file, FactDocument facts, List<CompilationUnit> units) {
     for (MethodCallExpr call : unit.findAll(MethodCallExpr.class)) {
-      if (call.getScope().isEmpty()) continue;
-      Receiver receiver = receiver(call, unit, units);
+      Receiver receiver = call.getScope().isEmpty() ? inherited(call) : receiver(call, unit, units);
       if (receiver == null) continue;
       var position = call.getName().getBegin().orElseThrow();
       facts.dataAccess.add(new FactDocument.DataAccess(
@@ -71,9 +74,29 @@ final class DataAccessExtractor {
     }
   }
 
+  /** An unqualified Panache operation inside the entity itself, such as count() or list(...). */
+  private static Receiver inherited(MethodCallExpr call) {
+    if (!PANACHE_OPERATIONS.contains(call.getNameAsString())) return null;
+    var owner = AstValues.ancestor(call, ClassOrInterfaceDeclaration.class).orElse(null);
+    // A same-named method declared in the class itself is its own code, not Panache's.
+    if (owner == null || !owner.getMethodsByName(call.getNameAsString()).isEmpty()
+        || !extendsAny(owner, PANACHE_ENTITIES, new HashSet<>())) return null;
+    return new Receiver("panache", owner.getFullyQualifiedName().orElse(owner.getNameAsString()));
+  }
+
   private static Receiver receiver(
       MethodCallExpr call, CompilationUnit unit, List<CompilationUnit> units) {
     var scope = call.getScope().get();
+    if (call.getNameAsString().startsWith("execute")) {
+      try {
+        // JDK types resolve without dependency jars, which also covers `var` locals.
+        var type = scope.calculateResolvedType();
+        if (type.isReferenceType() && JDBC_STATEMENTS.contains(type.asReferenceType().getQualifiedName()))
+          return new Receiver("jdbc", type.asReferenceType().getQualifiedName());
+      } catch (RuntimeException unresolved) {
+        /* Fall through to declared-type spelling. */
+      }
+    }
     Node declaration = null;
     try {
       if (scope.isNameExpr()) declaration = scope.asNameExpr().resolve().toAst().orElse(null);

@@ -262,7 +262,13 @@ final class ProgrammaticRequestFacts {
     if (!spelling.equals(expected.substring(expected.lastIndexOf('.') + 1))) return false;
     if (unit.findAll(TypeDeclaration.class).stream().anyMatch(t -> t.getNameAsString().equals(spelling)))
       return false;
-    return unit.getImports().stream().anyMatch(i -> !i.isStatic() && !i.isAsterisk()
-        && i.getNameAsString().equals(expected));
+    if (unit.getImports().stream().anyMatch(i -> !i.isStatic() && !i.isAsterisk()
+        && i.getNameAsString().equals(expected))) return true;
+    if (unit.getImports().stream().anyMatch(i -> !i.isStatic() && !i.isAsterisk()
+        && i.getName().getIdentifier().equals(spelling))) return false;
+    // A sole wildcard of the expected package is affirmative provenance; competing ones are ambiguous.
+    var wildcards = unit.getImports().stream().filter(i -> !i.isStatic() && i.isAsterisk()).toList();
+    return wildcards.size() == 1
+        && wildcards.get(0).getNameAsString().equals(expected.substring(0, expected.lastIndexOf('.')));
   }
 }

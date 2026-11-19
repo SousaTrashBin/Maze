@@ -57,6 +57,7 @@ from orchestrator.core.discovery.maven import projects
 from orchestrator.core.discovery.observability import observability_declarations
 from orchestrator.core.discovery.service_size import service_sizes
 from orchestrator.core.discovery.services import Service, discover_services, owner
+from orchestrator.core.energy.endpoints import energy_endpoints
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.inputs import source_inputs
 from orchestrator.core.java.models import (
@@ -364,7 +365,14 @@ async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFa
             buf,
             tuple(f for f in (provider_failure, buf_failure) if f),
             buf_failure,
-            FlowFacts(services, java, cache.rest, _provider_endpoints(cache)),
+            FlowFacts(
+                services,
+                java,
+                cache.rest,
+                energy_endpoints(
+                    services, java, _provider_endpoints(cache), contracts, configuration
+                ),
+            ),
         )
     except Exception as exc:
         failure = failure_reason("Extraction", exc)

@@ -29,7 +29,13 @@ final class HttpReceiverResolver {
   private HttpReceiverResolver() {}
 
   static FactDocument.HttpReceiverKind httpReceiver(MethodCallExpr call) {
-    if (call.getScope().isEmpty()) return FactDocument.HttpReceiverKind.UNKNOWN;
+    if (call.getScope().isEmpty()) {
+      // put(...) in a double-brace `new HashMap<>() {{ ... }}` is the anonymous map's own method.
+      var anonymous = AstValues.ancestor(call, com.github.javaparser.ast.expr.ObjectCreationExpr.class)
+          .filter(o -> o.getAnonymousClassBody().isPresent());
+      return anonymous.isPresent() && jdkCollection(anonymous.get().getType())
+          ? FactDocument.HttpReceiverKind.OTHER : FactDocument.HttpReceiverKind.UNKNOWN;
+    }
     Expression scope = call.getScope().get();
     try {
       FactDocument.HttpReceiverKind kind =
@@ -107,6 +113,7 @@ final class HttpReceiverResolver {
       /* Unresolved dependencies cannot establish non-HTTP ancestry. */
     }
     if (SPRING_HTTP_TYPES.contains(spelling)) return FactDocument.HttpReceiverKind.SUPPORTED;
+    if (jdkCollection(declaredType)) return FactDocument.HttpReceiverKind.OTHER;
     if (!SPRING_HTTP_SIMPLE_TYPES.contains(spelling)) return FactDocument.HttpReceiverKind.UNKNOWN;
     var unit = declaredType.findCompilationUnit().orElseThrow();
     var imports = unit.getImports();
@@ -135,6 +142,27 @@ final class HttpReceiverResolver {
                         && !i.getNameAsString().equals("org.springframework.web.client")))
       return FactDocument.HttpReceiverKind.SUPPORTED;
     return FactDocument.HttpReceiverKind.UNKNOWN;
+  }
+
+  /**
+   * A java.util type whose type arguments failed to resolve (Map<String, Cookie> without the
+   * servlet jar) is still no HTTP client: its raw type alone decides.
+   */
+  private static boolean jdkCollection(com.github.javaparser.ast.type.Type declaredType) {
+    if (!declaredType.isClassOrInterfaceType()) return false;
+    var type = declaredType.asClassOrInterfaceType();
+    if (type.getScope().isPresent()) return type.getScope().get().asString().equals("java.util");
+    String raw = type.getNameAsString();
+    var unit = declaredType.findCompilationUnit();
+    if (unit.isEmpty()) return false;
+    var imports = unit.get().getImports();
+    if (imports.stream()
+        .anyMatch(i -> !i.isStatic() && !i.isAsterisk() && i.getName().getIdentifier().equals(raw)))
+      return imports.stream()
+          .anyMatch(i -> !i.isStatic() && !i.isAsterisk() && i.getNameAsString().equals("java.util." + raw));
+    // Like the Spring rule: a sole java.util wildcard is provenance; competing wildcards are ambiguous.
+    var wildcards = imports.stream().filter(i -> !i.isStatic() && i.isAsterisk()).toList();
+    return wildcards.size() == 1 && wildcards.get(0).getNameAsString().equals("java.util");
   }
 
   private static FactDocument.HttpReceiverKind resolvedHttpType(

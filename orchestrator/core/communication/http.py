@@ -1284,12 +1284,15 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
     for request in java.requests:
         request_index[(request.file, request.first, request.column, request.kind)].append(request)
     declared_identities = {(m.file, m.first, m.column) for m in java.client_methods}
+    # repository.delete(x) shares a name with RestTemplate.delete; a recorded data access wins.
+    accesses = {(a.file, a.line, a.column) for a in java.data_access}
     coverage = [
         issue
         for issue in rest.coverage
         if issue.call_name is None
         or receiver(issue.file, issue.line, issue.column, issue.call_name)
         is not HttpReceiverKind.OTHER
+        and (issue.file, issue.line, issue.column) not in accesses
     ]
 
     clients = []
@@ -1326,7 +1329,10 @@ def with_java_facts(rest: RestExtraction, java: JavaFacts) -> RestExtraction:
             kind = receiver(
                 operation.file, operation.line, operation.column, operation.call_name or ""
             )
-            if kind is HttpReceiverKind.OTHER:
+            if kind is HttpReceiverKind.OTHER or (
+                kind is HttpReceiverKind.UNKNOWN
+                and (operation.file, operation.line, operation.column) in accesses
+            ):
                 continue
             operation = replace(operation, receiver=kind)
             if kind is HttpReceiverKind.UNKNOWN:
