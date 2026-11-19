@@ -183,14 +183,14 @@ final class HttpDeclarationExtractor {
     return false;
   }
 
-  private static String knownRepository(com.github.javaparser.ast.type.Type type) {
+  static String knownRepository(com.github.javaparser.ast.type.Type type) {
     if (!type.isClassOrInterfaceType()) return null;
     String spelling = type.asClassOrInterfaceType().getNameWithScope();
     return REPOSITORY_TYPES.stream()
         .filter(known -> ProgrammaticRequestFacts.qualified(spelling, known, type)).findFirst().orElse(null);
   }
 
-  private static boolean repositoryType(ClassOrInterfaceDeclaration cls, Set<String> seen) {
+  static boolean repositoryType(ClassOrInterfaceDeclaration cls, Set<String> seen) {
     String name = cls.getFullyQualifiedName().orElse(cls.getNameAsString());
     if (seen.size() >= 16 || !seen.add(name)) return false;
     if (cls.getAnnotations().stream().anyMatch(a -> AstValues.qualified(a).equals("org.springframework.stereotype.Repository")))

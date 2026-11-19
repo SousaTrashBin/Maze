@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -526,9 +527,12 @@ class JavaSourceMethod:
     parameter_count: int
     signature: str | None
     end_line: int = 0
-    # Resolved source callees ("declaring.Type#name/parameterCount") and declaring-type ancestors.
+    # Resolved source callees ("declaring.Type#name/parameterCount"), one per call site, and
+    # declaring-type ancestors.
     calls: tuple[str, ...] = ()
     supertypes: tuple[str, ...] = ()
+    loop_calls: tuple[str, ...] = ()  # the call sites of calls that sit inside a loop
+    statements: int = 0  # non-block statements in the body: the in-service work proxy
 
     @property
     def key(self) -> str:
@@ -537,7 +541,7 @@ class JavaSourceMethod:
     @classmethod
     def parse(cls, value: Any) -> JavaSourceMethod:
         keys = {"file", "line", "declaring_type", "name", "parameter_count", "signature"}
-        flow = {"end_line", "calls", "supertypes"}
+        flow = {"end_line", "calls", "supertypes", "loop_calls", "statements"}
         if (
             not isinstance(value, dict)
             or set(value) != keys | flow
@@ -556,8 +560,11 @@ class JavaSourceMethod:
             or any(
                 not isinstance(value[k], list)
                 or not all(isinstance(v, str) and v for v in value[k])
-                for k in ("calls", "supertypes")
+                for k in ("calls", "supertypes", "loop_calls")
             )
+            or Counter(value["loop_calls"]) - Counter(value["calls"])
+            or type(value["statements"]) is not int
+            or value["statements"] < 0
         ):
             raise ValueError("Invalid Java source method witness")
         return cls(
@@ -565,7 +572,19 @@ class JavaSourceMethod:
             end_line=value["end_line"],
             calls=tuple(value["calls"]),
             supertypes=tuple(value["supertypes"]),
+            loop_calls=tuple(value["loop_calls"]),
+            statements=value["statements"],
         )
+
+
+@dataclass(frozen=True, slots=True)
+class JavaDataAccess:
+    service: str
+    file: str
+    line: int
+    column: int
+    kind: str  # repository, panache, jdbc, mongo or jpa
+    receiver: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -594,3 +613,4 @@ class JavaFacts:
     grpc_calls: tuple[JavaGrpcCall, ...] = ()
     source_sizes: tuple[JavaSourceSize, ...] = ()
     grpc_bindings: tuple[JavaGrpcBinding, ...] = ()
+    data_access: tuple[JavaDataAccess, ...] = ()

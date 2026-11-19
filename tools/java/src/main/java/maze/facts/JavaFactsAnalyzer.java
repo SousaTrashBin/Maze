@@ -5,6 +5,7 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.stmt.Statement;
 import com.google.gson.GsonBuilder;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -68,12 +69,19 @@ public final class JavaFactsAnalyzer {
         } catch (RuntimeException unresolved) {
           // Unresolved parameter types retain method ownership without guessing a signature.
         }
+        List<String> calls = new ArrayList<>();
+        List<String> loopCalls = new ArrayList<>();
+        resolvedCalls(method, owner.get(), sourceMethodNames, calls, loopCalls);
+        int statements = method.getBody()
+            .map(body -> body.findAll(Statement.class, statement -> !statement.isBlockStmt()).size())
+            .orElse(0);
         facts.sourceMethods.add(new FactDocument.SourceMethod(
             file, AstValues.line(method), method.getEnd().map(end -> end.line).orElse(AstValues.line(method)),
             owner.get(), method.getNameAsString(), method.getParameters().size(), signature,
-            resolvedCalls(method, owner.get(), sourceMethodNames),
+            calls, loopCalls, statements,
             supertypes.computeIfAbsent(declaring, JavaFactsAnalyzer::ancestors)));
       }
+      DataAccessExtractor.extract(unit, file, facts, List.copyOf(units.values()));
       MessagingExtractor.messaging(unit, file, facts.messages);
       HttpDeclarationExtractor.extract(unit, file, facts, inputs, List.copyOf(units.values()));
       HttpCallExtractor.extract(unit, file, facts, List.copyOf(units.values()));
@@ -86,39 +94,44 @@ public final class JavaFactsAnalyzer {
   }
 
   /**
-   * Callees as "declaring.Type#name/argumentCount". Full resolution needs every argument type;
+   * Callees as "declaring.Type#name/argumentCount", one entry per call site in source order.
+   * Full resolution needs every argument type;
    * library types (e.g. Spring) are not solver inputs, so on failure the receiver's source type,
    * or the enclosing type for unqualified/this calls, names the callee by argument count.
    */
-  private static List<String> resolvedCalls(
-      MethodDeclaration method, String enclosing, Set<String> sourceNames) {
-    Set<String> calls = new java.util.TreeSet<>();
+  private static void resolvedCalls(
+      MethodDeclaration method, String enclosing, Set<String> sourceNames,
+      List<String> calls, List<String> loopCalls) {
     for (MethodCallExpr call : method.findAll(MethodCallExpr.class)) {
       if (!sourceNames.contains(call.getNameAsString())) continue;
-      try {
-        var resolved = call.resolve();
-        calls.add(resolved.declaringType().getQualifiedName() + "#" + resolved.getName() + "/"
-            + resolved.getNumberOfParams());
-        continue;
-      } catch (RuntimeException unresolved) {
-        // Fall back to the receiver type below.
-      }
-      String type = null;
-      var scope = call.getScope();
-      if (scope.isEmpty() || scope.get().isThisExpr()) {
-        type = enclosing;
-      } else {
-        try {
-          var receiver = scope.get().calculateResolvedType();
-          if (receiver.isReferenceType()) type = receiver.asReferenceType().getQualifiedName();
-        } catch (RuntimeException unresolved) {
-          // Unknown receivers leave the edge out; callers treat missing edges as unknown flow.
-        }
-      }
-      if (type != null)
-        calls.add(type + "#" + call.getNameAsString() + "/" + call.getArguments().size());
+      String callee = callee(call, enclosing);
+      if (callee == null) continue;
+      calls.add(callee);
+      if (HttpCallExtractor.inLoop(call)) loopCalls.add(callee);
     }
-    return new ArrayList<>(calls);
+  }
+
+  private static String callee(MethodCallExpr call, String enclosing) {
+    try {
+      var resolved = call.resolve();
+      return resolved.declaringType().getQualifiedName() + "#" + resolved.getName() + "/"
+          + resolved.getNumberOfParams();
+    } catch (RuntimeException unresolved) {
+      // Fall back to the receiver type below.
+    }
+    String type = null;
+    var scope = call.getScope();
+    if (scope.isEmpty() || scope.get().isThisExpr()) {
+      type = enclosing;
+    } else {
+      try {
+        var receiver = scope.get().calculateResolvedType();
+        if (receiver.isReferenceType()) type = receiver.asReferenceType().getQualifiedName();
+      } catch (RuntimeException unresolved) {
+        // Unknown receivers leave the edge out; callers treat missing edges as unknown flow.
+      }
+    }
+    return type == null ? null : type + "#" + call.getNameAsString() + "/" + call.getArguments().size();
   }
 
   /** Qualified ancestors of a declared type, for interface/superclass dispatch. */
