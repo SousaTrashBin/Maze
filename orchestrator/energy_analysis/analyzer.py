@@ -21,6 +21,7 @@ from orchestrator.core.energy.profile import (
     rises,
     unprofiled_services,
 )
+from orchestrator.core.energy.remote import remote_calls
 from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
@@ -37,7 +38,8 @@ def candidate_flow(model: ApplicationModel) -> FlowFacts:
     endpoints = energy_endpoints(
         model.services, model.java, model.provider_endpoints, model.contracts, model.configuration
     )
-    return FlowFacts(model.services, model.java, model.rest, endpoints)
+    remote = remote_calls(model.services, model.java, model.configuration, model.source_files)
+    return FlowFacts(model.services, model.java, model.rest, endpoints, remote=remote)
 
 
 def _deltas(before: Demand, after: Demand) -> dict[str, Counter[int]]:

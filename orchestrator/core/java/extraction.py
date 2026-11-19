@@ -25,6 +25,8 @@ from orchestrator.core.java.models import (
     JavaDataAccess,
     JavaDto,
     JavaEndpoint,
+    JavaEnergyMessage,
+    JavaEnergyRpc,
     JavaExternalImplementation,
     JavaFacts,
     JavaGrpcBinding,
@@ -132,6 +134,9 @@ async def _extract_java(
     data_access: list[JavaDataAccess] = []
     views: list[JavaEndpoint] = []
     implementations: list[JavaExternalImplementation] = []
+    iterations: list[JavaLoopCall] = []
+    energy_messages: list[JavaEnergyMessage] = []
+    energy_rpc: list[JavaEnergyRpc] = []
     source_sizes: list[JavaSourceSize] = []
     coverage: list[CoverageIssue] = []
     controllers: list[JavaController] = []
@@ -195,6 +200,9 @@ async def _extract_java(
         source_sizes.extend(facts.source_sizes)
         views.extend(facts.view_endpoints)
         implementations.extend(facts.external_implementations)
+        iterations.extend(facts.iterations)
+        energy_messages.extend(facts.energy_messages)
+        energy_rpc.extend(facts.energy_rpc)
     if cache is None or cache.target != target or cache.captured_hashes is None:
         verify_inputs(target, inputs, services)
     return JavaFacts(
@@ -218,6 +226,9 @@ async def _extract_java(
         tuple(data_access),
         tuple(views),
         tuple(implementations),
+        tuple(iterations),
+        tuple(energy_messages),
+        tuple(energy_rpc),
     )
 
 

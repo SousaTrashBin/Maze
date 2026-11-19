@@ -6,6 +6,7 @@ import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
@@ -60,6 +61,8 @@ final class DataAccessExtractor {
   // Raw JDBC: only statement executions reach the database; setters and prepare calls do not.
   private static final Set<String> JDBC_STATEMENTS = Set.of(
       "java.sql.Statement", "java.sql.PreparedStatement", "java.sql.CallableStatement");
+
+  private static final Set<String> JDBC_FACTORIES = Set.of("prepareStatement", "prepareCall", "createStatement");
 
   private record Receiver(String kind, String type) {}
 
@@ -116,6 +119,11 @@ final class DataAccessExtractor {
       declaration = field.getVariable(0);
     if (declaration instanceof VariableDeclarationExpr local && local.getVariables().size() == 1)
       declaration = local.getVariable(0);
+    if (call.getNameAsString().startsWith("execute") && declaration instanceof VariableDeclarator variable
+        && variable.getInitializer().filter(Expression::isMethodCallExpr)
+            .map(i -> JDBC_FACTORIES.contains(i.asMethodCallExpr().getNameAsString())).orElse(false))
+      // conn.prepareStatement(...) is java.sql even when the connection's type cannot load.
+      return new Receiver("jdbc", "java.sql.Statement");
     Type declared = declaration instanceof VariableDeclarator variable ? variable.getType()
         : declaration instanceof Parameter parameter ? parameter.getType() : null;
     if (declared == null || !declared.isClassOrInterfaceType()) return null;

@@ -16,6 +16,8 @@ from orchestrator.core.java.models import (
     JavaDataAccess,
     JavaDto,
     JavaEndpoint,
+    JavaEnergyMessage,
+    JavaEnergyRpc,
     JavaExternalImplementation,
     JavaFacts,
     JavaField,
@@ -170,6 +172,86 @@ def _decode_external_implementations(
                 )
             )
     return tuple(found)
+
+
+def _decode_energy_remote(
+    data: dict[str, Any],
+    target: Path,
+    directory: Path,
+    service: Service,
+    services: tuple[Service, ...],
+) -> tuple[tuple[JavaEnergyMessage, ...], tuple[JavaEnergyRpc, ...]]:
+    messages, rpc = [], []
+    for key in ("energy_messages", "energy_rpc"):
+        rows = data.get(key, [])
+        if not isinstance(rows, list):
+            raise ScanError("JavaParser returned invalid energy remote facts")
+        for row in rows:
+            base = {"file", "line", "column", "role"}
+            valid = (
+                isinstance(row, dict)
+                and base <= set(row)
+                and isinstance(row["file"], str)
+                and all(type(row[k]) is int and row[k] >= 1 for k in ("line", "column"))
+            )
+            if valid and key == "energy_messages":
+                valid = (
+                    set(row) == base | {"kind", "names"}
+                    and row["role"] in {"send", "receive"}
+                    and row["kind"] in {"kafka", "smallrye"}
+                    and isinstance(row["names"], list)
+                    and all(isinstance(n, str) and n for n in row["names"])
+                )
+            elif valid:
+                valid = (
+                    set(row) == base | {"service", "method", "methods"}
+                    and row["role"] in {"client", "provider"}
+                    and isinstance(row["service"], str)
+                    and bool(row["service"])
+                    and isinstance(row["method"], str)
+                    and isinstance(row["methods"], list)
+                    and all(
+                        isinstance(m, dict)
+                        and set(m) == {"name", "line"}
+                        and isinstance(m["name"], str)
+                        and type(m["line"]) is int
+                        for m in row["methods"]
+                    )
+                )
+            if not valid:
+                raise ScanError("JavaParser returned invalid energy remote facts")
+            path = (directory / row["file"]).resolve()
+            if not path.is_relative_to(target) or not path.is_file():
+                raise ScanError("Java energy remote fact escapes source")
+            relative = path.relative_to(target).as_posix()
+            if owner(relative, services) != service.name:
+                continue
+            if key == "energy_messages":
+                messages.append(
+                    JavaEnergyMessage(
+                        service.name,
+                        relative,
+                        row["line"],
+                        row["column"],
+                        row["role"],
+                        row["kind"],
+                        tuple(row["names"]),
+                    )
+                )
+            else:
+                rpc.append(
+                    JavaEnergyRpc(
+                        service.name,
+                        relative,
+                        row["line"],
+                        row["column"],
+                        row["role"],
+                        row["service"],
+                        row["method"],
+                        tuple((m["name"], m["line"]) for m in row["methods"]),
+                    )
+                )
+    return tuple(messages), tuple(rpc)
 
 
 def _decode_http_calls(
@@ -578,14 +660,20 @@ def _decode_structure(
     tuple[JavaLoopCall, ...],
     tuple[JavaPayload, ...],
     tuple[JavaEndpoint, ...],
+    tuple[JavaLoopCall, ...],
 ]:
     controllers: list[JavaController] = []
     endpoints: list[JavaEndpoint] = []
     views: list[JavaEndpoint] = []
-    data = {**data, "view_endpoints": data.get("view_endpoints", [])}
+    iterations: list[JavaLoopCall] = []
+    data = {
+        **data,
+        "view_endpoints": data.get("view_endpoints", []),
+        "iterations": data.get("iterations", []),
+    }
     loops: list[JavaLoopCall] = []
     payloads: list[JavaPayload] = []
-    for key in ("controllers", "endpoints", "view_endpoints", "loops", "payloads"):
+    for key in ("controllers", "endpoints", "view_endpoints", "loops", "iterations", "payloads"):
         if not isinstance(data.get(key), list):
             raise ScanError("JavaParser returned invalid structural facts")
         for row in data[key]:
@@ -670,14 +758,14 @@ def _decode_structure(
                     (endpoints if key == "endpoints" else views).append(endpoint)
                 except (TypeError, ValueError) as exc:
                     raise ScanError("JavaParser returned invalid endpoint") from exc
-            elif key == "loops":
+            elif key in ("loops", "iterations"):
                 if (
                     not isinstance(row.get("name"), str)
                     or type(row.get("column")) is not int
                     or row["column"] < 1
                 ):
                     raise ScanError("JavaParser returned invalid loop call")
-                loops.append(
+                (loops if key == "loops" else iterations).append(
                     JavaLoopCall(service.name, relative, row["line"], row["name"], row["column"])
                 )
             else:
@@ -701,7 +789,14 @@ def _decode_structure(
                         row["json"],
                     )
                 )
-    return tuple(controllers), tuple(endpoints), tuple(loops), tuple(payloads), tuple(views)
+    return (
+        tuple(controllers),
+        tuple(endpoints),
+        tuple(loops),
+        tuple(payloads),
+        tuple(views),
+        tuple(iterations),
+    )
 
 
 def _decode_messages(
@@ -973,7 +1068,7 @@ def decode_java(
     clients, client_methods, coverage, customizations = _decode_capabilities(
         data, target, directory, service, services
     )
-    controllers, endpoints, loops, payloads, views = _decode_structure(
+    controllers, endpoints, loops, payloads, views, iterations = _decode_structure(
         data, target, directory, service, services, serializer
     )
     messages = _decode_messages(data, target, directory, service, services)
@@ -1003,4 +1098,6 @@ def decode_java(
         _decode_data_access(data, target, directory, service, services),
         views,
         _decode_external_implementations(data, target, directory, service, services),
+        iterations,
+        *_decode_energy_remote(data, target, directory, service, services),
     )

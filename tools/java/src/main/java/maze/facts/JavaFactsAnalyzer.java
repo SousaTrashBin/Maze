@@ -79,7 +79,8 @@ public final class JavaFactsAnalyzer {
             file, AstValues.line(method), method.getEnd().map(end -> end.line).orElse(AstValues.line(method)),
             owner.get(), method.getNameAsString(), method.getParameters().size(), signature,
             calls, loopCalls, statements,
-            supertypes.computeIfAbsent(declaring, JavaFactsAnalyzer::ancestors)));
+            supertypes.computeIfAbsent(declaring, JavaFactsAnalyzer::ancestors),
+            method.getAnnotations().stream().anyMatch(a -> a.getName().getIdentifier().equals("ModelAttribute"))));
       }
       DataAccessExtractor.extract(unit, file, facts, List.copyOf(units.values()));
       MessagingExtractor.messaging(unit, file, facts.messages);
@@ -89,6 +90,7 @@ public final class JavaFactsAnalyzer {
       GrpcCallExtractor.extract(unit, file, facts, sourceClasses);
       GrpcBindingExtractor.extract(unit, file, facts, sourceClasses);
       ExternalImplementationExtractor.extract(unit, file, facts, sourceClasses);
+      EnergyRemoteExtractor.extract(unit, file, facts, List.copyOf(units.values()));
       DtoExtractor.extract(unit, file, facts);
     }
     return facts;
@@ -108,7 +110,8 @@ public final class JavaFactsAnalyzer {
       String callee = callee(call, enclosing);
       if (callee == null) continue;
       calls.add(callee);
-      if (HttpCallExtractor.inLoop(call)) loopCalls.add(callee);
+      // loop_calls feed only the energy profile, so iterating lambdas count as loops here.
+      if (HttpCallExtractor.inLoop(call) || HttpCallExtractor.inIteration(call)) loopCalls.add(callee);
     }
   }
 
