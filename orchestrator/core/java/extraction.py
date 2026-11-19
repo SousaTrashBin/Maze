@@ -25,6 +25,7 @@ from orchestrator.core.java.models import (
     JavaDataAccess,
     JavaDto,
     JavaEndpoint,
+    JavaExternalImplementation,
     JavaFacts,
     JavaGrpcBinding,
     JavaGrpcCall,
@@ -129,6 +130,8 @@ async def _extract_java(
     grpc_calls: list[JavaGrpcCall] = []
     grpc_bindings: list[JavaGrpcBinding] = []
     data_access: list[JavaDataAccess] = []
+    views: list[JavaEndpoint] = []
+    implementations: list[JavaExternalImplementation] = []
     source_sizes: list[JavaSourceSize] = []
     coverage: list[CoverageIssue] = []
     controllers: list[JavaController] = []
@@ -190,6 +193,8 @@ async def _extract_java(
         grpc_bindings.extend(facts.grpc_bindings)
         data_access.extend(facts.data_access)
         source_sizes.extend(facts.source_sizes)
+        views.extend(facts.view_endpoints)
+        implementations.extend(facts.external_implementations)
     if cache is None or cache.target != target or cache.captured_hashes is None:
         verify_inputs(target, inputs, services)
     return JavaFacts(
@@ -211,6 +216,8 @@ async def _extract_java(
         tuple(source_sizes),
         tuple(grpc_bindings),
         tuple(data_access),
+        tuple(views),
+        tuple(implementations),
     )
 
 

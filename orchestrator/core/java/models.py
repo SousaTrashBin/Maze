@@ -588,6 +588,18 @@ class JavaDataAccess:
 
 
 @dataclass(frozen=True, slots=True)
+class JavaExternalImplementation:
+    """A source class implementing interfaces absent from source, with its method names/lines."""
+
+    service: str
+    file: str
+    line: int
+    type: str
+    interfaces: tuple[str, ...]
+    methods: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class JavaSourceSize:
     file: str
     code_lines: int | None
@@ -614,3 +626,6 @@ class JavaFacts:
     source_sizes: tuple[JavaSourceSize, ...] = ()
     grpc_bindings: tuple[JavaGrpcBinding, ...] = ()
     data_access: tuple[JavaDataAccess, ...] = ()
+    # Spring MVC view handlers; only the energy profile uses them, never contract checks.
+    view_endpoints: tuple[JavaEndpoint, ...] = ()
+    external_implementations: tuple[JavaExternalImplementation, ...] = ()

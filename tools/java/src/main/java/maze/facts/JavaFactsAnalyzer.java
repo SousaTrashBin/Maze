@@ -88,6 +88,7 @@ public final class JavaFactsAnalyzer {
       HttpServiceInterfaceExtractor.extract(unit, file, facts);
       GrpcCallExtractor.extract(unit, file, facts, sourceClasses);
       GrpcBindingExtractor.extract(unit, file, facts, sourceClasses);
+      ExternalImplementationExtractor.extract(unit, file, facts, sourceClasses);
       DtoExtractor.extract(unit, file, facts);
     }
     return facts;

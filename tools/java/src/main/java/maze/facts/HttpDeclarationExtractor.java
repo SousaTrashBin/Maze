@@ -49,7 +49,17 @@ final class HttpDeclarationExtractor {
   private static final Set<String> REPOSITORY_TYPES = Set.of(
       "org.springframework.data.repository.Repository", "org.springframework.data.repository.CrudRepository",
       "org.springframework.data.repository.ListCrudRepository", "org.springframework.data.repository.PagingAndSortingRepository",
-      "org.springframework.data.jpa.repository.JpaRepository");
+      "org.springframework.data.jpa.repository.JpaRepository",
+      "org.springframework.data.repository.ListPagingAndSortingRepository",
+      "org.springframework.data.repository.reactive.ReactiveCrudRepository",
+      "org.springframework.data.repository.reactive.ReactiveSortingRepository",
+      "org.springframework.data.mongodb.repository.MongoRepository",
+      "org.springframework.data.mongodb.repository.ReactiveMongoRepository",
+      "org.springframework.data.r2dbc.repository.R2dbcRepository",
+      "org.springframework.data.neo4j.repository.Neo4jRepository",
+      "org.springframework.data.neo4j.repository.GraphRepository",
+      "org.springframework.data.cassandra.repository.CassandraRepository",
+      "org.springframework.data.elasticsearch.repository.ElasticsearchRepository");
   private static final Set<String> UNSUPPORTED_HTTP_PACKAGES =
       Set.of(
           "io.micronaut",
@@ -102,7 +112,6 @@ final class HttpDeclarationExtractor {
                 || method.getAnnotations().stream().anyMatch(a -> simple(a).equals("ResponseBody"))
                 || method.getType().getAnnotations().stream()
                     .anyMatch(a -> simple(a).equals("ResponseBody"));
-        if (!api) continue;
         var suffixes = paths(method.getAnnotations());
         List<String> routes = new ArrayList<>();
         boolean unresolved = ProviderResponseFacts.unresolvedPaths(prefixes)
@@ -117,7 +126,7 @@ final class HttpDeclarationExtractor {
               routes.add("/" + joined.replaceFirst("^/", ""));
             }
         var methods = ProviderResponseFacts.methods(cls, method);
-        facts.endpoints.add(
+        (api ? facts.endpoints : facts.viewEndpoints).add(
             new FactDocument.Endpoint(
                 file,
                 line(method),

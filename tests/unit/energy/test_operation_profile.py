@@ -177,9 +177,10 @@ class OperationDeltaTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("data accesses +1", b)
         self.assertNotRegex(b, r"(?i)joule|\bJ\b|watt")
         # A service with no provider endpoint has no profile, so it is a gap, not zero work.
-        self.assertEqual(
-            [c.detail for c in result.coverage],
-            ["d: no source provider endpoint; requests it handles are not profiled"],
+        # No profiled call reaches d, so its missing endpoints are a note, not a gap.
+        self.assertEqual(result.coverage, ())
+        self.assertIn(
+            "1 services have no source endpoints and receive no profiled call: d.", result.notes
         )
         reverse = await OperationDeltaValidator().validate(
             replace(model, java=baseline.java, baseline_flow=candidate)
@@ -187,3 +188,31 @@ class OperationDeltaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({v.severity for v in reverse.violations}, {Severity.INFO})
         skipped = await OperationDeltaValidator().validate(replace(model, baseline_flow=None))
         self.assertIn("baseline", skipped.skipped_reason or "")
+
+
+class RouteSpecificityTests(unittest.TestCase):
+    def test_unknown_segments_prefer_variable_routes_and_literals_prefer_literal_routes(self):
+        from orchestrator.core.communication.operation_flow import OperationFlow
+
+        services = (Service("a", "a"), Service("b", "b"))
+        routes = (
+            endpoint("b", "Controller", 2, "/contacts/{id}"),
+            endpoint("b", "Controller", 8, "/contacts/welcome"),
+        )
+        flow = OperationFlow(FlowFacts(services, JavaFacts(), RestExtraction(()), routes))
+
+        def lines(path: str) -> list[int]:
+            operation = RestOperation("a", "b", "a/Svc.java", 1, "GET", path)
+            return [e.line for e in flow.matching_endpoints("b", operation)]
+
+        # An unknown id is not assumed to equal "welcome"; a literal call picks the literal route.
+        self.assertEqual(lines("/contacts/{maze_dynamic}"), [2])
+        self.assertEqual(lines("/contacts/welcome"), [8])
+        self.assertEqual(lines("/contacts/42"), [2])
+        # Only literal routes match an unknown segment: all stay candidates, an honest ambiguity.
+        literal = (
+            endpoint("b", "Controller", 2, "/order/tickets"),
+            endpoint("b", "Controller", 8, "/order/admin"),
+        )
+        flow = OperationFlow(FlowFacts(services, JavaFacts(), RestExtraction(()), literal))
+        self.assertEqual(lines("/order/{maze_dynamic}"), [2, 8])

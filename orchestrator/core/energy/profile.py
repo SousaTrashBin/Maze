@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.communication.operation_flow import FlowFacts, OperationFlow, path_matches
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.evidence import EvidenceOrigin
 from orchestrator.core.java.models import JavaEndpoint, JavaSourceMethod
 
 # Degree of n -> coefficient; {0: 2, 1: 1} is 2 + n.
@@ -89,6 +90,8 @@ class _Walk:
         for operation in facts.rest.operations:
             if method := flow.enclosing(operation.source, operation.file, operation.line):
                 self.operations[operation.source, method.key].append(operation)
+        # Every (service, method) any profile visited, for inventory audits.
+        self.reached: set[tuple[str, str]] = set()
         self.accesses: dict[tuple[str, str], list[tuple[str, int, int]]] = defaultdict(list)
         for access in facts.java.data_access:
             if method := flow.enclosing(access.service, access.file, access.line):
@@ -113,7 +116,10 @@ class _Walk:
         self.budget = VISIT_BUDGET
         self.demand[service].requests[f"{verb} {path}"] += ONE
         handler = self.flow.handler(service, endpoint)
-        if handler is None:
+        if endpoint.origin is EvidenceOrigin.FRAMEWORK_CONVENTION:
+            # Spring Data REST serves the request from the repository itself: one data access.
+            self.demand[service].data_accesses.update(ONE)
+        elif handler is None:
             self._gap(
                 CoverageReason.UNSUPPORTED_SOURCE,
                 endpoint.file,
@@ -171,6 +177,7 @@ class _Walk:
                     f"profile stopped after {VISIT_BUDGET} method visits",
                 )
             return
+        self.reached.add((service, method.key))
         demand = self.demand[service]
         demand.work.update(times(multiplicity, Counter({0: method.statements})))
         looped = Counter(method.loop_calls)
@@ -228,6 +235,10 @@ class _Walk:
 
 def operation_profiles(facts: FlowFacts) -> dict[tuple[str, str, str], OperationProfile]:
     """One profile per (service, HTTP method, declared path) of every provider endpoint."""
+    return _profiles(facts)[1]
+
+
+def _profiles(facts: FlowFacts) -> tuple[_Walk, dict[tuple[str, str, str], OperationProfile]]:
     walk = _Walk(OperationFlow(facts), facts)
     profiles: dict[tuple[str, str, str], OperationProfile] = {}
     for endpoint in facts.provider_endpoints:
@@ -236,7 +247,59 @@ def operation_profiles(facts: FlowFacts) -> dict[tuple[str, str, str], Operation
                 if (endpoint.service, verb, path) not in profiles:
                     profile = walk.profile(endpoint.service, endpoint, verb, path)
                     profiles[profile.entry] = profile
-    return profiles
+    return walk, profiles
+
+
+def inventory(facts: FlowFacts) -> dict[str, dict]:
+    """Per service: profiled endpoints, data-access and HTTP call sites, and what profiles reach.
+
+    Audits compare this with an independent scan of the source to find what extraction misses.
+    """
+    walk, profiles = _profiles(facts)
+    services: dict[str, dict] = {
+        s.name: {"root": str(s.root), "endpoints": [], "data_access": [], "http_calls": []}
+        for s in facts.services
+    }
+
+    def entry(service: str) -> dict:
+        return services.setdefault(
+            service, {"root": "", "endpoints": [], "data_access": [], "http_calls": []}
+        )
+
+    for profile in profiles.values():
+        statements = sum(sum(d.work.values()) for d in profile.demand.values())
+        accesses = sum(sum(d.data_accesses.values()) for d in profile.demand.values())
+        entry(profile.service)["endpoints"].append(
+            {
+                "method": profile.method,
+                "path": profile.path,
+                "file": profile.file,
+                "line": profile.line,
+                "empty": not (statements or accesses),
+                "gaps": len(profile.coverage),
+            }
+        )
+    for access in facts.java.data_access:
+        method = walk.flow.enclosing(access.service, access.file, access.line)
+        entry(access.service)["data_access"].append(
+            {
+                "file": access.file,
+                "line": access.line,
+                "kind": access.kind,
+                "reached": method is not None and (access.service, method.key) in walk.reached,
+            }
+        )
+    for operation in facts.rest.operations:
+        entry(operation.source)["http_calls"].append(
+            {
+                "file": operation.file,
+                "line": operation.line,
+                "method": operation.method,
+                "call": operation.call_name or "",
+                "destination": operation.destination or "",
+            }
+        )
+    return services
 
 
 def unprofiled_services(facts: FlowFacts) -> tuple[CoverageIssue, ...]:

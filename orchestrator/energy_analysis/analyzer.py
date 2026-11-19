@@ -12,6 +12,7 @@ from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.core.analysis.checks import EnergyCheckId
 from orchestrator.core.application import ApplicationModel
 from orchestrator.core.communication.operation_flow import FlowFacts
+from orchestrator.core.energy.endpoints import energy_endpoints
 from orchestrator.core.energy.profile import (
     Demand,
     minus,
@@ -33,7 +34,10 @@ NOTE = (
 
 def candidate_flow(model: ApplicationModel) -> FlowFacts:
     # Baseline facts carry no topology calls, so the candidate omits them for a like comparison.
-    return FlowFacts(model.services, model.java, model.rest, model.provider_endpoints)
+    endpoints = energy_endpoints(
+        model.services, model.java, model.provider_endpoints, model.contracts, model.configuration
+    )
+    return FlowFacts(model.services, model.java, model.rest, endpoints)
 
 
 def _deltas(before: Demand, after: Demand) -> dict[str, Counter[int]]:
@@ -69,7 +73,10 @@ class OperationDeltaValidator(BaseValidator):
         flows = (model.baseline_flow, candidate_flow(model))
         before, after = (operation_profiles(flow) for flow in flows)
         violations = []
-        coverage = dict.fromkeys(issue for flow in flows for issue in unprofiled_services(flow))
+        # A service without source endpoints only matters when a profiled call reaches it; the
+        # walk records that as an unresolved handler. The rest are counted in a note.
+        coverage: dict = {}
+        unprofiled = sorted({i.file for flow in flows for i in unprofiled_services(flow)})
         for entry in sorted(before.keys() & after.keys()):
             old, new = before[entry], after[entry]
             coverage.update(dict.fromkeys((*old.coverage, *new.coverage)))
@@ -107,6 +114,12 @@ class OperationDeltaValidator(BaseValidator):
         added = sorted(after.keys() - before.keys())
         removed = sorted(before.keys() - after.keys())
         notes = [NOTE]
+        if unprofiled:
+            notes.append(
+                f"{len(unprofiled)} services have no source endpoints and receive no profiled call: "
+                + ", ".join(unprofiled)
+                + "."
+            )
         if added or removed:
             notes.append(
                 f"Entry endpoints without a counterpart: {len(added)} added, {len(removed)} removed; "

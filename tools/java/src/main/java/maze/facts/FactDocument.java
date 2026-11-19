@@ -10,6 +10,18 @@ final class FactDocument {
   final List<Response> responses = new ArrayList<>();
   final List<Controller> controllers = new ArrayList<>();
   final List<Endpoint> endpoints = new ArrayList<>();
+
+  // Spring MVC view handlers: requests that do work but return no API body; energy only.
+  @SerializedName("view_endpoints")
+  final List<Endpoint> viewEndpoints = new ArrayList<>();
+
+  @SerializedName("external_implementations")
+  final List<ExternalImplementation> externalImplementations = new ArrayList<>();
+
+  record NamedLine(String name, int line) {}
+
+  record ExternalImplementation(String file, int line, String type, List<String> interfaces,
+      List<NamedLine> methods) {}
   final List<LoopCall> loops = new ArrayList<>();
   final List<Message> messages = new ArrayList<>();
   final List<Payload> payloads = new ArrayList<>();
