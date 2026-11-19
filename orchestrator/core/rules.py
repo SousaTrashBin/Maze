@@ -41,6 +41,11 @@ class RuleId(StrEnum):
     SERVICE_INTIMACY = "maze:service-intimacy-review"
     MANUAL_CONFIGURATION = "maze:manual-configuration-review"
     MULTIPLE_INSTANCES_PER_HOST = "maze:multiple-instances-per-host-review"
+    NO_HEALTH_CHECK = "maze:no-health-check-review"
+    LOCAL_LOGGING = "maze:local-logging-review"
+    INSUFFICIENT_MONITORING = "maze:insufficient-monitoring-review"
+    TIMEOUTS = "maze:timeouts-review"
+    MICROSERVICE_GREEDY = "maze:microservice-greedy-review"
     PROTO_SYNTAX = "maze:protobuf-syntax-declared"
     PROTO_PACKAGE = "maze:protobuf-package-declared"
     PROTO_JAVA_PACKAGE = "maze:protobuf-java-package-declared"
@@ -58,6 +63,31 @@ class RuleDefinition:
 
 
 RULES: dict[str, RuleDefinition] = {
+    RuleId.NO_HEALTH_CHECK: RuleDefinition(
+        "Service health checking should be reviewed",
+        "Review how the service's health is checked; an external platform probe may exist.",
+        40,
+    ),
+    RuleId.LOCAL_LOGGING: RuleDefinition(
+        "Log aggregation should be reviewed",
+        "Review where the service's logs go; platform log collection may exist outside the repository.",
+        40,
+    ),
+    RuleId.INSUFFICIENT_MONITORING: RuleDefinition(
+        "Service monitoring should be reviewed",
+        "Review how the service's metrics or traces are collected; agents may be attached outside the build.",
+        40,
+    ),
+    RuleId.TIMEOUTS: RuleDefinition(
+        "Fixed timeout values should be reviewed",
+        "Review whether fixed timeouts are tuned and bounded by a circuit breaker or fallback.",
+        40,
+    ),
+    RuleId.MICROSERVICE_GREEDY: RuleDefinition(
+        "Undersized service should be reviewed",
+        "Review whether this small service could be merged into a related one.",
+        40,
+    ),
     RuleId.ESB_USAGE: RuleDefinition(
         "Possible ESB-style hub should be reviewed",
         "Review whether this service relays calls for nearly all others; source edges do not show runtime traffic.",

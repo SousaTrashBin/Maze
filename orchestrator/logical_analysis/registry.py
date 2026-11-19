@@ -26,9 +26,14 @@ from orchestrator.logical_analysis.graph.hublike_dependency import (
 from orchestrator.logical_analysis.graph.message_chains import MessageChainsValidator
 from orchestrator.logical_analysis.infrastructure.catalog_smells import (
     EsbUsageValidator,
+    InsufficientMonitoringValidator,
+    LocalLoggingValidator,
     ManualConfigurationValidator,
+    MicroserviceGreedyValidator,
     MultipleInstancesPerHostValidator,
+    NoHealthCheckValidator,
     ServiceIntimacyValidator,
+    TimeoutsValidator,
     TooManyStandardsValidator,
     WrongCutsValidator,
 )
@@ -85,6 +90,11 @@ def build_validators(
         ServiceIntimacyValidator(),
         ManualConfigurationValidator(),
         MultipleInstancesPerHostValidator(),
+        NoHealthCheckValidator(),
+        LocalLoggingValidator(),
+        InsufficientMonitoringValidator(),
+        TimeoutsValidator(),
+        MicroserviceGreedyValidator(),
     ]
     validators.extend(
         (

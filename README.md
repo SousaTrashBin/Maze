@@ -81,19 +81,19 @@ for every input and output.
 
 ## What it checks
 
-All 28 checks run on every scan. **Core** checks can block a change; **supporting** checks are
+All 33 checks run on every scan. **Core** checks can block a change; **supporting** checks are
 review warnings and never block on their own.
 
 | Area | Core checks | Supporting checks |
 | --- | --- | --- |
 | Contracts | REST compatibility, OpenAPI diff against a baseline, gRPC compatibility, provider spec drift, API versioning | OpenAPI tooling, protobuf declarations, JSON validation, controller layering |
 | Communication graph | Cyclic dependencies, message chains, hub-like services, chatty calls | ESB usage |
-| Infrastructure | Hard-coded endpoints, shared persistence, shared libraries, client resilience | CI, gateway, health and observability declarations; service size; too many standards; wrong cuts; service intimacy; manual configuration; multiple instances per host |
+| Infrastructure | Hard-coded endpoints, shared persistence, shared libraries, client resilience | CI, gateway, health and observability declarations; service size; too many standards; wrong cuts; service intimacy; manual configuration; multiple instances per host; no health check; local logging; insufficient monitoring; timeouts; microservice greedy |
 
 Together they cover the smell catalogs of [MSANose](https://doi.org/10.3390/app10217800) and
-[MARS](https://doi.org/10.1016/j.jss.2023.111755). Some are approximations: CI, gateway, health
-and monitoring smells are checked as declaration reviews, and service size uses MAZE's own
-measurement. Every finding shows the thresholds it used. Findings are bounded static
+[MARS](https://doi.org/10.1016/j.jss.2023.111755). Some are approximations: health, logging,
+monitoring and circuit-breaker presence are read from declared dependencies and deployment
+files, and service size uses MAZE's own measurement. Every finding shows the thresholds it used. Findings are bounded static
 observations, not proof of runtime behavior.
 
 **Inputs MAZE understands:** Java (Spring Boot, Quarkus) and Python HTTP clients; OpenAPI 3 and

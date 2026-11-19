@@ -624,6 +624,11 @@ class ExplanationWordingTests(unittest.TestCase):
             LogicalCheckId.SERVICE_INTIMACY: "datasource declarations",
             LogicalCheckId.MANUAL_CONFIGURATION: "Platform-level configuration",
             LogicalCheckId.MULTIPLE_INSTANCES_PER_HOST: "outside the repository",
+            LogicalCheckId.NO_HEALTH_CHECK: "configured outside the repository",
+            LogicalCheckId.LOCAL_LOGGING: "Platform log collection",
+            LogicalCheckId.INSUFFICIENT_MONITORING: "Agents attached",
+            LogicalCheckId.TIMEOUTS: "Only literal values",
+            LogicalCheckId.MICROSERVICE_GREEDY: "business domain",
         }
         self.assertEqual(set(limits), set(LogicalCheckId))
         for check, limit in limits.items():
