@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from orchestrator.core.communication.http import RestOperation
 from orchestrator.core.communication.operation_flow import FlowFacts, OperationFlow, path_matches
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
+from orchestrator.core.energy.remote import RemoteCall
 from orchestrator.core.evidence import EvidenceOrigin
 from orchestrator.core.java.models import JavaEndpoint, JavaSourceMethod
 
@@ -92,6 +93,10 @@ class _Walk:
         for operation in facts.rest.operations:
             if method := flow.enclosing(operation.source, operation.file, operation.line):
                 self.operations[operation.source, method.key].append(operation)
+        self.remote: dict[tuple[str, str], list[RemoteCall]] = defaultdict(list)
+        for call in facts.remote:
+            if method := flow.enclosing(call.source, call.file, call.line):
+                self.remote[call.source, method.key].append(call)
         # Every (service, method) any profile visited, for inventory audits.
         self.reached: set[tuple[str, str]] = set()
         self.accesses: dict[tuple[str, str], list[tuple[str, int, int]]] = defaultdict(list)
@@ -236,6 +241,33 @@ class _Walk:
                     f"{destination}: {operation.method} {operation.path} matches {len(handlers)} handlers; all are counted",
                 )
             self._enter(destination, method, handlers, amount, stack)
+        for remote in self.remote[service, method.key]:
+            amount = times(
+                multiplicity,
+                PER_ITERATION if (remote.file, remote.line, remote.column) in self.loops else ONE,
+            )
+            if remote.destination is None:
+                self._gap(
+                    CoverageReason.DYNAMIC_DESTINATION,
+                    remote.file,
+                    remote.line,
+                    f"{service}: {remote.label}: {remote.reason}",
+                )
+                continue
+            self.demand[remote.destination].requests[remote.label].update(amount)
+            target = (
+                self.flow.method_at(remote.destination, *remote.handler) if remote.handler else None
+            )
+            if target is None:
+                self._gap(
+                    CoverageReason.UNSUPPORTED_SOURCE,
+                    remote.file,
+                    remote.line,
+                    remote.reason
+                    or f"{remote.destination}: handler of {remote.label} is unresolved",
+                )
+                continue
+            self._enter(remote.destination, method, [target], amount, stack)
 
 
 def operation_profiles(facts: FlowFacts) -> dict[tuple[str, str, str], OperationProfile]:
@@ -293,6 +325,11 @@ def inventory(facts: FlowFacts) -> dict[str, dict]:
         for callee in caller.calls
         for target in walk.flow.dispatch(s.name, callee)
     }
+    # Message receivers and gRPC providers are entry points too, not dead code.
+    for remote in facts.remote:
+        if remote.destination and remote.handler:
+            if target := walk.flow.method_at(remote.destination, *remote.handler):
+                called.add((remote.destination, target.key))
     for access in facts.java.data_access:
         method = walk.flow.enclosing(access.service, access.file, access.line)
         key = (access.service, method.key) if method else None

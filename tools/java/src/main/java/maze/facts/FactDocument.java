@@ -22,6 +22,20 @@ final class FactDocument {
 
   record ExternalImplementation(String file, int line, String type, List<String> interfaces,
       List<NamedLine> methods) {}
+
+  // Energy-only remote work; the shared messaging and gRPC facts keep their own, stricter rules.
+  @SerializedName("energy_messages")
+  final List<EnergyMessage> energyMessages = new ArrayList<>();
+
+  @SerializedName("energy_rpc")
+  final List<EnergyRpc> energyRpc = new ArrayList<>();
+
+  /** role send|receive, kind kafka|smallrye; names are topics (kafka) or channels (smallrye). */
+  record EnergyMessage(String file, int line, int column, String role, String kind, List<String> names) {}
+
+  /** role client (one call site, method) or provider (class, its methods). */
+  record EnergyRpc(String file, int line, int column, String role, String service, String method,
+      List<NamedLine> methods) {}
   final List<LoopCall> loops = new ArrayList<>();
 
   // Calls run per element by an iterating lambda; energy-only, never chatty-call candidates.

@@ -12,7 +12,7 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.energy.profile import inventory, operation_profiles
+from orchestrator.core.energy.profile import ONE, inventory, operation_profiles
 from orchestrator.energy_analysis.analyzer import candidate_flow
 from tests.support.environment import tool_environment
 from tests.support.ingestion import captured_model
@@ -171,3 +171,97 @@ class EnergyInventoryTests(unittest.IsolatedAsyncioTestCase):
         )
         # delete(...) inside a Panache repository is the repository's own method, not HTTP.
         self.assertEqual(fights["http_calls"], [])
+
+
+def remote_application(root: Path) -> Path:
+    """Quarkus fights calls a Java gRPC provider and emits to stats; Spring shop sends to billing."""
+    q = "src/main/java/"
+    write(
+        root,
+        {
+            "fights/pom.xml": QUARKUS.format(name="fights"),
+            "fights/src/main/resources/application.properties": (
+                "quarkus.application.name=fights\nmp.messaging.outgoing.fights.topic=fight-events\n"
+            ),
+            "fights/" + q + "fights/FightResource.java": (
+                "package fights;\nimport io.quarkus.grpc.GrpcClient;\n"
+                "import io.smallrye.reactive.messaging.MutinyEmitter;\n"
+                "import org.eclipse.microprofile.reactive.messaging.Channel;\n"
+                "import jakarta.ws.rs.*;\nimport locations.grpc.Locations;\n"
+                '@Path("/fights")\npublic class FightResource {\n  private final Locations locations;\n'
+                "  private final MutinyEmitter<String> emitter;\n"
+                '  public FightResource(@GrpcClient("locations") Locations locations,\n'
+                '      @Channel("fights") MutinyEmitter<String> emitter) {\n'
+                "    this.locations = locations;\n    this.emitter = emitter;\n  }\n"
+                "  @POST\n  public String fight() {\n    locations.getRandomLocation(null);\n"
+                '    java.util.Optional.of("f").ifPresent(this.emitter::sendAndForget);\n'
+                '    return "ok";\n  }\n}\n'
+            ),
+            "locations/pom.xml": QUARKUS.format(name="locations"),
+            "locations/src/main/resources/application.properties": "quarkus.application.name=locations\n",
+            "locations/" + q + "locations/Place.java": (
+                "package locations;\nimport io.quarkus.hibernate.orm.panache.PanacheEntity;\n"
+                "public class Place extends PanacheEntity {}\n"
+            ),
+            "locations/" + q + "locations/LocationService.java": (
+                "package locations;\nimport io.quarkus.grpc.GrpcService;\n"
+                "import locations.grpc.Locations;\n"
+                "@GrpcService\npublic class LocationService implements Locations {\n"
+                "  public Object getRandomLocation(Object request) { return Place.count(); }\n}\n"
+            ),
+            "stats/pom.xml": QUARKUS.format(name="stats"),
+            "stats/src/main/resources/application.properties": (
+                "quarkus.application.name=stats\nmp.messaging.incoming.events.topic=fight-events\n"
+            ),
+            "stats/" + q + "stats/Stats.java": (
+                "package stats;\nimport org.eclipse.microprofile.reactive.messaging.Incoming;\n"
+                'public class Stats {\n  static final String EVENTS = "events";\n'
+                "  @Incoming(EVENTS)\n  public void on(String fight) {\n    int total = 1;\n"
+                "    total++;\n  }\n}\n"
+            ),
+            "shop/pom.xml": SPRING.format(name="shop"),
+            "shop/src/main/resources/application.properties": "spring.application.name=shop\n",
+            "shop/" + q + "shop/Orders.java": (
+                "package shop;\nimport org.springframework.kafka.core.KafkaTemplate;\n"
+                "import org.springframework.web.bind.annotation.PostMapping;\n"
+                "import org.springframework.web.bind.annotation.RestController;\n"
+                "@RestController\nclass Orders {\n  private final KafkaTemplate<String, String> kafka;\n"
+                "  Orders(KafkaTemplate<String, String> kafka) { this.kafka = kafka; }\n"
+                '  @PostMapping("/orders")\n  String order() {\n'
+                '    kafka.send(Topics.ORDERS, "o");\n    return "ok";\n  }\n}\n'
+            ),
+            "shop/" + q + "shop/Topics.java": (
+                'package shop;\nfinal class Topics {\n  static final String ORDERS = "orders";\n}\n'
+            ),
+            "billing/pom.xml": SPRING.format(name="billing"),
+            "billing/src/main/resources/application.properties": "spring.application.name=billing\n",
+            "billing/" + q + "billing/Billing.java": (
+                "package billing;\nimport org.springframework.kafka.annotation.KafkaListener;\n"
+                'class Billing {\n  @KafkaListener(topics = "orders")\n  void bill(String order) {\n'
+                "    int sum = 0;\n    sum++;\n  }\n}\n"
+            ),
+        },
+    )
+    return root
+
+
+class EnergyRemoteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_grpc_calls_and_message_sends_reach_their_handlers(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, tool_environment()):
+            model = await captured_model(remote_application(Path(directory).resolve()))
+        profiles = operation_profiles(candidate_flow(model))
+        fight = profiles[("fights", "POST", "/fights")]
+        self.assertEqual(
+            fight.demand["locations"].requests["GRPC Locations/getRandomLocation"], ONE
+        )
+        # The provider's Panache count() runs once per fight.
+        self.assertEqual(fight.demand["locations"].data_accesses, ONE)
+        # A method-reference send on a constructor-injected @Channel emitter; the topic comes
+        # from both sides' configuration, the receiving channel from a constant.
+        self.assertEqual(fight.demand["stats"].requests["async message fight-events"], ONE)
+        self.assertEqual(fight.demand["stats"].work, Counter({0: 2}))
+        order = profiles[("shop", "POST", "/orders")]
+        self.assertEqual(order.demand["billing"].requests["async message orders"], ONE)
+        self.assertEqual(fight.coverage + order.coverage, ())
+        # Energy-only: shared messaging facts keep refusing constructor-injected producers.
+        self.assertFalse(any(m.role == "producer" and not m.limits for m in model.java.messages))

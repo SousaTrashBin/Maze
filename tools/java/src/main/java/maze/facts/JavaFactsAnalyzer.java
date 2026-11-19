@@ -90,6 +90,7 @@ public final class JavaFactsAnalyzer {
       GrpcCallExtractor.extract(unit, file, facts, sourceClasses);
       GrpcBindingExtractor.extract(unit, file, facts, sourceClasses);
       ExternalImplementationExtractor.extract(unit, file, facts, sourceClasses);
+      EnergyRemoteExtractor.extract(unit, file, facts, List.copyOf(units.values()));
       DtoExtractor.extract(unit, file, facts);
     }
     return facts;

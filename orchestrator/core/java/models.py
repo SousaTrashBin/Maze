@@ -603,6 +603,33 @@ class JavaExternalImplementation:
 
 
 @dataclass(frozen=True, slots=True)
+class JavaEnergyMessage:
+    """Energy-only: a message send or a receiving handler; names are topics or channels."""
+
+    service: str
+    file: str
+    line: int
+    column: int
+    role: str  # send | receive
+    kind: str  # kafka | smallrye
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class JavaEnergyRpc:
+    """Energy-only: a gRPC client call site, or a provider class with its methods."""
+
+    service: str
+    file: str
+    line: int
+    column: int
+    role: str  # client | provider
+    rpc_service: str
+    method: str
+    methods: tuple[tuple[str, int], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class JavaSourceSize:
     file: str
     code_lines: int | None
@@ -634,3 +661,5 @@ class JavaFacts:
     external_implementations: tuple[JavaExternalImplementation, ...] = ()
     # Calls run per element by an iterating lambda; energy-only, never chatty-call candidates.
     iterations: tuple[JavaLoopCall, ...] = ()
+    energy_messages: tuple[JavaEnergyMessage, ...] = ()
+    energy_rpc: tuple[JavaEnergyRpc, ...] = ()

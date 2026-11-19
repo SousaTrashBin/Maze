@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from orchestrator.core.communication.http import RestExtraction, RestOperation
     from orchestrator.core.communication.topology import ServiceCall
     from orchestrator.core.discovery.services import Service
+    from orchestrator.core.energy.remote import RemoteCall
     from orchestrator.core.java.models import JavaEndpoint, JavaFacts, JavaSourceMethod
 
 
@@ -39,6 +40,8 @@ class FlowFacts:
     rest: RestExtraction
     provider_endpoints: tuple[JavaEndpoint, ...]
     calls: tuple[ServiceCall, ...] = ()
+    # Energy-only message and gRPC bindings (orchestrator.core.energy.remote).
+    remote: tuple[RemoteCall, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,13 +132,16 @@ class OperationFlow:
         ]
 
     def handler(self, service: str, endpoint: JavaEndpoint) -> JavaSourceMethod | None:
-        if method := self.enclosing(service, endpoint.file, endpoint.line):
+        return self.method_at(service, endpoint.file, endpoint.line)
+
+    def method_at(self, service: str, file: str, line: int) -> JavaSourceMethod | None:
+        if method := self.enclosing(service, file, line):
             return method
-        # Endpoint lines may point at the mapping annotation just above the method.
+        # Handler lines may point at the annotation just above the method.
         following = [
             m
             for m in self._methods.get(service, ())
-            if m.file == endpoint.file and endpoint.line < m.line <= endpoint.line + 10
+            if m.file == file and line < m.line <= line + 10
         ]
         return min(following, key=lambda m: m.line) if following else None
 

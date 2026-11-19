@@ -58,6 +58,7 @@ from orchestrator.core.discovery.observability import observability_declarations
 from orchestrator.core.discovery.service_size import service_sizes
 from orchestrator.core.discovery.services import Service, discover_services, owner
 from orchestrator.core.energy.endpoints import energy_endpoints
+from orchestrator.core.energy.remote import remote_calls
 from orchestrator.core.java.extraction import extract_java
 from orchestrator.core.java.inputs import source_inputs
 from orchestrator.core.java.models import (
@@ -372,6 +373,7 @@ async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFa
                 energy_endpoints(
                     services, java, _provider_endpoints(cache), contracts, configuration
                 ),
+                remote=remote_calls(services, java, configuration, captured.text),
             ),
         )
     except Exception as exc:
