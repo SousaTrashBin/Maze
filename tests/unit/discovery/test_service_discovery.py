@@ -213,3 +213,43 @@ class SourceBackedDiscoveryTests(unittest.TestCase):
                 {s.root for s in discover_services(root, cache=ExtractionCache(root.resolve()))},
                 {"voucher", "avatar", "news", "dashboard"},
             )
+
+
+class ReactorMembershipTests(unittest.TestCase):
+    def test_maven_modules_outside_the_root_reactor_are_not_services_unless_deployed(self):
+        app = (
+            "<project><groupId>g</groupId><artifactId>{name}</artifactId><dependencies>"
+            "<dependency><groupId>org.springframework.boot</groupId>"
+            "<artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"
+        )
+        main = "@SpringBootApplication\nclass App { public static void main(String[] a) {} }\n"
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            (target / "pom.xml").write_text(
+                "<project><groupId>g</groupId><artifactId>root</artifactId><packaging>pom</packaging>"
+                "<modules><module>orders</module></modules></project>"
+            )
+            for name in ("orders", "old-docs/legacy"):
+                source = target / name / "src/main/java"
+                source.mkdir(parents=True)
+                (target / name / "pom.xml").write_text(app.format(name=name.split("/")[-1]))
+                (source / "App.java").write_text(main)
+            self.assertEqual([s.root for s in discover_services(target)], ["orders"])
+            (target / "compose.yml").write_text(
+                "services:\n  legacy:\n    build: ./old-docs/legacy\n"
+            )
+            self.assertEqual(
+                [s.root for s in discover_services(target)], ["old-docs/legacy", "orders"]
+            )
+            (target / "compose.yml").unlink()
+            pom = target / "old-docs/legacy/pom.xml"
+            pom.write_text(
+                pom.read_text().replace(
+                    "</dependencies>",
+                    "</dependencies><build><plugins><plugin><groupId>org.springframework.boot</groupId>"
+                    "<artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>",
+                )
+            )
+            self.assertEqual(
+                [s.root for s in discover_services(target)], ["old-docs/legacy", "orders"]
+            )

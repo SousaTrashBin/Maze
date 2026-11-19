@@ -10,6 +10,12 @@ from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.contracts.base import ContractAnalysisValidator
 
 
+def _html_only(media: tuple[str, ...] | None) -> bool:
+    return bool(media) and all(
+        m.split(";", 1)[0].strip().lower() == "text/html" for m in media or ()
+    )
+
+
 class OpenApiSchemaValidator(ContractAnalysisValidator):
     check_id = LogicalCheckId.OPENAPI_TOOLING
 
@@ -47,7 +53,32 @@ class OpenApiSchemaValidator(ContractAnalysisValidator):
                 for p in project.plugins
             )
             if web and (not api):
-                role = roles.get(Path(project.path).parent.as_posix(), ModuleRole.UNKNOWN)
+                root = Path(project.path).parent
+                if (
+                    model.services
+                    and root.as_posix() not in {s.root for s in model.services}
+                    and roles.get(root.as_posix()) is not ModuleRole.APPLICATION
+                ):
+                    notes.append(
+                        f"{project.path}: not an application service; check not applicable."
+                    )
+                    continue
+                # Spring Data REST exposes repositories as an API without controller endpoints.
+                data_rest = any("data-rest" in a for a in artifacts)
+                if (
+                    model.provider_failure is None
+                    and not data_rest
+                    and not any(
+                        (root == Path(".") or Path(e.file).is_relative_to(root))
+                        and not _html_only(e.declared_media)
+                        for e in model.provider_endpoints
+                    )
+                ):
+                    notes.append(
+                        f"{project.path}: no own non-HTML API endpoints; OpenAPI tooling is not applicable."
+                    )
+                    continue
+                role = roles.get(root.as_posix(), ModuleRole.UNKNOWN)
                 if role in {ModuleRole.LIBRARY, ModuleRole.AGGREGATOR}:
                     notes.append(
                         f"{project.path}: {role.value} module; application OpenAPI-tooling check is not applicable."

@@ -6,8 +6,14 @@ from dataclasses import replace
 from orchestrator.core.application import MavenModule
 from orchestrator.core.discovery.inventory import BuildModule, ModuleRole
 from orchestrator.core.discovery.maven import MavenDependency
+from orchestrator.core.java.models import JavaEndpoint
 from orchestrator.logical_analysis.contracts.openapi_tooling import OpenApiSchemaValidator
 from tests.support.models import application_model
+
+ENDPOINTS = (
+    JavaEndpoint("web", "web/src/main/java/Api.java", 1, ("/items",), False, False),
+    JavaEndpoint("app", "app/src/main/java/Api.java", 1, ("/items",), False, False),
+)
 
 
 class OpenApiToolingApplicabilityTests(unittest.IsolatedAsyncioTestCase):
@@ -23,6 +29,7 @@ class OpenApiToolingApplicabilityTests(unittest.IsolatedAsyncioTestCase):
         for role in ModuleRole:
             with self.subTest(role=role):
                 model = application_model(
+                    provider_endpoints=ENDPOINTS,
                     modules=(module,),
                     application_inventory=(BuildModule("web", "maven", role),),
                 )
@@ -36,7 +43,9 @@ class OpenApiToolingApplicabilityTests(unittest.IsolatedAsyncioTestCase):
                         result.warnings[0].presentation.identity, (module.path, "example", "web")
                     )
                 self.assertEqual(bool(result.coverage), role is ModuleRole.UNKNOWN)
-        unknown = await OpenApiSchemaValidator().validate(application_model(modules=(module,)))
+        unknown = await OpenApiSchemaValidator().validate(
+            application_model(provider_endpoints=ENDPOINTS, modules=(module,))
+        )
         self.assertEqual(len(unknown.warnings), 1)
         self.assertTrue(unknown.coverage)
         declared = replace(
@@ -46,7 +55,9 @@ class OpenApiToolingApplicabilityTests(unittest.IsolatedAsyncioTestCase):
                 MavenDependency("org.springdoc", "springdoc-openapi-ui"),
             ),
         )
-        result = await OpenApiSchemaValidator().validate(application_model(modules=(declared,)))
+        result = await OpenApiSchemaValidator().validate(
+            application_model(provider_endpoints=ENDPOINTS, modules=(declared,))
+        )
         self.assertFalse(result.violations)
         self.assertFalse(result.coverage)
 
@@ -91,6 +102,7 @@ class OpenApiToolingApplicabilityTests(unittest.IsolatedAsyncioTestCase):
                 )
                 result = await OpenApiSchemaValidator().validate(
                     application_model(
+                        provider_endpoints=ENDPOINTS,
                         modules=modules,
                         application_inventory=(
                             BuildModule("app", "maven", ModuleRole.APPLICATION),
@@ -99,3 +111,44 @@ class OpenApiToolingApplicabilityTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(len(result.warnings), 0 if tooling else 1)
                 self.assertFalse(result.coverage)
+
+    async def test_modules_without_own_api_endpoints_are_not_applicable(self):
+        module = MavenModule(
+            "admin/pom.xml",
+            "example",
+            "admin",
+            "jar",
+            (MavenDependency("org.springframework.boot", "spring-boot-starter-web"),),
+            (),
+        )
+        page = JavaEndpoint(
+            "admin",
+            "admin/src/main/java/Ui.java",
+            1,
+            ("/",),
+            False,
+            False,
+            declared_media=("text/html",),
+        )
+        for endpoints in ((), (page,)):
+            with self.subTest(endpoints=endpoints):
+                result = await OpenApiSchemaValidator().validate(
+                    application_model(modules=(module,), provider_endpoints=endpoints)
+                )
+                self.assertFalse(result.violations)
+                self.assertTrue(any("not applicable" in note for note in result.notes))
+
+    async def test_spring_data_rest_modules_expose_an_api(self):
+        module = MavenModule(
+            "catalog/pom.xml",
+            "example",
+            "catalog",
+            "jar",
+            (
+                MavenDependency("org.springframework.boot", "spring-boot-starter-web"),
+                MavenDependency("org.springframework.boot", "spring-boot-starter-data-rest"),
+            ),
+            (),
+        )
+        result = await OpenApiSchemaValidator().validate(application_model(modules=(module,)))
+        self.assertEqual(len(result.warnings), 1)
