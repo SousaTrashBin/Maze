@@ -525,26 +525,47 @@ class JavaSourceMethod:
     name: str
     parameter_count: int
     signature: str | None
+    end_line: int = 0
+    # Resolved source callees ("declaring.Type#name/parameterCount") and declaring-type ancestors.
+    calls: tuple[str, ...] = ()
+    supertypes: tuple[str, ...] = ()
+
+    @property
+    def key(self) -> str:
+        return f"{self.declaring_type}#{self.name}/{self.parameter_count}"
 
     @classmethod
     def parse(cls, value: Any) -> JavaSourceMethod:
+        keys = {"file", "line", "declaring_type", "name", "parameter_count", "signature"}
+        flow = {"end_line", "calls", "supertypes"}
         if (
             not isinstance(value, dict)
-            or set(value)
-            != {"file", "line", "declaring_type", "name", "parameter_count", "signature"}
+            or set(value) != keys | flow
             or any(
                 not isinstance(value[k], str) or not value[k]
                 for k in ("file", "declaring_type", "name")
             )
             or type(value["line"]) is not int
             or value["line"] < 1
+            or type(value["end_line"]) is not int
+            or value["end_line"] < value["line"]
             or type(value["parameter_count"]) is not int
             or value["parameter_count"] < 0
             or value["signature"] is not None
             and not isinstance(value["signature"], str)
+            or any(
+                not isinstance(value[k], list)
+                or not all(isinstance(v, str) and v for v in value[k])
+                for k in ("calls", "supertypes")
+            )
         ):
             raise ValueError("Invalid Java source method witness")
-        return cls(**value)
+        return cls(
+            **{k: value[k] for k in keys},
+            end_line=value["end_line"],
+            calls=tuple(value["calls"]),
+            supertypes=tuple(value["supertypes"]),
+        )
 
 
 @dataclass(frozen=True, slots=True)

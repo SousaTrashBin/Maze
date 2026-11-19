@@ -151,10 +151,13 @@ final class FactDocument {
   record SourceMethod(
       String file,
       int line,
+      @SerializedName("end_line") int endLine,
       @SerializedName("declaring_type") String declaringType,
       String name,
       @SerializedName("parameter_count") int parameterCount,
-      String signature) {}
+      String signature,
+      List<String> calls,
+      List<String> supertypes) {}
 
   record GrpcCall(String file, int line, int column, String name, String kind,
       @SerializedName("service_type") String serviceType,
