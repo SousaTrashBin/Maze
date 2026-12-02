@@ -372,8 +372,7 @@ class MarkdownReporter:
         group = review.group
         result = ""
         for entity in review.entities:
-            # Lists with structured items support separate paths without splitting
-            # prose or guessing delimiters. Baseline paths remain readable only.
+            # Structured items carry paths separately. Baseline paths are display only.
             values = entity.items or (entity.value,)
             omitted_items = max(0, len(values) - 4) if not detailed else 0
             if omitted_items:

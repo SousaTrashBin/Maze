@@ -21,7 +21,6 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
             application_model(),
         )
         self.assertIs(report.results[0].status, AnalysisStatus.INCOMPLETE)
-        # Exception text can quote configuration credentials; only the type is published.
         self.assertEqual(report.results[0].failure_reason, "Check failed (ValueError).")
         self.assertIs(report.results[1], success)
         self.assertEqual(report.exit_code, 1)

@@ -6,11 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Source classes implementing an interface that is not in the source tree, such as one an OpenAPI
- * generator writes at build time. Interfaces are qualified by explicit import or the class's own
- * package; method names and lines let a declared spec bind operations to source handlers.
- */
 final class ExternalImplementationExtractor {
   private ExternalImplementationExtractor() {}
 

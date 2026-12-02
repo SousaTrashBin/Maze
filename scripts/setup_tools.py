@@ -251,7 +251,6 @@ def main() -> None:
         source = helper.source_fingerprint(ROOT)
         key = build_cache.build_key(helper.name, {**context, "source": source})
         if not build_cache.restore(args.build_cache, key, classes):
-            # Rebuild this isolated classpath; removed classes cannot linger.
             if classes.exists():
                 shutil.rmtree(classes)
             classes.mkdir(parents=True)

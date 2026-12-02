@@ -40,8 +40,7 @@ def generated_endpoints(
             continue
         sites: dict[str, list[tuple[str, int]]] = {}
         for implementation in java.external_implementations:
-            # The generator writes interfaces into the base package or a sub-package of it
-            # (Super Heroes: <base>.resources).
+            # Generated interfaces can live in a subpackage of the configured base.
             if implementation.service == service.name and any(
                 i.startswith(package + ".") for i in implementation.interfaces
             ):
@@ -54,7 +53,6 @@ def generated_endpoints(
                 if verb not in _VERBS or not isinstance(operation, dict):
                     continue
                 matches = sites.get(str(operation.get("operationId", "")), [])
-                # No or several same-named methods: leave it unbound rather than guess.
                 if len(matches) == 1:
                     file, line = matches[0]
                     endpoints.append(

@@ -415,9 +415,7 @@ async def _compare(
                         )
                         if not row["type"].startswith("RPC_")
                         else None,
-                        # Buf's structured row identifies a service/file, but not
-                        # an RPC method. Keep operation rules as singletons rather
-                        # than parsing prose and conflating different methods.
+                        # Keep operation findings separate because Buf gives no RPC identity.
                         title=f"gRPC replica contract disagreement{role_note}"
                         if severity is Severity.WARNING
                         else "gRPC contract disagreement"

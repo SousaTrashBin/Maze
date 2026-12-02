@@ -32,7 +32,6 @@ class ServiceSizeTests(unittest.IsolatedAsyncioTestCase):
                 )
                 with (
                     patch.object(Path, "open", side_effect=AssertionError("model-only")),
-                    # Relative boundaries only; the absolute mega floor is tested separately.
                     patch(
                         "orchestrator.logical_analysis.infrastructure.service_size.MEGA_MINIMUM_LINES",
                         0,

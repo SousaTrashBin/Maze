@@ -197,8 +197,7 @@ def _mapping_queries(arguments: str, config: dict[str, str]) -> tuple[tuple[str,
                 continue
             condition = literal[1]
             name, separator, _ = condition.partition("=")
-            # SpringMvcContract ignores negated conditions. A bare presence
-            # condition supplies no fixed value, so it cannot prove supply.
+            # SpringMvcContract ignores negation. A presence condition gives no fixed value.
             if (not separator and name.startswith("!")) or (separator and name.endswith("!")):
                 continue
             if not separator:
@@ -552,7 +551,6 @@ def _ast_client(
             http_method = jax
             method_path = _literal_path(mappings["Path"]) if "Path" in mappings else ""
         else:
-            # Normalization records an uncovered method with its full identity.
             continue
         method_path, method_query, method_query_known = _route_uri(method_path)
         path = (

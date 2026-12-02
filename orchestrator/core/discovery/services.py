@@ -117,8 +117,7 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
             s.root for s in read_compose(target, cache=cache).services if s.root is not None
         }
         roots = {p for p in roots if p.relative_to(target).as_posix() in selected_roots}
-    # Maven modules outside the root reactor (e.g. archived copies) are not built with the
-    # application; they stay services only when a deployment declaration uses them.
+    # A module outside the root reactor needs a deployment declaration to count here.
     reactor = reactor_roots(target, cache=cache)
     outside: set[str] = set()
     if reactor is not None:

@@ -127,7 +127,7 @@ class DeclarationTests(unittest.IsolatedAsyncioTestCase):
         }
         fact = declaration_facts(files, (), config, None)[1]
         self.assertEqual({w.kind for w in fact.witnesses}, {"kubernetes-ingress", "spring-gateway"})
-        self.assertTrue(fact.coverage)  # Ingress selection/controller is not established.
+        self.assertTrue(fact.coverage)
         fact = declaration_facts(
             {"nginx.conf": "include /outside/SECRET_CANARY.conf;"}, (), {}, None
         )[1]

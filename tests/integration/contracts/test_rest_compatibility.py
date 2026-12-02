@@ -64,7 +64,6 @@ class RestCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                     for view in ReportView:
                         output = StringIO()
                         TextReporter(view=view).render(AnalysisReport((result,)), stream=output)
-                        # The preceding method has its own finding; inspect this finding's retained frame.
                         for rendered in (
                             output.getvalue(),
                             MarkdownReporter().render(AnalysisReport((result,)), view),
@@ -238,7 +237,6 @@ class Client implements Fetcher {
             self.assertTrue(
                 any(g.file == call.file and "Class argument" in g.detail for g in result.coverage)
             )
-            # A literal ClassExpr still receives its call type, independent of fetch().
             client.write_text(client.read_text().replace("itemClass);", "Integer.class);"))
             result = await RestCompatibilityValidator().validate(await captured_model(target))
             self.assertTrue(
@@ -336,7 +334,6 @@ class Client implements Fetcher {
                             for g in result.coverage
                         )
                     )
-            # A complete explicit URL takes precedence over a different client name.
             client.write_text(
                 '@org.springframework.cloud.openfeign.FeignClient(name="inventory", url="http://payments/api") interface Client { '
                 '@GetMapping("/items") Integer items(); }'
@@ -613,7 +610,6 @@ class Client implements Fetcher {
                             for g in result.coverage
                         )
                     )
-            # Unknown query sources remain partial even without required parameters.
             del spec["paths"]["/items"]["get"]["parameters"]
             path.write_text(yaml.safe_dump(spec))
             result = await RestCompatibilityValidator().validate(await captured_model(target))
@@ -692,7 +688,6 @@ class Client implements Fetcher {
                     self.assertFalse(
                         any(g.file.endswith("PaymentsClient.java") for g in result.coverage)
                     )
-            # A resolved base still allows definite missing-path/method findings.
             spec = contract()
             spec["paths"]["/items"]["post"] = spec["paths"]["/items"].pop("get")
             client.write_text(
@@ -755,7 +750,6 @@ class Client implements Fetcher {
             self.assertTrue(
                 any("206" in g.detail and "unresolved" in g.detail for g in result.coverage)
             )
-            # A compatible representation cannot prove selection of JSON over XML.
             responses["202"]["content"]["application/xml"] = {"schema": {"type": "integer"}}
             path.write_text(yaml.safe_dump(spec))
             result = await RestCompatibilityValidator().validate(await captured_model(target))

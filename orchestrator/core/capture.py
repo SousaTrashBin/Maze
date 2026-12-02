@@ -92,8 +92,7 @@ def layout_parts(parts: Sequence[str]) -> tuple[str, ...]:
     return parts
 
 
-# Inputs some analyzer reads. Undecodable files of these kinds fail the scan; any other
-# undecodable file (web assets, broker or database state) is excluded and reported.
+# Fail on undecodable analyzer inputs. Report other undecodable files as excluded.
 ANALYZED_SUFFIXES = frozenset(
     {
         ".java",
@@ -226,8 +225,7 @@ def capture(root: Path) -> CapturedInputs:
             try:
                 text[name] = content.decode("utf-8")
             except UnicodeDecodeError:
-                # Legacy Java properties may use ISO-8859-1. Keep other undecodable
-                # inputs and binary-looking properties on the fail-closed path.
+                # Legacy Java properties can use ISO-8859-1. Reject binary-looking files.
                 if not name.casefold().endswith(".properties") or any(
                     (byte < 32 and byte not in b"\t\n\r\f") or 127 <= byte < 160 for byte in content
                 ):

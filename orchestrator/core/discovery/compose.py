@@ -155,8 +155,7 @@ def _excerpt(text: str, file: str, start: Node, end: Node | None = None) -> Sour
     finish = (end or start).end_mark
     begin = start.start_mark
     prefix = text.splitlines()[begin.line][: begin.column]
-    # Preserve a standalone list marker; flow-style prefixes may contain unrelated
-    # values, so only the selected declaration and its original indentation survive.
+    # Keep a standalone list marker. Flow-style prefixes can carry unrelated values.
     prefix = prefix if prefix.strip() in {"", "-"} else " " * begin.column
     content = prefix + text[begin.index : finish.index]
     return SourceExcerpt(file, begin.line + 1, content)

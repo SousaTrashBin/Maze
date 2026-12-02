@@ -86,8 +86,7 @@ def _evaluate_deltas(
         except ValueError as exc:
             fallback_reason = f"Calibration profile could not be applied: {exc}"
     violations = []
-    # A service without source endpoints only matters when a profiled call reaches it; the
-    # walk records that as an unresolved handler. The rest are counted in a note.
+    # Unprofiled services become coverage gaps only when a traced call reaches them.
     coverage: dict = {}
     unprofiled = sorted({i.file for flow in flows for i in unprofiled_services(flow)})
     for entry in sorted(before.keys() & after.keys()):

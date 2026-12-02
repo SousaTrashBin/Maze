@@ -5,7 +5,6 @@ import com.github.javaparser.ast.expr.AnnotationExpr;
 import java.util.HashSet;
 import java.util.Set;
 
-/** File-level physical lines covered by non-comment code tokens, never target execution. */
 final class SourceSizeExtractor {
   private static final Set<String> GENERATED = Set.of(
       "javax.annotation.Generated", "javax.annotation.processing.Generated", "jakarta.annotation.Generated");

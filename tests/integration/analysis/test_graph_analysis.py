@@ -32,7 +32,6 @@ class GraphIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 set(graphs[0].edges), {("orders", "payments"), ("payments", "inventory")}
             )
-            # WebClient construction without a request does not become a call.
             unresolved = graphs[0].graph["unresolved_calls"]
             self.assertEqual(len(unresolved), 0)
             calls = graphs[0].graph["calls"]

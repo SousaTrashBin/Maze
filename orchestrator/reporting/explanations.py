@@ -271,7 +271,6 @@ def review_entities(group: IssueGroup, *, detailed: bool = True) -> tuple[Report
             continue
         if compact_cycle:
             if entity.label == "Services" and len(entity.items) <= 2:
-                # The title names all members only for one- and two-service components.
                 continue
             if entity.label == "Witness path":
                 entities.append(ReportEntity("Cycle", entity.value, entity.items))
@@ -296,7 +295,6 @@ def review_entities(group: IssueGroup, *, detailed: bool = True) -> tuple[Report
                 and len(entity.items) == 1
                 and all(f.file == entity.items[0] for f in group.findings)
             ):
-                # The primary diagnostic location already shows this sole contract.
                 continue
         if compact_rest and entity.label in {"Consumer", "Producer", "Request", "Comparison"}:
             continue

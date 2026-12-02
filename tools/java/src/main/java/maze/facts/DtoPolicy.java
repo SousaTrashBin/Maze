@@ -8,7 +8,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Qualified annotation policy for the bounded default Jackson model. */
 final class DtoPolicy {
   private DtoPolicy() {}
 

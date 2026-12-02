@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Source-qualified Spring Kafka and Quarkus messaging evidence and limitations. */
 final class MessagingExtractor {
   private static final String KAFKA_TEMPLATE = "org.springframework.kafka.core.KafkaTemplate";
   private static final String KAFKA_LISTENER = "org.springframework.kafka.annotation.KafkaListener";

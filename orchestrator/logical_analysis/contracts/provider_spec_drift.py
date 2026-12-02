@@ -202,8 +202,7 @@ class ProviderSpecDriftValidator(BaseValidator):
                         for source_method in endpoint.methods:
                             witnesses.setdefault((source_method, normalized), []).append(endpoint)
             for method, path in sorted(generated_operations.keys() & declared_operations.keys()):
-                # Generation's retained blanket coverage already records incomplete response
-                # behavior. Without an explicit 200 there is no scalar candidate to compare.
+                # Generation coverage already reports incomplete response behavior.
                 responses = generated_operations[method, path][1].get("responses")
                 if not isinstance(responses, dict) or "200" not in responses:
                     continue

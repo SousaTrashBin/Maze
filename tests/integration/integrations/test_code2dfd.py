@@ -274,7 +274,6 @@ print(json.dumps([[parse(line) for line in rows] for parse in (rest, oauth)]))
                 "} }\n"
             )
             command = tool_command("code2dfd")
-            # Observe the real producer before the public adapter removes tagged values.
             script = """
 import json, sys
 from pathlib import Path

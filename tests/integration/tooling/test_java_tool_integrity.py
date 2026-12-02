@@ -35,7 +35,6 @@ class JavaToolIntegrityTests(unittest.TestCase):
                     command = tool_command(helper.name)
                     self.assertEqual(command[-1], helper.entry_point)
                     self.assertIn(str(helper.classes(tools)), command[command.index("-cp") + 1])
-                    # Extracted module edits/additions/deletions all require recompilation.
                     source = helper.sources(root)[1]
                     source_bytes = source.read_bytes()
                     source.write_bytes(source_bytes + b"\n// changed extracted module\n")
@@ -51,7 +50,6 @@ class JavaToolIntegrityTests(unittest.TestCase):
                         tool_command(helper.name)
                     extra_source.unlink()
                     self.assertEqual(tool_command(helper.name), command)
-                    # A helper class other than the launcher is part of the binary identity.
                     compiled = next((helper.classes(tools) / "maze").rglob("*.class"))
                     class_bytes = compiled.read_bytes()
                     compiled.write_bytes(class_bytes + b"changed bytecode")
@@ -84,8 +82,7 @@ class JavaToolIntegrityTests(unittest.TestCase):
 
 class JvmOutputTests(unittest.IsolatedAsyncioTestCase):
     async def test_jvm_output_cannot_corrupt_batch_results(self):
-        # JVM output on stdout ahead of the helper's JSON (in CI a unified-log warning such as
-        # "[0.003s][warning]...") failed whole batches. PrintFlagsFinal is deterministic VM output.
+        # PrintFlagsFinal reproduces JVM output that used to corrupt JSON on stdout.
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "src/main/java/sample"
             source.mkdir(parents=True)

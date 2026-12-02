@@ -141,14 +141,12 @@ class EnergyInventoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len([e for e in shop["endpoints"] if e["path"] == "/items.html"]), 1)
         self.assertNotIn("/items.html", {p for e in model.java.endpoints for p in e.paths})
         accesses = [(a["file"].rsplit("/", 1)[1], a["kind"]) for a in shop["data_access"]]
-        self.assertIn(("PageController.java", "repository"), accesses)  # MongoRepository
-        # executeQuery on a java.sql `var` statement, and executeUpdate on one prepared from an
-        # unresolvable Agroal connection.
+        self.assertIn(("PageController.java", "repository"), accesses)
+        # Includes a JDBC statement prepared from a connection whose type could not be resolved.
         self.assertEqual(accesses.count(("Ledger.java", "jdbc")), 2)
         self.assertTrue(all(a["reached"] for a in shop["data_access"]))
         calls = sorted((c["call"], c["method"], c["destination"]) for c in shop["http_calls"])
-        # HttpMethod.GET under `import org.springframework.http.*`. Map.put, a double-brace put,
-        # repository.delete and Claims.put are not HTTP; an unresolved KeycloakRestTemplate is.
+        # Wildcard HttpMethod import counts. Map, repository and Claims methods do not.
         self.assertEqual(calls, [("exchange", "GET", "fights"), ("put", "PUT", "")])
 
         page = operation_profiles(candidate_flow(model))[("shop", "GET", "/items.html")]
@@ -164,12 +162,10 @@ class EnergyInventoryTests(unittest.IsolatedAsyncioTestCase):
         generated = {(e["method"], e["path"]) for e in fights["endpoints"]}
         self.assertEqual(generated, {("GET", "/api/fights"), ("GET", "/api/fights/{id}")})
         kinds = sorted(a["kind"] for a in fights["data_access"])
-        # count() inside the entity, listAll() and findById() through the entity type.
         self.assertEqual(kinds, ["panache", "panache", "panache"])
         self.assertTrue(
             all(a["reached"] for a in fights["data_access"] if "Repository" not in a["file"])
         )
-        # delete(...) inside a Panache repository is the repository's own method, not HTTP.
         self.assertEqual(fights["http_calls"], [])
 
 
@@ -254,14 +250,11 @@ class EnergyRemoteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             fight.demand["locations"].requests["GRPC Locations/getRandomLocation"], ONE
         )
-        # The provider's Panache count() runs once per fight.
         self.assertEqual(fight.demand["locations"].data_accesses, ONE)
-        # A method-reference send on a constructor-injected @Channel emitter; the topic comes
-        # from both sides' configuration, the receiving channel from a constant.
+        # Constructor-injected emitter. Both configurations resolve the topic, and a constant names the receiver channel.
         self.assertEqual(fight.demand["stats"].requests["async message fight-events"], ONE)
         self.assertEqual(fight.demand["stats"].work, Counter({0: 2}))
         order = profiles[("shop", "POST", "/orders")]
         self.assertEqual(order.demand["billing"].requests["async message orders"], ONE)
         self.assertEqual(fight.coverage + order.coverage, ())
-        # Energy-only: shared messaging facts keep refusing constructor-injected producers.
         self.assertFalse(any(m.role == "producer" and not m.limits for m in model.java.messages))

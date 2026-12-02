@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Bounded source inventory of Spring Data REST conventions, never runtime availability. */
 final class SpringDataRestExtractor {
   private static final String RESOURCE = "org.springframework.data.rest.core.annotation.RepositoryRestResource";
   private static final String REST = "org.springframework.data.rest.core.annotation.RestResource";
@@ -201,7 +200,6 @@ final class SpringDataRestExtractor {
       if (local.putIfAbsent(key, new Method(file, method, parameters, Map.copyOf(bindings))) != null)
         throw new IllegalArgumentException("Repository has competing method declarations");
     }
-    // A declaration in the child replaces its source parent's declaration of the same signature.
     model.methods.putAll(local);
     model.ambiguousMethods.removeAll(local.keySet());
     visiting.remove(identity);
@@ -231,7 +229,6 @@ final class SpringDataRestExtractor {
     try {
       if (node instanceof ClassOrInterfaceType reference) return reference.resolve().asReferenceType().getQualifiedName();
     } catch (RuntimeException unresolved) {
-      // Same-package source names are checked against the owned inventory before use.
     }
     return unit.getPackageDeclaration().map(p -> p.getNameAsString() + "." + name).orElse(name);
   }

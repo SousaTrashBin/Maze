@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/** Bounded literal, annotation and resolved-type values shared by extractors. */
 final class AstValues {
   private static final Set<String> MEDIA_TYPE_OWNERS =
       Set.of(

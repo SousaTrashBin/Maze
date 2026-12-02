@@ -12,7 +12,6 @@ import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Recover an authority from immutable expressions and one pure, statically bound helper. */
 final class HttpDestination {
   private HttpDestination() {}
 

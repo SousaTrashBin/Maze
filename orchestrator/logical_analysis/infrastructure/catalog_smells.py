@@ -101,8 +101,7 @@ class EsbUsageValidator(GraphAnalysisValidator):
         return self.graph_result(graph, findings)
 
 
-# Framework families per layer, keyed by Maven coordinate prefix (MSANose §5.2 tallies standards
-# per layer). Unknown dependencies are not counted.
+# MSANose counts framework families per layer. Unknown dependencies do not count.
 _PRESENTATION = {
     "org.springframework.boot:spring-boot-starter-web": "Spring MVC",
     "org.springframework.boot:spring-boot-starter-webflux": "Spring WebFlux",
@@ -295,7 +294,6 @@ class ServiceIntimacyValidator(InfraAnalysisValidator):
         )
 
 
-# Configuration-management libraries; MARS checks for "existing service configuration libraries".
 _CONFIG_LIBRARIES = (
     "org.springframework.cloud:spring-cloud-starter-config",
     "org.springframework.cloud:spring-cloud-config-",
@@ -474,8 +472,7 @@ def _missing_maven(missing: list[str], subject: str) -> list[CoverageIssue]:
     )
 
 
-# Health-check libraries. MARS's list also counts Hystrix, Ribbon, Turbine and Istio clients;
-# those are resilience or routing libraries and are not counted here.
+# MARS also counts routing and resilience libraries. This check covers health checks.
 _HEALTH_LIBRARIES = (
     "org.springframework.boot:spring-boot-starter-actuator",
     "org.springframework.boot:spring-boot-actuator",
@@ -483,8 +480,7 @@ _HEALTH_LIBRARIES = (
     "org.eclipse.microprofile.health:",
     "io.micronaut:micronaut-management",
     "io.helidon.health:",
-    # Spring Cloud servers that depend on spring-boot-starter-actuator in compile scope
-    # (config-server 1.2/2.2, netflix-eureka-server 1.2/2.0/2.2, starter-netflix-zuul 2.2).
+    # These Spring Cloud servers bring Actuator in through compile dependencies.
     "org.springframework.cloud:spring-cloud-config-server",
     "org.springframework.cloud:spring-cloud-starter-config-server",
     "org.springframework.cloud:spring-cloud-netflix-eureka-server",
@@ -550,8 +546,7 @@ class NoHealthCheckValidator(InfraAnalysisValidator):
         )
 
 
-# Distributed-logging libraries (appenders that ship logs off the host). MARS's list also holds
-# Guava, Zipkin and Grafana clients, which do not ship logs; those are not counted here.
+# Count log shippers. The wider MARS list includes clients that do not ship logs.
 _LOGGING_LIBRARIES = (
     "net.logstash.logback:logstash-logback-encoder",
     "net.logstash.log4j:",
@@ -566,7 +561,6 @@ _LOGGING_LIBRARIES = (
     "io.opentelemetry.instrumentation:opentelemetry-logback-appender",
     "io.opentelemetry.instrumentation:opentelemetry-log4j-appender",
 )
-# Log shippers and drivers declared in deployment files collect container output for all services.
 _LOG_SHIPPER = re.compile(
     r"(?im)^\s*(?:-\s*)?image:\s*[\"']?[\w./:-]*?(?<![a-z0-9])(?:logstash|fluentd|fluent-bit|filebeat|promtail|graylog|vector)(?![a-z0-9])"
     r"|^\s*driver:\s*[\"']?(?:fluentd|gelf|syslog|splunk|awslogs|gcplogs|loki)\b"
@@ -588,7 +582,6 @@ _OTEL_LOGS = re.compile(r"(?m)^\s*quarkus\.otel\.logs\.enabled\s*[=:]\s*true\s*$
 def _otel_logs(name: str, text: str) -> bool:
     if name.endswith(".properties"):
         return bool(_OTEL_LOGS.search(text))
-    # YAML nests the key (quarkus: otel: logs: enabled: true).
     return any(
         path.endswith("quarkus.otel.logs.enabled") and line.split(":", 1)[-1].strip() == "true"
         for path, line in zip(_key_paths(text), text.splitlines(), strict=True)
@@ -662,8 +655,7 @@ class LocalLoggingValidator(InfraAnalysisValidator):
         )
 
 
-# Metrics and tracing libraries. Spring Boot Actuator alone is a health library (MARS counts it
-# there), so it does not count as monitoring.
+# Actuator alone counts as health support. Monitoring needs metrics or tracing evidence.
 _MONITORING_LIBRARIES = (
     "io.micrometer:micrometer-registry-",
     "io.micrometer:micrometer-tracing",
@@ -769,13 +761,10 @@ _CIRCUIT_BREAKERS = (
     "net.jodah:failsafe",
 )
 _BREAKER_ANNOTATION = re.compile(r"@(?:CircuitBreaker|HystrixCommand|SentinelResource)\b")
-# A literal number passed to a timeout setter or builder, e.g. setReadTimeout(5000),
-# .connectTimeout(Duration.ofSeconds(5)) or MicroProfile @Timeout(500).
 _CODE_TIMEOUT = re.compile(
     r"(?i)\b(?:set)?(?:connect(?:ion)?|read|write|socket|response|call|connectionrequest|request)?"
     r"timeout(?:millis|seconds|ms)?\s*\(\s*(?:java\.time\.)?(?:duration\.of\w+\(\s*)?\d"
 )
-# A literal timeout setting in application configuration, e.g. `connectTimeout: 5000`.
 _CONFIG_TIMEOUT = re.compile(
     r"(?i)^\s*[\w.\[\]-]*timeout[\w.\[\]-]*\s*[:=]\s*[\"']?\d+(?:\.\d+)?\s*(?:ms|s|m|h)?[\"']?\s*(?:#.*)?$"
 )

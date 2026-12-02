@@ -20,7 +20,6 @@ class ValidationAnnotationTests(unittest.IsolatedAsyncioTestCase):
                 result = await JsonSchemaValidator().validate(model)
                 self.assertEqual(len(result.violations), 1)
                 warning = result.violations[0]
-                # Scalar collections keep element/size guidance as information, not a warning.
                 self.assertEqual(len(result.warnings), int(declared == "Item"))
                 self.assertEqual(
                     warning.issue,

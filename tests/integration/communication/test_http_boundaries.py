@@ -95,7 +95,6 @@ class HttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
             scalar = [
                 v for v in found if any(e.label == "Body kind" for e in v.presentation.entities)
             ]
-            # The List<String> body keeps element/size guidance as information, not a warning.
             self.assertEqual([v.severity.value for v in scalar], ["INFO"])
             self.assertEqual(len([v for v in result.warnings if v in found]), 3)
             self.assertIn("manual guards", " ".join(result.notes))

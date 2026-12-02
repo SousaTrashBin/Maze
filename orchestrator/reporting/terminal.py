@@ -117,8 +117,7 @@ class TextReporter:
                 .decode(getattr(stream, "encoding", None) or "utf-8")
             )
             indent = indent.translate(substitutions)
-        # Rich measures display cells and wraps styled text without treating source
-        # strings as markup. Continuations retain the evidence spine, not bullets.
+        # Wrap literal source with Rich and keep the evidence gutter on continuation lines.
         continuation = (
             " " * (indent.index("|" if self._ascii(stream) else "│"))
             + ("| " if self._ascii(stream) else "│ ")
@@ -187,7 +186,6 @@ class TextReporter:
         self._line("╰─", stream, indent="  ", style="cyan")
 
     def _detail(self, detail: str, stream: TextIO, *, indent: str = "  ") -> None:
-        # Preserve supplied labels; prose receives a label rather than an unexplained arrow.
         detail = normalize_message(detail)
         label, separator, value = detail.partition(": ")
         labeled = separator and label and not any(c in label for c in "{}()=;")
@@ -713,7 +711,6 @@ class TextReporter:
                 f"Occurrences: {len(group.findings)} findings in this investigation group",
                 stream,
             )
-        # Keep precise mismatches below the retained source evidence.
         for finding in evidence.observations:
             self._line(
                 Text.assemble(

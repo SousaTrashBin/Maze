@@ -64,7 +64,6 @@ class CatalogSmellTests(unittest.IsolatedAsyncioTestCase):
             application_model(services=services(*names), calls=tuple(hub))
         )
         self.assertEqual([v.file for v in result.violations], ["bus"])
-        # A pure provider called by everyone is not a bus: no outgoing calls.
         provider = [call(n, "bus") for n in "abcd"]
         result = await EsbUsageValidator().validate(
             application_model(services=services(*names), calls=tuple(provider))
@@ -102,7 +101,6 @@ class CatalogSmellTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual([v.file for v in result.violations], ["a"])
         self.assertIn("12 data-layer artifacts", result.violations[0].issue)
-        # A gateway serving the front end's pages is not a presentation-layer wrong cut.
         pages = {f"g/src/main/resources/static/p{i}.html": "<html/>" for i in range(12)}
         gateway = DeclarationFact(
             DeclarationKind.GATEWAY,
@@ -298,7 +296,6 @@ class CatalogSmellTests(unittest.IsolatedAsyncioTestCase):
     async def test_wrong_cuts_need_a_dominant_layer_with_enough_artifacts(self):
         names = tuple("abcdefg")
         files = {f"{n}/src/main/java/{n}/S.java": "@Service\nclass S {}" for n in names}
-        # Two entities beside one service object: an outlier, but not a layer split.
         files.update({f"a/src/main/java/a/E{i}.java": "@Entity\nclass E {}" for i in range(2)})
         result = await WrongCutsValidator().validate(
             application_model(services=services(*names), source_files=files)

@@ -527,11 +527,10 @@ class JavaSourceMethod:
     parameter_count: int
     signature: str | None
     end_line: int = 0
-    # Resolved source callees ("declaring.Type#name/parameterCount"), one per call site, and
-    # declaring-type ancestors.
+    # Callees use declaring.Type#name/parameterCount, one entry per call site.
     calls: tuple[str, ...] = ()
     supertypes: tuple[str, ...] = ()
-    loop_calls: tuple[str, ...] = ()  # the call sites of calls that sit inside a loop
+    loop_calls: tuple[str, ...] = ()
     statements: int = 0  # non-block statements in the body: the in-service work proxy
     model_attribute: bool = False  # Spring MVC runs it before each handler of its controller
 
@@ -586,7 +585,7 @@ class JavaDataAccess:
     file: str
     line: int
     column: int
-    kind: str  # repository, panache, jdbc, mongo or jpa
+    kind: str
     receiver: str
 
 
@@ -610,8 +609,8 @@ class JavaEnergyMessage:
     file: str
     line: int
     column: int
-    role: str  # send | receive
-    kind: str  # kafka | smallrye
+    role: str
+    kind: str
     names: tuple[str, ...]
 
 
@@ -623,7 +622,7 @@ class JavaEnergyRpc:
     file: str
     line: int
     column: int
-    role: str  # client | provider
+    role: str
     rpc_service: str
     method: str
     methods: tuple[tuple[str, int], ...] = ()

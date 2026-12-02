@@ -135,7 +135,6 @@ class OperationProfileTests(unittest.TestCase):
         )
         profiles = operation_profiles(facts(extra_ops=operations))
         profile = profiles["a", "GET", "/a/run"]
-        # The non-Java callee still receives its requests; only its own work is unknown.
         self.assertEqual(profile.demand["d"].requests["GET /d/x"], Counter({0: 2}))
         self.assertEqual(
             {c.reason for c in profile.coverage},
@@ -176,8 +175,6 @@ class OperationDeltaTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("requests POST /b/save +n", b)
         self.assertIn("data accesses +1", b)
         self.assertNotRegex(b, r"(?i)joule|\bJ\b|watt")
-        # A service with no provider endpoint has no profile, so it is a gap, not zero work.
-        # No profiled call reaches d, so its missing endpoints are a note, not a gap.
         self.assertEqual(result.coverage, ())
         self.assertIn(
             "1 services have no source endpoints and receive no profiled call: d.", result.notes

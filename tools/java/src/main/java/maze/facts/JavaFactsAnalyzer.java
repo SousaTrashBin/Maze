@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
 
-/** Coordinates parsing and independent extractors, preserving the JSON protocol. */
 public final class JavaFactsAnalyzer {
   private JavaFactsAnalyzer() {}
 
@@ -44,8 +43,7 @@ public final class JavaFactsAnalyzer {
           throw new IllegalArgumentException("Ambiguous source class: " + name.get());
       }
     }
-    // Only calls to source-declared method names are resolved; library calls cannot extend
-    // an in-service operation flow and resolving them is the expensive part.
+    // Resolve source method names only. Library calls cannot extend in-service flow.
     Set<String> sourceMethodNames = new HashSet<>();
     for (CompilationUnit unit : units.values())
       for (MethodDeclaration method : unit.findAll(MethodDeclaration.class))
@@ -96,12 +94,7 @@ public final class JavaFactsAnalyzer {
     return facts;
   }
 
-  /**
-   * Callees as "declaring.Type#name/argumentCount", one entry per call site in source order.
-   * Full resolution needs every argument type;
-   * library types (e.g. Spring) are not solver inputs, so on failure the receiver's source type,
-   * or the enclosing type for unqualified/this calls, names the callee by argument count.
-   */
+  /** Record each callee in source order. Unresolved calls use the source receiver and argument count. */
   private static void resolvedCalls(
       MethodDeclaration method, String enclosing, Set<String> sourceNames,
       List<String> calls, List<String> loopCalls) {
@@ -121,7 +114,6 @@ public final class JavaFactsAnalyzer {
       return resolved.declaringType().getQualifiedName() + "#" + resolved.getName() + "/"
           + resolved.getNumberOfParams();
     } catch (RuntimeException unresolved) {
-      // Fall back to the receiver type below.
     }
     String type = null;
     var scope = call.getScope();
@@ -138,7 +130,6 @@ public final class JavaFactsAnalyzer {
     return type == null ? null : type + "#" + call.getNameAsString() + "/" + call.getArguments().size();
   }
 
-  /** Qualified ancestors of a declared type, for interface/superclass dispatch. */
   private static List<String> ancestors(TypeDeclaration<?> declaring) {
     Set<String> names = new java.util.TreeSet<>();
     try {

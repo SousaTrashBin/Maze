@@ -18,7 +18,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Request-body declarations, call payloads and validation metadata. */
 final class RequestExtractor {
   private static final Set<String> JAX_BODY_METHODS = Set.of("POST", "PUT", "PATCH");
   private static final Set<String> BODY_ANNOTATIONS = Set.of("RequestBody", "RestBody");

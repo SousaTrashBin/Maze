@@ -89,9 +89,7 @@ def _routes(document: dict[str, Any], method: str) -> tuple[_ContractRoute, ...]
                 return None
             try:
                 parsed = urlsplit(url)
-                # RestOperation retains selected contract ownership/path, not
-                # authority correspondence. Never equate a document host with
-                # a resolved service name or silently discard its authority.
+                # Contract ownership does not prove that the declared host resolves to the same service.
                 if parsed.scheme or parsed.netloc:
                     return None
                 if (
@@ -149,8 +147,7 @@ def operation_consumers(
             current_routes = _routes(current_document, method)
             if current_routes is None:
                 return ()
-            # Retained identities are not competitors. New/changed routes are;
-            # candidate source belongs to the current checkout, not the baseline.
+            # Match competing routes in the current checkout. Retained baseline identities cannot compete.
             routes = tuple(dict.fromkeys((*routes, *current_routes)))
     canonical = _canonical(path)
     if canonical is None:

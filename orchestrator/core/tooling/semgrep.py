@@ -30,8 +30,7 @@ SCAN_EXCLUSIONS = (
     "**/node_modules/**",
     "**/.venv/**",
 )
-# Semgrep globs match at any depth, so test and build-output folders are dropped after the scan
-# with the layout rule; a production package named test or build stays analyzed.
+# Filter actual test and build paths after scanning. Semgrep globs also match package names.
 EXCLUDED_LAYOUT = frozenset({"test", "tests", "target", "build"})
 
 

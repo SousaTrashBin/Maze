@@ -152,7 +152,6 @@ class SemgrepBatchTests(unittest.IsolatedAsyncioTestCase):
             payments.write_text(
                 payments.read_text().replace("payments-db/payments", "orders-db/orders")
             )
-            # Keep the existing MAZE-owned exclusion of test-only application code.
             test_source = target / "orders/src/test/java/Hidden.java"
             test_source.parent.mkdir(parents=True, exist_ok=True)
             test_source.write_text('class Hidden { String url = "http://127.0.0.9/test"; }')

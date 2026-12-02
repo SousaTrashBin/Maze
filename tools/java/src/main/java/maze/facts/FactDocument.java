@@ -11,7 +11,6 @@ final class FactDocument {
   final List<Controller> controllers = new ArrayList<>();
   final List<Endpoint> endpoints = new ArrayList<>();
 
-  // Spring MVC view handlers: requests that do work but return no API body; energy only.
   @SerializedName("view_endpoints")
   final List<Endpoint> viewEndpoints = new ArrayList<>();
 
@@ -23,14 +22,12 @@ final class FactDocument {
   record ExternalImplementation(String file, int line, String type, List<String> interfaces,
       List<NamedLine> methods) {}
 
-  // Energy-only remote work; the shared messaging and gRPC facts keep their own, stricter rules.
   @SerializedName("energy_messages")
   final List<EnergyMessage> energyMessages = new ArrayList<>();
 
   @SerializedName("energy_rpc")
   final List<EnergyRpc> energyRpc = new ArrayList<>();
 
-  /** role send|receive, kind kafka|smallrye; names are topics (kafka) or channels (smallrye). */
   record EnergyMessage(String file, int line, int column, String role, String kind, List<String> names) {}
 
   /** role client (one call site, method) or provider (class, its methods). */
@@ -186,7 +183,6 @@ final class FactDocument {
       @SerializedName("parameter_count") int parameterCount,
       String signature,
       List<String> calls,
-      // Subset of calls whose site sits inside a loop, one entry per site.
       @SerializedName("loop_calls") List<String> loopCalls,
       int statements,
       List<String> supertypes,

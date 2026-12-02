@@ -73,11 +73,9 @@ def _commands(node: Node | None) -> bool:
     )
 
 
-# Strings and comments in Java-like sources (Jenkinsfile, Java), masked before matching code.
 _LITERALS_AND_COMMENTS = re.compile(
     r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|/\*.*?\*/""", re.S
 )
-# Hosted CI formats: (kind, command keys, keys that import configuration from elsewhere).
 _HOSTED_CI = {
     ".travis.yml": ("travis", {"script", "install", "before_script"}, {"import"}),
     ".circleci/config.yml": ("circleci", {"run"}, {"orbs"}),
@@ -289,13 +287,11 @@ def declaration_facts(
     for file, text in sorted(files.items()):
         if PurePosixPath(file).suffix not in {".java", ".kt"}:
             continue
-        # Spring Cloud Netflix Zuul: the annotation makes the application a routing proxy.
         if "EnableZuul" in text:
             code = _LITERALS_AND_COMMENTS.sub(_mask, text)
             if match := re.search(r"@(?:[\w.]+\.)?EnableZuul(?:Proxy|Server)\b", code):
                 line = code.count("\n", 0, match.start()) + 1
                 witnesses.append(DeclarationWitness(file, line, "zuul-gateway"))
-        # Spring Cloud Gateway routes declared in Java: a @Bean returning a RouteLocator.
         if "RouteLocator" in text:
             code = _LITERALS_AND_COMMENTS.sub(_mask, text)
             if "org.springframework.cloud.gateway" in code and (

@@ -54,7 +54,6 @@ class ContractSelectionTests(unittest.TestCase):
                     self.assertEqual(Counter(facts.coverage), Counter(expected))
                     self.assertEqual(facts.coverage.count(generation_gap), 1)
                     self.assertEqual(facts.coverage.count(independent), 2)
-        # A selector must not infer acquisition obligations from a supplied document.
         unacquired = application_model(
             generated_contracts=(generated,),
             baseline_generated_contracts=(generated,),

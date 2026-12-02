@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Validated per-service inputs; direct callers retain source-only discovery. */
 record JavaSourceInputs(
     Path root, List<Path> sourceRoots, List<Path> sourceFiles, List<Path> resolutionFiles) {
   private static final Set<String> IGNORED_DIRECTORIES =
@@ -48,7 +47,6 @@ record JavaSourceInputs(
           || sourceFiles.stream().anyMatch(p -> !p.startsWith(root) || !Files.isRegularFile(p)))
         throw new IllegalArgumentException("Invalid service-owned Java sources");
     } else if (args.length == 1) {
-      // Direct analyzer tests can discover source beneath their own root.
       try (var paths = Files.walk(root)) {
         var files = paths.filter(p -> !ignored(root.relativize(p))).sorted().toList();
         sourceRoots.addAll(

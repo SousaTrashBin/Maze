@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Logical bean properties under the selected default Jackson model. */
 final class DtoProperties {
   private DtoProperties() {}
 
