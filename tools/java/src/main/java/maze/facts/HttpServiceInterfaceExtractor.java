@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** HTTP Service declarations become consumer evidence at their proxy registration site. */
 final class HttpServiceInterfaceExtractor {
   private static final String ANNOTATIONS = "org.springframework.web.service.annotation.";
   private static final String IMPORT = "org.springframework.web.service.registry.ImportHttpServices";

@@ -10,7 +10,6 @@ import com.github.javaparser.ast.expr.Expression;
 import java.util.List;
 import java.util.Set;
 
-/** Routing annotations and conservative media/version facts. */
 final class RouteAnnotations {
   private static final Set<String> MEDIA_ANNOTATIONS = Set.of("Produces", "Consumes");
   private static final Set<String> ROUTING_ANNOTATIONS =

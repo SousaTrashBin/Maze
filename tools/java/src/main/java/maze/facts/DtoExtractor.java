@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Service-owned bean/record properties with bounded Jackson projections and concrete types. */
 final class DtoExtractor {
   private DtoExtractor() {}
 

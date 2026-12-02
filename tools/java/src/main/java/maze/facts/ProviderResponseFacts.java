@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Qualified route identity is independent of the narrower scalar response model. */
 final class ProviderResponseFacts {
   private static final String SPRING = "org.springframework.web.bind.annotation.";
   private static final Map<String, String> METHODS = Map.ofEntries(

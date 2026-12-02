@@ -17,11 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Data-access call sites: calls on a source repository, a Panache entity or repository, or a
- * JDBC/Mongo/JPA client receiver. Receivers are named by declared type spelling, so unresolved
- * library types still count; calls on unknown receivers are left out.
- */
+/** Count qualified storage calls even when dependency types cannot load. */
 final class DataAccessExtractor {
   private DataAccessExtractor() {}
 
@@ -52,7 +48,6 @@ final class DataAccessExtractor {
       "io.quarkus.mongodb.panache.PanacheMongoRepositoryBase",
       "io.quarkus.mongodb.panache.reactive.ReactivePanacheMongoRepository",
       "io.quarkus.mongodb.panache.reactive.ReactivePanacheMongoRepositoryBase");
-  // Panache active-record operations; other entity methods (getters, helpers) are not storage.
   private static final Set<String> PANACHE_OPERATIONS = Set.of(
       "persist", "persistAndFlush", "persistOrUpdate", "update", "delete", "deleteAll",
       "deleteById", "count", "find", "findAll", "findById", "findByIdOptional", "list",
@@ -77,7 +72,6 @@ final class DataAccessExtractor {
     }
   }
 
-  /** An unqualified Panache operation inside the entity itself, such as count() or list(...). */
   private static Receiver inherited(MethodCallExpr call) {
     if (!PANACHE_OPERATIONS.contains(call.getNameAsString())) return null;
     var owner = AstValues.ancestor(call, ClassOrInterfaceDeclaration.class).orElse(null);
@@ -170,7 +164,6 @@ final class DataAccessExtractor {
     return candidates.size() == 1 ? candidates.get(0) : null;
   }
 
-  /** Whether a source type extends or implements one of the given library types, by spelling. */
   private static boolean extendsAny(ClassOrInterfaceDeclaration type, Set<String> bases, Set<String> seen) {
     if (seen.size() >= 16 || !seen.add(type.getFullyQualifiedName().orElse(type.getNameAsString())))
       return false;

@@ -19,7 +19,6 @@ import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration.C
 import java.util.List;
 import java.util.Set;
 
-/** Imperative-loop sites and bounded Spring HTTP calls. */
 final class HttpCallExtractor {
   private static final Set<String> HTTP_METHODS =
       Set.of(
@@ -71,7 +70,6 @@ final class HttpCallExtractor {
     }
   }
 
-  /** Whether a loop statement encloses the call within its method or lambda. */
   static boolean inLoop(MethodCallExpr call) {
     Node ancestor = call.getParentNode().orElse(null);
     while (ancestor != null
@@ -86,11 +84,7 @@ final class HttpCallExtractor {
     return false;
   }
 
-  /**
-   * Energy-only: whether the call runs once per element although inLoop says no. It sits in a
-   * lambda passed to an iteration method (forEach, or a stream/Multi/Flux operator), or in a
-   * lambda inside a loop. Lambdas given to Optional, Mono or Uni run once. Kept apart from loops
-   * so chatty-call checks keep their statement-loop scope.
+  /** Iterating lambdas affect energy counts. Chatty-call checks use statement loops only.
    */
   static boolean inIteration(MethodCallExpr call) {
     if (inLoop(call)) return false;

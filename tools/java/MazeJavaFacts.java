@@ -4,7 +4,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import maze.facts.JavaFactsAnalyzer;
 
-/** Stable process entry point for MAZE source facts. */
 public final class MazeJavaFacts {
   private MazeJavaFacts() {}
 

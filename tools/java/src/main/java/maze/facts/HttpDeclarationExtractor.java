@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Declared HTTP endpoints, clients, response types and source coverage. */
 final class HttpDeclarationExtractor {
   private static final Set<String> CONTROLLER_ANNOTATIONS =
       Set.of("RestController", "Controller", "Path");

@@ -12,7 +12,6 @@ import com.github.javaparser.ast.stmt.BlockStmt;
 import java.math.BigInteger;
 import java.util.Set;
 
-/** Source-declared gRPC candidates; Python qualifies service/method names against local protobuf. */
 final class GrpcCallExtractor {
   private static final Set<String> FACTORIES = Set.of("newStub", "newBlockingStub", "newFutureStub");
   private static final Set<String> OPTIONS = Set.of("withDeadlineAfter", "withDeadline", "withWaitForReady",

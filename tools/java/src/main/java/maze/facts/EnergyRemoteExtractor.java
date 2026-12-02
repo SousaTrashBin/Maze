@@ -16,13 +16,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/**
- * Energy-only remote work: message sends and receives, gRPC client calls and gRPC providers.
+/** Energy-only remote bindings accept constructor injection. Unresolved names stay unknown.
  *
- * <p>The shared messaging and gRPC extractors feed topology and logical checks and refuse
- * constructor-injected emitters, templates and Mutiny stubs. Energy needs only "this method
- * triggers that handler", so these facts accept those shapes. Names are string literals or
- * static final String constants from source; anything else stays unnamed (a gap downstream).
  */
 final class EnergyRemoteExtractor {
   private EnergyRemoteExtractor() {}
@@ -73,10 +68,7 @@ final class EnergyRemoteExtractor {
 
   private record Binding(String type, List<AnnotationExpr> annotations) {}
 
-  /**
-   * The declared type and annotations of a receiver: a local or parameter of the enclosing
-   * method, or a field, whose annotations may sit on the constructor parameter assigned to it.
-   */
+  /** Receiver annotations can come from the constructor parameter assigned to a field. */
   private static Binding binding(ClassOrInterfaceDeclaration cls, Node site, String receiver) {
     var method = AstValues.ancestor(site, MethodDeclaration.class).orElse(null);
     if (method != null)

@@ -21,7 +21,6 @@ import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import java.util.List;
 import java.util.Set;
 
-/** Source-qualified Spring fluent client factories and nonescaping immutable bindings. */
 final class FluentHttpDestination {
   private enum Client {
     WEB("org.springframework.web.reactive.function.client.WebClient", FactDocument.HttpReceiverKind.WEBCLIENT),
@@ -232,8 +231,7 @@ final class FluentHttpDestination {
     return true;
   }
 
-  // shortcut: Boot auto-configuration is identified from source markers; customizers and explicit
-  // application exclusions need framework configuration resolution to recover the resulting URI.
+  // shortcut: Boot setup uses source markers. Customizers and exclusions need configuration resolution.
   private static boolean bootBuilder(Client kind, List<CompilationUnit> units) {
     String customizer = kind == Client.WEB ? "WebClientCustomizer" : "RestClientCustomizer";
     boolean boot = false;
