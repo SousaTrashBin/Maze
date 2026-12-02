@@ -120,6 +120,7 @@ class ApplicationModel:
     application_inventory: tuple[BuildModule, ...] = ()
     source_fingerprint: str = ""
     baseline_fingerprint: str | None = None
+    baseline_revision: str | None = None
     rule_fingerprint: str = ""
     source_revision: str = "unknown"
     target_name: str = "application"
