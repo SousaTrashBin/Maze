@@ -9,4 +9,4 @@ The Spring Maven tree is reused by [single-application pipeline tests](../../int
 and [Kubernetes context tests](../../integration/contracts/test_kubernetes_inputs.py).
 Copy fixtures into isolated temporary directories before modifying them in tests.
 Target binaries/classpaths are not analysis inputs. See the current
-[source-only adoption guide](../../../examples/development/adoption.md).
+[README](../../../README.md).

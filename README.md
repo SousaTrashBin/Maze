@@ -76,7 +76,7 @@ jobs:
 
 The action installs pinned analyzers, runs the same command and uploads the reports as an
 artifact, also when analysis fails. To check a pull request against its base, check the base out
-next to it and pass `baseline-path`. See [GitHub Action](examples/reporting/github-action.md)
+next to it and pass `baseline-path`. See [GitHub Action](guides/github-action.md)
 for every input and output.
 
 ## What it checks
@@ -141,21 +141,19 @@ The security pillar reports `NOT_IMPLEMENTED` with null metrics.
 | `--chain-length N`, `--hub-degree N` | 4, 5 | Graph thresholds |
 
 Each run writes `report.json` (complete results, coverage, pillars and decision), `report.txt`
-and `summary.md`. See [Reports](examples/reporting/README.md).
+and `summary.md`. See [Reports](guides/reports.md).
 
 ## Documentation
 
 | Topic | Where |
 | --- | --- |
-| Reports, views and the CI decision | [examples/reporting](examples/reporting/README.md) |
-| Analyzers, supporting checks and labelled evaluation | [examples/integrations](examples/integrations/README.md) |
-| Deployment contexts | [examples/deployment](examples/deployment/README.md) |
-| OpenAPI evidence | [examples/openapi](examples/openapi/README.md) |
-| Performance and timing | [examples/development/performance.md](examples/development/performance.md) |
-| Architecture and contributing | [examples/development](examples/development/README.md) |
-
-The [maze-benchmark](https://github.com/SousaTrashBin/maze-benchmark) repository holds the
-24-project evaluation corpus, the comparison with MSANose and MARS, and the energy test pipeline.
+| GitHub Action | [guides/github-action.md](guides/github-action.md) |
+| Reports, views and the CI decision | [guides/reports.md](guides/reports.md) |
+| Analyzers, checks and labeled evaluation | [guides/analyzers.md](guides/analyzers.md) |
+| Deployment contexts | [guides/deployment.md](guides/deployment.md) |
+| Performance and caches | [guides/performance.md](guides/performance.md) |
+| Architecture | [guides/development.md](guides/development.md) |
+| Contributing and security | [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) |
 
 ## Development
 
@@ -168,4 +166,5 @@ actionlint is installed separately (`brew install actionlint` on macOS).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for third-party code.
+To cite MAZE, use [CITATION.cff](CITATION.cff).
