@@ -27,8 +27,7 @@ class ExtractionFailureTests(unittest.IsolatedAsyncioTestCase):
                 (candidate / "Client.java").write_text("class Client {}")
                 (baseline / "openapi.json").write_text("{}")
                 if binary:
-                    # An unreadable analyzed input still fails the scan; non-analyzed
-                    # assets are excluded instead (see test_capture).
+                    # Capture reports excluded assets but fails when an analyzed input cannot be read.
                     (candidate / "unknown.properties").write_bytes(b"private-secret\0")
                 failure = (
                     "Semgrep skipped input files exceeding its size limit; analysis is incomplete."

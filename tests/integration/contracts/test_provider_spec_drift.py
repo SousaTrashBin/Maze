@@ -46,7 +46,6 @@ class ProviderDriftTests(unittest.IsolatedAsyncioTestCase):
                 root = Path(directory).resolve()
                 target = root / "source"
                 shutil.copytree(CORPUS / f"{framework}-undocumented", target)
-                # Qualify imports in the isolated subject, without changing labels.
                 provider = target / "producer/src/main/java/example/Provider.java"
                 provider.write_text(
                     provider.read_text()

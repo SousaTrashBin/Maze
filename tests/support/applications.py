@@ -84,7 +84,6 @@ def autooas_subject(root):
                 '@ApplicationPath("/v1") public class RestApplication extends Application {}\n'
             )
         (java / "Resource.java").write_text(source)
-    # Declared evidence is retained even when generated evidence is selected.
     (root / "spring/openapi.json").write_text(
         json.dumps(
             {

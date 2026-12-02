@@ -161,7 +161,6 @@ class RequestExtractionTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(decision.allowed)
             self.assertTrue(decision.operational_failure)
             for report in reports[1:]:
-                # Security is unimplemented; report-only energy abstains without a baseline.
                 self.assertIs(
                     report.status,
                     PillarStatus.INCOMPLETE

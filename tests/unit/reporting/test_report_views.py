@@ -283,7 +283,6 @@ class ReportViewTests(unittest.TestCase):
         self.assertEqual(
             len(re.findall(r"\bG[0-9]{3}\b", rendered(report, ReportView.OVERVIEW))), 110
         )
-        # Sharing a file, rule and message alone never claims a shared issue.
         same = replace(
             report, results=(replace(report.results[0], violations=(findings[0], findings[0])),)
         )

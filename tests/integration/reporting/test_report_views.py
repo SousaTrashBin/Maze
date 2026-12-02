@@ -101,7 +101,7 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
             analysis = AnalysisReport((result,))
             original = result.to_dict()
             self.assertEqual(len(result.violations), 2)
-            self.assertEqual(len(issue_groups(analysis)), 2)  # Preserve replica directions.
+            self.assertEqual(len(issue_groups(analysis)), 2)
             self.assertEqual(analysis.exit_code, 0)
             self.assertEqual(analysis.warning_count, 2)
             with patch.dict(os.environ):
@@ -230,7 +230,6 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 finding.issue,
                 "producer request field name (boolean) is incompatible with consumer Item.name (java.lang.String).",
             )
-            # Rendering must use captured analysis facts, even after the checkout changes.
             (target / "consumer/src/main/java/Item.java").write_text("changed\n")
             analysis = AnalysisReport((result,))
             with patch.dict(os.environ):
@@ -350,7 +349,6 @@ class ReportViewIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     for result in logical.analysis.results
                 ),
             )
-            # Render only captured evidence after the original source disappears.
             shutil.rmtree(target)
             saved = []
             for view in ReportView:

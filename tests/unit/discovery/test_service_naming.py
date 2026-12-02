@@ -46,7 +46,6 @@ class ServiceNamingTests(unittest.TestCase):
         self.assertIsNone(blocked.resolve("caller", "PaymentsService"))
         self.assertIsNone(blocked.resolve("caller", "payments_service"))
         self.assertIsNone(blocked.resolve("caller", "payments"))
-        # Supplying aliases must not mutate the caller's dictionary or sets.
         aliases = {"PAYMENTS_API": {"payments"}}
         mapped = ServiceResolver({"caller": {}, "payments": {}}, aliases=aliases)
         self.assertEqual(mapped.resolve("caller", "payments-api"), "payments")

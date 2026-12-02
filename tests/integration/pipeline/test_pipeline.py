@@ -73,9 +73,7 @@ class PipelineIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(resilience_sources.call_args.args[0], snapshots)
                 self.assertEqual(resilience_sources.call_args.args[0].name, "candidate")
                 self.assertIsInstance(model.resilience, tuple)
-                self.assertEqual(
-                    scanner.await_count, 1
-                )  # Baseline contracts need no infrastructure scan.
+                self.assertEqual(scanner.await_count, 1)
             self.assertEqual(len(captures), 2)
             self.assertEqual(model.source_hashes, captures[0].file_hashes)
             self.assertIsNot(model.source_hashes, captures[0].file_hashes)

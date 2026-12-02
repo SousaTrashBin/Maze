@@ -72,7 +72,6 @@ class EvaluationTests(unittest.TestCase):
                     self.assertEqual(counts.true_positive, 2)
                     self.assertEqual(counts.false_positive, 0)
                     self.assertEqual(counts.false_negative, 0)
-            # A single finding cannot satisfy both labels.
             counts = count_case(
                 case, ValidationResult(validator_name="Detector", violations=(findings[0],))
             )

@@ -64,7 +64,6 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertTrue(any("nullability" in issue.detail for issue in result.coverage))
             self.assertEqual(list(target.rglob("*.class")), [])
-            # A different imported Item must not bind to the one known local DTO.
             (directory / "Client.java").write_text(
                 'import elsewhere.Item; @org.springframework.cloud.openfeign.FeignClient(name="payments") interface Client { @GetMapping("/items") Item item(); }'
             )
@@ -103,7 +102,7 @@ class ContractToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any("stream" in finding.issue.lower() for finding in findings))
             self.assertTrue(all(finding.file.endswith("shop.proto") for finding in findings))
             self.assertTrue(all(finding.severity is Severity.WARNING for finding in findings))
-            self.assertEqual(len(findings), 4)  # two operations, both directions
+            self.assertEqual(len(findings), 4)
             self.assertEqual(
                 len(
                     issue_groups(

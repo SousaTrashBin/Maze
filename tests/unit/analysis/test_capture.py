@@ -349,7 +349,6 @@ class CaptureTests(unittest.TestCase):
             captured = capture(root)
             self.assertEqual({gap.file for gap in captured.excluded}, set(assets))
             self.assertEqual({gap.file for gap in captured.coverage}, set(failing))
-            # Excluded assets keep their bytes in the fingerprint; ignored archives are not read.
             self.assertEqual(set(captured.files), {*assets, *failing})
 
     def test_source_read_errors_are_not_optional_metadata_failures(self):

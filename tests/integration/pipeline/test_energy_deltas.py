@@ -17,8 +17,7 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/energy"
 
 class EnergyDeltaPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def test_repeated_remote_call_and_added_repository_call_are_the_only_deltas(self):
-        # Candidate repeats one remote call and adds one repository call; the CI consumer
-        # workflow scans the same pair.
+        # The consumer workflow scans this same baseline and candidate.
         with patch.dict(os.environ, tool_environment()):
             model = await captured_model(FIXTURES / "candidate", FIXTURES / "baseline")
             report = await analyze(model, Pillar.ENERGY)
@@ -34,9 +33,7 @@ class EnergyDeltaPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             deltas,
             {
-                # The repeated call statement plus one more run of the one-statement client.
                 ("orders", "GET", "/orders", "orders"): {"statements": "+2"},
-                # One more stock request, each handler now making two data accesses.
                 ("orders", "GET", "/orders", "stock"): {
                     "requests GET /stock/items": "+1",
                     "data accesses": "+3",

@@ -64,9 +64,7 @@ class BaselineContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(source_identity(baseline), original)
             self.assertEqual(model.baseline_fingerprint, original)
             self.assertFalse(model.ingestion_failures)
-            self.assertFalse(
-                model.baseline_contracts
-            )  # Generated-only evolution remains supported.
+            self.assertFalse(model.baseline_contracts)
             self.assertEqual(
                 {c.service for c in model.baseline_generated_contracts}, {"spring", "quarkus"}
             )

@@ -89,7 +89,6 @@ class LogicalLiteratureTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(
                 any(issue.file.endswith("Dynamic.java") for issue in graph.graph["coverage"])
             )
-            # A default configuration override still takes precedence over baseUri.
             config = target / "orders/src/main/resources/application.properties"
             config.write_text(
                 config.read_text() + "\nquarkus.rest-client.payments.url=http://payments/api\n"

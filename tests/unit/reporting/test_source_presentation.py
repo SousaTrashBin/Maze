@@ -63,9 +63,7 @@ class SourcePresentationTests(unittest.TestCase):
         )
         self.assertEqual(finding_message(custom_url), (ReportFragment(custom_url.issue),))
         self.assertEqual(finding.to_dict(), original)
-        self.assertIsNone(
-            finding.presentation
-        )  # Styling creates no field identity or source binding.
+        self.assertIsNone(finding.presentation)
 
     def test_missing_response_type_preserves_original_message_without_guessing(self):
         finding = Violation(
@@ -152,7 +150,6 @@ class SourcePresentationTests(unittest.TestCase):
                 self.assertIn("retained-end", plain)
                 self.assertNotIn("changed", plain)
                 snippet_lines = plain.split("╭─ Client.java:2\n")[1].split("╰─")[0].splitlines()
-                # Continuations keep the gutter, without inventing source line 3.
                 self.assertIn("1 │ // header", snippet_lines[0])
                 self.assertTrue(any("2 │" in line for line in snippet_lines))
                 self.assertTrue(all("│" in line for line in snippet_lines if line.strip()))
@@ -197,7 +194,6 @@ class SourcePresentationTests(unittest.TestCase):
             self.assertNotIn("do-not-retain", str(sources))
             self.assertEqual({s.line for s in sources}, {4, 5, 8, 11})
             self.assertIn("PLATFORM_DB: /data/platform.db", sources[0].content)
-            # Filtering a dynamic mount must not associate its line with a literal mount.
             self.assertNotIn("${OTHER}", str(sources))
 
     def test_source_excerpts_require_real_coordinates(self) -> None:

@@ -256,7 +256,6 @@ class ReviewPresentationTests(unittest.TestCase):
                     full_markdown = MarkdownReporter().render(analysis, view)
                     self.assertIn("Consumer:", full_markdown)
                     self.assertIn("Request:", full_markdown)
-        # Ambiguous roles must stay visible when a title cannot carry that context.
         conflict = report(
             "contract.rest_compatibility",
             "response shape",
@@ -364,8 +363,8 @@ class ReviewPresentationTests(unittest.TestCase):
             self.assertIn(boilerplate, MarkdownReporter().render(compact, view))
         assert finding.presentation is not None
         for context in (
-            entities[1:],  # Missing service.
-            entities[:2] + entities[3:],  # Missing comparison direction.
+            entities[1:],
+            entities[:2] + entities[3:],
             (*entities, ReportEntity("Service", "Billing")),
             (*entities, ReportEntity("Operation", "GET /orders")),
             tuple(replace(e, value="document") if e.label == "Operation" else e for e in entities),
@@ -594,7 +593,6 @@ class ReviewPresentationTests(unittest.TestCase):
 
 class ExplanationWordingTests(unittest.TestCase):
     def test_every_check_has_specific_review_guidance_and_an_explicit_limit(self):
-        # Check semantic limits, rather than freezing every sentence of product prose.
         limits = {
             LogicalCheckId.HARDCODED_ENDPOINTS: "intent",
             LogicalCheckId.CLIENT_RESILIENCE: "runtime protection",

@@ -279,11 +279,7 @@ class CalibrationUnitTests(unittest.TestCase):
                 _endpoint("d", "Ctrl", 1, "/unseen"),
             ),
         )
-        # Candidate adds:
-        # - a /hot (600 reqs): looped data_access (+n) -> loop-amplified & hits mysql
-        # - b /cold (6 reqs): +1 data_access -> 6 * 0.02 = 0.12s over 30s = +0.4% < 4% noise band -> within_noise
-        # - c /gaps (100 reqs): +1 statement AND an unresolved destination call -> incomplete (1 gap)
-        # - d /unseen (0 reqs in mix): +10 statements -> uncalibrated
+        # Each changed route exercises a different assessment outcome.
         cand_java = JavaFacts(
             source_methods=cand_methods,
             loops=(JavaLoopCall("a", "a/Ctrl.java", 4, "find", 9),),
@@ -337,15 +333,12 @@ class CalibrationUnitTests(unittest.TestCase):
         self.assertEqual(svc_map["mysql"].role, "database")
         self.assertTrue(svc_map["mysql"].loop_amplified)
         self.assertAlmostEqual(svc_map["mysql"].cpu_change_percent_range[0], 181.8, places=1)
-        # Cold endpoint b stays strictly within noise (fresh & held-out validated)
         self.assertEqual(svc_map["b"].status, "within_noise")
         self.assertEqual(svc_map["b"].severity, "info")
-        # Incomplete and uncalibrated
         self.assertEqual(svc_map["c"].status, "incomplete")
         self.assertEqual(svc_map["c"].coverage_gaps, 1)
         self.assertEqual(svc_map["d"].status, "uncalibrated")
 
-        # Verify OperationDeltaValidator severity adjustment and [loop-amplified] tag
         model = application_model(
             services=cand_facts.services,
             java=cand_facts.java,
@@ -357,7 +350,7 @@ class CalibrationUnitTests(unittest.TestCase):
         by_svc = {v.presentation.identity[3]: v for v in result.violations if v.presentation}
         self.assertEqual(by_svc["a"].severity, Severity.WARNING)
         self.assertIn("[loop-amplified]", by_svc["a"].issue)
-        self.assertEqual(by_svc["b"].severity, Severity.INFO)  # suppressed to INFO (within_noise)
+        self.assertEqual(by_svc["b"].severity, Severity.INFO)
         self.assertEqual(by_svc["c"].severity, Severity.WARNING)
         self.assertEqual(by_svc["d"].severity, Severity.WARNING)
 
@@ -550,7 +543,6 @@ class CalibrationUnitTests(unittest.TestCase):
         self.assertAlmostEqual(q_lo, -49.0)
         self.assertAlmostEqual(q_hi, 207.0)
 
-        # Verify end-to-end through assess_energy_deltas (previously raised ValueError on cubic).
         entry = ("a", "GET", "/hot")
         before = {
             entry: OperationProfile("a", "GET", "/hot", "a/Ctrl.java", 1, {"a": Demand()}, ())

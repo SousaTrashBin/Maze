@@ -227,7 +227,6 @@ class SpringDataRestFactTests(unittest.TestCase):
                 path.write_text(text)
                 facts = self.facts(root)
                 self.assertEqual(self.operations(facts), {})
-                # A lookalike annotation does not establish Spring Data REST ownership.
                 if label != "lookalike annotation":
                     self.assertTrue(facts["coverage"])
 

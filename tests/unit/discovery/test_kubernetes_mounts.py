@@ -37,7 +37,6 @@ spec:
                     "{name: secrets, mountPath: /etc/settings, subPath: password}",
                 )
             )
-            # One mount projects a directory beneath the other mount's file path.
             mounts = read_kubernetes(root).workloads[0].mounts
             self.assertTrue(all(m.content is None for m in mounts))
             self.assertTrue(all("configuration_mount_ambiguous" in m.limits for m in mounts))

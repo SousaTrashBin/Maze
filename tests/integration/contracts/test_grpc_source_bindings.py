@@ -104,7 +104,6 @@ class GrpcSourceBindingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([m.name for m in binding.required], ["Used"])
             self.assertEqual(binding.required[0].file, "client/src/main/java/example/Client.java")
             self.assertGreater(binding.required[0].column, 0)
-            # Bindings persist in the model; the validator needs no live captured source.
             self.assertFalse((await compare_buf(model.buf))[0])
 
     async def test_missing_called_method_preserves_wire_diagnostics_and_baseline_error(self):

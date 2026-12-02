@@ -371,7 +371,6 @@ class EnergyHeuristicReportTests(unittest.IsolatedAsyncioTestCase):
                         {"logical", "security", "energy"},
                     )
                     energy = next(row for row in payload["reports"] if row["pillar"] == "energy")
-                    # Without a baseline the report-only energy pillar abstains.
                     self.assertEqual(energy["status"], "INCOMPLETE")
                     self.assertIn("baseline", energy["reason"])
                     self.assertEqual([r["status"] for r in energy["results"]], ["SKIPPED"])
