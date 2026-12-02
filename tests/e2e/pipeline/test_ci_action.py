@@ -155,6 +155,9 @@ class ConsumerActionTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("Target folder not found.", result.stdout)
+            summary = (root / "invocation/reports/summary.md").read_text()
+            self.assertIn("Target folder not found.", summary)
             report = json.loads((root / "invocation/reports/report.json").read_text())
             self.assertFalse(report["analysis_complete"])
             self.assertFalse(report["decision"]["allowed"])

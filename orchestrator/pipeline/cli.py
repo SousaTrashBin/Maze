@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
+from stat import S_ISDIR
 
 from orchestrator.core.analysis.checks import required_check_ids
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
@@ -51,6 +52,16 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--require-complete-coverage", action="store_true")
     run.add_argument("--policy-mode", choices=("enforce", "report"), default="enforce")
     return result
+
+
+def folder_missing(path: Path) -> bool:
+    # Path.is_dir() hides permission errors on Python 3.14.
+    try:
+        return not S_ISDIR(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
 
 
 def failed_reports(
@@ -161,7 +172,12 @@ async def execute(args: argparse.Namespace) -> int:
         reports = failed_reports("Analysis was cancelled.", settings, model)
     except Exception as exc:
         # Parser diagnostics can contain raw credentials from configuration files.
-        reports = failed_reports(f"Analysis failed ({type(exc).__name__}).", settings, model)
+        # Folder names stay out of CI logs.
+        if folder_missing(target):
+            reason = "Target folder not found."
+        else:
+            reason = f"Analysis failed ({type(exc).__name__})."
+        reports = failed_reports(reason, settings, model)
     decision = policy.evaluate(reports)
     published = False
     try:

@@ -18,9 +18,12 @@ jobs:
           view: overview
 ```
 
-The Action installs checksum-pinned analyzer tools, captures the selected source, runs the public `python -m orchestrator.pipeline run` command, and publishes `report.json`, `report.txt` and `summary.md`. It does not build, generate or execute application code. Setup may compile MAZE's own analyzer helper.
+The Action installs pinned analyzers, scans the source and uploads `report.json`, `report.txt` and
+`summary.md`. It never builds or runs the application.
 
-Enforcement is enabled by default. Logical errors and failed/incomplete analysis fail the job. Warnings alone do not fail it. Set `policy-mode: report` to publish a completed analysis without enforcing logical findings; operational failures still fail. Available diagnostics and reports are published even when analysis fails.
+Logical errors and incomplete analysis fail the job; warnings do not. With `policy-mode: report`,
+findings do not fail the job, but incomplete analysis still does. Available reports are published
+even when analysis fails.
 
 | Input | Default | Purpose |
 | --- | --- | --- |
@@ -59,14 +62,18 @@ only on pull requests. The energy comparison is `INCOMPLETE` without it.
 On pull requests this workflow compares the checked-out test merge commit with
 the event's base SHA.
 
-Baseline comparison uses a checkout supplied by the calling workflow. MAZE does not fetch revisions or create baseline worktrees. Candidate and baseline inputs are captured separately. Optional deployment input selects one context; alternative deployments are not merged silently.
+MAZE does not fetch the baseline itself. It captures both folders separately.
 
-Outputs are `reports-path`, `artifact-id`, `source-revision`, `analysis-complete`, `coverage-complete` and `gate-allowed`. Completion, coverage and acceptance are separate: a completed analysis may have partial coverage or block the change. Security remains `NOT_IMPLEMENTED` with null metrics. Energy is advisory. Add
-`energy-calibration` alongside `baseline-path` to request relative CPU estimates
-from a compatible profile. Profiles fitted with metered energy can also estimate
-relative energy changes.
+## Outputs
 
-[Report details](README.md) explains the views and their coverage limits.
+| Output | Meaning |
+| --- | --- |
+| `reports-path` | Folder with the reports |
+| `artifact-id` | Uploaded report artifact |
+| `source-revision` | Git revision, when available |
+| `analysis-complete` | Whether logical analysis completed |
+| `coverage-complete` | Whether the logical checks had no gaps or skips |
+| `gate-allowed` | Whether the CI decision allows the change |
 
-The Action selects the full [logical check inventory](../../orchestrator/core/analysis/checks.py).
-Reports explain any checks the scan had to skip. Warnings alone do not fail the job.
+These results are separate: a completed analysis can have partial coverage or block the change.
+Energy is advisory and security is `NOT_IMPLEMENTED`. See [Reports](reports.md).

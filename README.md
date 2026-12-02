@@ -30,11 +30,11 @@ Requirements: Python 3.13+, [uv](https://docs.astral.sh/uv/) and JDK 21+.
 ```bash
 git clone https://github.com/SousaTrashBin/Maze.git && cd Maze
 make setup     # Python dependencies and checksum-pinned analyzers
-uv run --locked --no-sync python -m orchestrator.pipeline run --target /path/to/application
+uv run --locked --no-sync python -m orchestrator.pipeline run --target tests/fixtures/labeled/rest-broken
 ```
 
-Example on a two-service fixture where the consumer calls a route the producer does not declare
-(abridged):
+This included example has two services. The consumer calls a route the producer does not declare,
+so MAZE blocks it (abridged):
 
 ```text
 MAZE · rest-broken ──────────────────────────────────────────────
@@ -55,7 +55,8 @@ G001 ERROR: Possible HTTP route mismatch · 1 finding
   Rule: maze:rest-route-declared
 ```
 
-The exit code is non-zero when the gate blocks or the analysis is incomplete.
+The exit code is non-zero when the gate blocks or the analysis is incomplete. To analyze your own
+application, change `--target`. See [Options](guides/options.md).
 
 ## Use in GitHub Actions
 
@@ -76,7 +77,7 @@ jobs:
 
 The action installs pinned analyzers, runs the same command and uploads the reports as an
 artifact, also when analysis fails. To check a pull request against its base, check the base out
-next to it and pass `baseline-path`. See [GitHub Action](examples/reporting/github-action.md)
+next to it and pass `baseline-path`. See [GitHub Action](guides/github-action.md)
 for every input and output.
 
 ## What it checks
@@ -112,7 +113,6 @@ flowchart LR
     C --> D[Application model]
     D --> E[Logical checks]
     D --> H[Energy work deltas]
-    D -. planned .-> F[Security]
     E --> G[Decision + reports]
     H --> G
 ```
@@ -126,36 +126,21 @@ traffic mix. Profiles fitted with metered energy can also estimate relative ener
 The energy check is advisory and stays incomplete when the baseline or call coverage is missing.
 The security pillar reports `NOT_IMPLEMENTED` with null metrics.
 
-## Options
-
-| Option | Default | Effect |
-| --- | --- | --- |
-| `--target PATH` | required | Application checkout to analyze |
-| `--baseline PATH` | none | Existing baseline checkout for evolution checks |
-| `--energy-calibration PATH` | none | Benchmark calibration profile for relative impact estimates |
-| `--deployment-context PATH` | auto | Select one deployment context when several exist |
-| `--output PATH` | temporary folder | Fresh report folder outside both checkouts |
-| `--view` | `overview` | `overview`, `detailed` or `debug` |
-| `--policy-mode` | `enforce` | `report` publishes the decision without failing on findings |
-| `--require-complete-coverage` | off | Also block on coverage gaps and skipped checks |
-| `--chain-length N`, `--hub-degree N` | 4, 5 | Graph thresholds |
-
 Each run writes `report.json` (complete results, coverage, pillars and decision), `report.txt`
-and `summary.md`. See [Reports](examples/reporting/README.md).
+and `summary.md`. See [Reports](guides/reports.md).
 
 ## Documentation
 
 | Topic | Where |
 | --- | --- |
-| Reports, views and the CI decision | [examples/reporting](examples/reporting/README.md) |
-| Analyzers, supporting checks and labelled evaluation | [examples/integrations](examples/integrations/README.md) |
-| Deployment contexts | [examples/deployment](examples/deployment/README.md) |
-| OpenAPI evidence | [examples/openapi](examples/openapi/README.md) |
-| Performance and timing | [examples/development/performance.md](examples/development/performance.md) |
-| Architecture and contributing | [examples/development](examples/development/README.md) |
-
-The [maze-benchmark](https://github.com/SousaTrashBin/maze-benchmark) repository holds the
-24-project evaluation corpus, the comparison with MSANose and MARS, and the energy test pipeline.
+| Command options | [guides/options.md](guides/options.md) |
+| GitHub Action | [guides/github-action.md](guides/github-action.md) |
+| Reports, views and the CI decision | [guides/reports.md](guides/reports.md) |
+| Analyzers, checks and labeled evaluation | [guides/analyzers.md](guides/analyzers.md) |
+| Deployment contexts | [guides/deployment.md](guides/deployment.md) |
+| Performance and caches | [guides/performance.md](guides/performance.md) |
+| Architecture | [guides/development.md](guides/development.md) |
+| Contributing and security | [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) |
 
 ## Development
 
@@ -168,4 +153,5 @@ actionlint is installed separately (`brew install actionlint` on macOS).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for third-party code.
+To cite MAZE, use [CITATION.cff](CITATION.cff).

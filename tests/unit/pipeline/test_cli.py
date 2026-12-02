@@ -213,11 +213,12 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
     async def test_ingestion_failure_publishes_safe_diagnostics_in_report_mode(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            (root / "source").mkdir()
             args = parser().parse_args(
                 [
                     "run",
                     "--target",
-                    str(root / "missing"),
+                    str(root / "source"),
                     "--output",
                     str(root / "reports"),
                     "--policy-mode",
@@ -233,6 +234,38 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("secret-input-value", saved)
             self.assertIn("ValueError", saved)
             self.assertEqual(len(json.loads(saved)["reports"]), 3)
+
+    async def test_missing_target_is_named_without_publishing_its_location(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            args = parser().parse_args(
+                ["run", "--target", str(root / "absent"), "--output", str(root / "reports")]
+            )
+            with redirect_stdout(StringIO()):
+                self.assertEqual(await execute(args), 1)
+            saved = (root / "reports/report.json").read_text()
+            self.assertIn("Target folder not found.", saved)
+            self.assertNotIn(str(root.resolve()), saved)
+
+    async def test_unreadable_folders_are_not_reported_as_missing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "locked").mkdir()
+            args = parser().parse_args(
+                ["run", "--target", str(root / "locked"), "--output", str(root / "reports")]
+            )
+            with (
+                patch(
+                    "orchestrator.pipeline.ingestion.build_application_model",
+                    new=AsyncMock(side_effect=ValueError("denied")),
+                ),
+                patch("orchestrator.pipeline.cli.S_ISDIR", side_effect=PermissionError),
+                redirect_stdout(StringIO()),
+            ):
+                self.assertEqual(await execute(args), 1)
+            saved = (root / "reports/report.json").read_text()
+            self.assertIn("Analysis failed (ValueError).", saved)
+            self.assertNotIn("not found", saved)
 
     async def test_reports_cannot_modify_candidate_or_baseline(self):
         with tempfile.TemporaryDirectory() as temporary:

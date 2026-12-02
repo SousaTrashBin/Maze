@@ -1,6 +1,4 @@
 .idea/
-maze.jpg
-git_setup.sh
 
 __pycache__/
 *.py[cod]
