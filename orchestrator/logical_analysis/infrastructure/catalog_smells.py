@@ -444,14 +444,20 @@ def _per_service(
             _candidate(
                 rule,
                 ".",
-                f"{issue.format(service=f'all {len(flagged)} services')} Services: {names}.",
+                f"{issue.format(service=f'all {len(flagged)} checked services', declares='declare', is_='are')} Services: {names}.",
                 rule_text,
                 *(detail for details in flagged.values() for detail in details),
             )
         ]
     roots = {service.name: service.root for service in model.services}
     return [
-        _candidate(rule, roots[name], issue.format(service=name), rule_text, *details)
+        _candidate(
+            rule,
+            roots[name],
+            issue.format(service=name, declares="declares", is_="is"),
+            rule_text,
+            *details,
+        )
         for name, details in sorted(flagged.items())
     ]
 
@@ -533,7 +539,7 @@ class NoHealthCheckValidator(InfraAnalysisValidator):
             model,
             flagged,
             len(model.services) - len(coverage),
-            "No health check candidate: {service} declares no health-check library and no container health check.",
+            "No health check candidate: {service} {declares} no health-check library and no container health check.",
             f"Rule after {MARS}: none of the recognized health-check libraries ({', '.join(_HEALTH_LIBRARIES)}) and no declared Compose healthcheck or Kubernetes probe.",
         )
         return ValidationResult(
@@ -645,7 +651,7 @@ class LocalLoggingValidator(InfraAnalysisValidator):
             model,
             flagged,
             len(dependencies),
-            "Local logging candidate: {service} declares no distributed-logging library, and no log shipper or logging driver is declared.",
+            "Local logging candidate: {service} {declares} no distributed-logging library, and no log shipper or logging driver is declared.",
             f"Rule after {MARS}: none of the recognized log-shipping libraries and no Logstash, Fluentd, Fluent Bit, Filebeat, Promtail, Graylog or Vector image or remote Compose logging driver.",
         )
         return ValidationResult(
@@ -739,7 +745,7 @@ class InsufficientMonitoringValidator(InfraAnalysisValidator):
             model,
             flagged,
             len(dependencies),
-            "Insufficient monitoring candidate: {service} declares no metrics or tracing library and is not a declared scrape target.",
+            "Insufficient monitoring candidate: {service} {declares} no metrics or tracing library and {is_} missing from the declared scrape targets.",
             f"Rule after {MARS}: none of the recognized monitoring libraries (Micrometer registries, Prometheus, Zipkin, Sleuth, OpenTelemetry and others) and no Prometheus static scrape of the service.",
         )
         return ValidationResult(
