@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -33,8 +35,16 @@ def download(entry: dict[str, str], cache: Path | None = None) -> bytes:
                 cached.touch()
                 return data
         cached.unlink(missing_ok=True)
-    with urllib.request.urlopen(entry["url"], timeout=120) as response:
-        data = response.read()
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(entry["url"], timeout=120) as response:
+                data = response.read()
+            break
+        except (OSError, http.client.HTTPException) as error:
+            print(f"Download attempt {attempt + 1} of 3 failed: {entry['url']}: {error}")
+            if attempt == 2:
+                raise
+            time.sleep(5)
     if hashlib.sha256(data).hexdigest() != entry["sha256"]:
         raise ValueError("Analyzer download checksum mismatch")
     if cached is not None:
