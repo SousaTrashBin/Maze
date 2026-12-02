@@ -101,7 +101,6 @@ class OperationFlow:
         self._endpoints: dict[str, list[JavaEndpoint]] = defaultdict(list)
         for endpoint in model.provider_endpoints:
             self._endpoints[endpoint.service].append(endpoint)
-        # Callee key -> methods it may run: the declaration and overrides in subtypes.
         self._dispatch: dict[str, dict[str, list[JavaSourceMethod]]] = {}
         for service, methods in self._methods.items():
             by_key = self._dispatch[service] = defaultdict(list)

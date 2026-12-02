@@ -53,8 +53,7 @@ class JsonSchemaValidator(ContractAnalysisValidator):
                 violations.append(
                     Violation(
                         rule_id=RuleId.JSON_VALIDATION,
-                        # Bean validation does not cascade into scalar elements; size/element
-                        # constraints remain guidance, not a missing @Valid.
+                        # Scalar collections can have size and element constraints without needing @Valid.
                         severity=Severity.INFO if scalar else Severity.WARNING,
                         file=payload.file,
                         line_number=payload.line,
@@ -66,8 +65,7 @@ class JsonSchemaValidator(ContractAnalysisValidator):
                                 payload.line,
                                 payload.service,
                             ),
-                            # These facts lack method/parameter columns; two
-                            # same-line declarations can otherwise collide.
+                            # Without method or parameter columns, same-line declarations need separate identities.
                             identity=None,
                             title="JSON body without declared cascaded validation",
                             category="validation annotation",

@@ -129,8 +129,7 @@ def _validated_tool(name: str) -> ValidatedTool:
         ) from exc
 
 
-# JVM unified logging and VM warnings go to stdout by default; a warning such as a failed thread
-# start under load would corrupt the analyzers' JSON results, so both are sent to stderr.
+# Send JVM warnings to stderr to keep the analyzer's stdout valid JSON.
 JVM_OUTPUT_TO_STDERR = ("-Xlog:disable", "-Xlog:all=warning:stderr", "-XX:+DisplayVMOutputToStderr")
 
 

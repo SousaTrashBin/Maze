@@ -260,7 +260,7 @@ def _parse_route(
         or "${" in prefix
     ):
         raise ValueError("Route prefix must be a literal HTTP URL without credentials")
-    _ = parsed.port  # Validate malformed ports at the input boundary.
+    _ = parsed.port
     destination = row["destination"]
     if destination is not None:
         destination = _text(destination)

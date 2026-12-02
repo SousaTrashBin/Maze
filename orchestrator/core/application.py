@@ -110,7 +110,6 @@ class ApplicationModel:
     proto_declarations: tuple[ProtoDeclarationFact, ...] = ()
     deployment: DeploymentContext | None = None
     baseline_present: bool = False
-    # Baseline services, Java, REST and provider facts for revision-to-revision operation flow.
     baseline_flow: FlowFacts | None = None
     provider_failure: str | None = None
     buf_failure: str | None = None

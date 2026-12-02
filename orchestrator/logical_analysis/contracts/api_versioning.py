@@ -125,8 +125,7 @@ class ApiVersioningValidator(ContractAnalysisValidator):
                             sources=source_excerpt(
                                 model.source_files, endpoint.file, endpoint.line, endpoint.service
                             ),
-                            # These facts lack method/parameter columns; two
-                            # same-line declarations can otherwise collide.
+                            # Without method or parameter columns, same-line declarations need separate identities.
                             identity=None,
                             title="API routes without supported version routing",
                             category="version routing",

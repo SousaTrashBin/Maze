@@ -11,5 +11,4 @@ rules:
         - "*.xml"
     severity: INFO
     patterns:
-      # Match standard connection strings (JDBC, MongoDB, PostgreSQL, etc.)
       - pattern-regex: "(jdbc:[^\\s\"']+)|(mongodb(?:\\+srv)?://[^\\s\"']+)|(postgres(?:ql)?://[^\\s\"']+)"

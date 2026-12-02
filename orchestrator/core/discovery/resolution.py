@@ -22,8 +22,7 @@ def service_alias_key(value: str) -> str:
 
 
 def _stem(value: str) -> str:
-    # URL hosts lose their original case. Strip suffixes after the shared spelling
-    # normalization so bare aliases and hosts use the same fallback and block list.
+    # Normalize hosts and aliases before applying the same suffix and block rules.
     return SERVICE_SUFFIX.sub("", service_alias_key(value))
 
 

@@ -8,8 +8,7 @@ from orchestrator.core.rules import RuleId
 from orchestrator.logical_analysis.infrastructure.base import InfraAnalysisValidator
 from orchestrator.logical_analysis.infrastructure.catalog_smells import _service_dependencies
 
-# Infrastructure servers are small by design; MARS excludes them from nano with a name ban list,
-# MAZE recognizes them by their server dependency instead.
+# MARS excludes small infrastructure servers by name. MAZE checks their dependencies.
 # MARS's mega rule is relative only; MAZE adds an absolute floor for small applications.
 MEGA_MINIMUM_LINES = 1000
 

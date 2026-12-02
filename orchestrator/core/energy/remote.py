@@ -37,7 +37,6 @@ class RemoteCall:
     column: int
     label: str
     destination: str | None
-    # The handler's file and line in the destination, when it is Java source.
     handler: tuple[str, int] | None
     reason: str = ""
 

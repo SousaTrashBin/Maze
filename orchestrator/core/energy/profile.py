@@ -88,7 +88,6 @@ class _Walk:
         repeated = (*facts.java.loops, *facts.java.iterations)
         self.loops = {(loop.file, loop.line, loop.column) for loop in repeated}
         self.loop_lines = {(loop.file, loop.line, loop.name) for loop in repeated}
-        # Remote calls and data accesses owned by their innermost enclosing method.
         self.operations: dict[tuple[str, str], list[RestOperation]] = defaultdict(list)
         for operation in facts.rest.operations:
             if method := flow.enclosing(operation.source, operation.file, operation.line):
@@ -97,7 +96,6 @@ class _Walk:
         for call in facts.remote:
             if method := flow.enclosing(call.source, call.file, call.line):
                 self.remote[call.source, method.key].append(call)
-        # Every (service, method) any profile visited, for inventory audits.
         self.reached: set[tuple[str, str]] = set()
         self.accesses: dict[tuple[str, str], list[tuple[str, int, int]]] = defaultdict(list)
         for access in facts.java.data_access:
@@ -316,8 +314,7 @@ def inventory(facts: FlowFacts) -> dict[str, dict]:
                 "gaps": len(profile.coverage),
             }
         )
-    # Methods some source method calls (through dispatch): an unreached access in one of them
-    # points at a missing edge; in a method nothing calls, at dead code or a framework callback.
+    # An access in a called but unreached method can indicate a missing flow edge.
     called = {
         (s.name, target.key)
         for s in facts.services

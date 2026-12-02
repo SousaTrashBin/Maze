@@ -176,7 +176,6 @@ def _prometheus_configuration(
         or not binding.dockerfile
         or binding.configuration_limits
         or binding.network_limits
-        # The exact ADD recipe below establishes the configuration copy for this check.
         or any(limit != "dockerfile_copy_unresolved" for limit in binding.deployment_limits)
         or any(
             volume.target == "/etc/prometheus"

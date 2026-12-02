@@ -400,8 +400,7 @@ def _apply_selected_environment(
     environment = dict(service.environment)
     used_environment: set[str] = set()
     for key in tuple(config):
-        # Only unambiguous env spellings of existing keys are supported; do not
-        # invent relaxed-binding keys or interpret remote/secret config sources.
+        # Accept only unambiguous aliases for known keys. Remote and secret values stay unresolved.
         spellings = env_spellings[key] | environment_spellings(key, service.framework)
         candidates = {env_value for n in spellings if (env_value := environment.get(n)) is not None}
         if candidates:

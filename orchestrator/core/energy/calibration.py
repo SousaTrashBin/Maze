@@ -913,7 +913,6 @@ def assess_energy_deltas(
             )
             finding_pairs = [app_pair]
 
-            # Evaluate affected database containers alongside the app service.
             if da_delta:
                 da_rises = rises(da_delta)
                 da_loop = da_rises and max_loop_degree(da_delta) >= 1
