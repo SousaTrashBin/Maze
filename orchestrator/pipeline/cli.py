@@ -195,7 +195,7 @@ async def execute(args: argparse.Namespace) -> int:
             output.mkdir(parents=True, exist_ok=True)
             (output / "summary.md").write_text("# MAZE analysis incomplete\n\n" + message + "\n")
         except OSError:
-            pass  # The original publication failure still determines the outcome.
+            pass
         print("MAZE: " + message, file=sys.stderr)
         if cancellation is not None:
             raise cancellation from None

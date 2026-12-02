@@ -34,7 +34,6 @@ def review_evidence(group: IssueGroup, *, detailed: bool) -> ReviewEvidence:
         key = tuple((p.text, p.emphasis) for p in finding_message(finding))
         distinct.setdefault(key, finding)
     observations = tuple(distinct.values())
-    # One representative per retained owner first, then other files in stable order.
     owners: dict[str, SourceFrame] = {}
     for frame in frames:
         owners.setdefault(frame.label, frame)
