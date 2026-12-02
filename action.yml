@@ -7,6 +7,9 @@ inputs:
   baseline-path:
     description: Optional existing baseline directory relative to workspace.
     default: ''
+  energy-calibration:
+    description: Optional calibration-profile.json path relative to workspace for workload-weighted energy estimates.
+    default: ''
   deployment-context:
     description: Optional selected deployment context relative to target.
     default: ''
@@ -102,6 +105,7 @@ runs:
         MAZE_DIRECTORY: ${{ steps.initialize.outputs.directory }}
         MAZE_TARGET: ${{ inputs.target }}
         MAZE_BASELINE_PATH: ${{ inputs.baseline-path }}
+        MAZE_ENERGY_CALIBRATION: ${{ inputs.energy-calibration }}
         MAZE_DEPLOYMENT_CONTEXT: ${{ inputs.deployment-context }}
         MAZE_VIEW: ${{ inputs.view }}
         MAZE_POLICY_MODE: ${{ inputs.policy-mode }}

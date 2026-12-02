@@ -41,6 +41,7 @@ class ActionTests(unittest.TestCase):
                 ("MAZE_TARGET", "../outside"),
                 ("MAZE_BASELINE_PATH", "../outside"),
                 ("MAZE_BASELINE_PATH", "missing"),
+                ("MAZE_ENERGY_CALIBRATION", "../outside"),
                 ("MAZE_CHAIN_LENGTH", "1"),
                 ("MAZE_HUB_DEGREE", "0"),
                 ("MAZE_POLICY_MODE", "accept"),
@@ -56,13 +57,37 @@ class ActionTests(unittest.TestCase):
                     ci_action.arguments(root / "invocation")
             baseline = root / "baseline"
             baseline.mkdir()
+            calibration = root / "calibration-profile.json"
+            calibration.write_text("{}")
             with patch.dict(
                 os.environ,
-                {"GITHUB_WORKSPACE": str(root), "MAZE_BASELINE_PATH": "baseline"},
+                {
+                    "GITHUB_WORKSPACE": str(root),
+                    "MAZE_BASELINE_PATH": "baseline",
+                    "MAZE_ENERGY_CALIBRATION": "calibration-profile.json",
+                },
                 clear=True,
             ):
                 forwarded = ci_action.arguments(root / "invocation")
             self.assertEqual(forwarded[forwarded.index("--baseline") + 1], str(baseline.resolve()))
+            self.assertEqual(
+                forwarded[forwarded.index("--energy-calibration") + 1],
+                str(calibration.resolve()),
+            )
+            missing_calibration = root / "missing-calibration.json"
+            with patch.dict(
+                os.environ,
+                {
+                    "GITHUB_WORKSPACE": str(root),
+                    "MAZE_ENERGY_CALIBRATION": "missing-calibration.json",
+                },
+                clear=True,
+            ):
+                forwarded_missing = ci_action.arguments(root / "invocation")
+            self.assertEqual(
+                forwarded_missing[forwarded_missing.index("--energy-calibration") + 1],
+                str(missing_calibration.resolve()),
+            )
 
     def test_publication_preserves_complete_blocked_and_partial_outcomes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -86,7 +111,7 @@ class ActionTests(unittest.TestCase):
                 )
                 self.assertEqual(values["analysis-complete"], str(failure is None).lower())
                 self.assertEqual(values["gate-allowed"], str(decision.allowed).lower())
-                self.assertIn("NOT_IMPLEMENTED", (directory / "summary").read_text())
+                self.assertIn("| Security | Unavailable |", (directory / "summary").read_text())
 
     def test_missing_or_malformed_reports_publish_false_outputs(self):
         for payload in (None, {"schema_version": 1}, ["not a report"], "corrupt-summary"):
