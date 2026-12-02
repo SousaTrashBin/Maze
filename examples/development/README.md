@@ -7,6 +7,7 @@ MAZE captures a checkout once and finalizes an `ApplicationModel` before running
 | core/capture | Input capture, content identity and temporary materialization |
 | core/discovery | Static service, module, configuration and deployment parsing |
 | core/java, communication, contracts, persistence | Typed facts and source analyzers |
+| core/energy, energy_analysis | Static per-request work profiles, calibration and baseline comparisons |
 | core/analysis | Model-only validator interface, registry helpers, settings and runner |
 | logical_analysis | Logical validators consuming the application model |
 | pipeline/ingestion | Source extraction and immutable model assembly |
@@ -22,7 +23,9 @@ There are no path-based validator compatibility interfaces, prepared-model repla
 
 ## Model authority and preservation
 
-The [field authority table](../../docs/refactor/REFACTOR_PLAN.md#stored-applicationmodel-field-authority-p03-01-2026-11-01) classifies all 37 currently stored ApplicationModel fields. Keep it current under the assigned model task; do not delete a fact because its name resembles another representation.
+The [ApplicationModel definition](../../orchestrator/core/application.py) gives
+the current field inventory. Use the evidence owners below when adding or
+consolidating fields.
 
 | Representation | Authority | Preserve the distinction |
 | --- | --- | --- |
@@ -35,7 +38,7 @@ The [field authority table](../../docs/refactor/REFACTOR_PLAN.md#stored-applicat
 | ServiceCall / DeploymentContext / ArchitectureExtraction | Possible application calls / selected static context / retained engine relationship evidence | Deployment, storage and unqualified engine relationships do not automatically become call edges. |
 | Failures / coverage / identity | Completion truth / bounded support / captured source-rule-tool provenance | A clean independent check cannot conceal failed ingestion, and repeated independent gaps must not be blindly deduplicated. |
 
-`java`, `java_inputs` and `protobuf` currently have retained evidence/test uses rather than direct pillar readers; preserve them until an explicitly assigned change establishes their disposition. Candidate ingestion acquires version-bounded Feign/Quarkus resilience once. The model-only core check warns only when response timeout and circuit breaker are both proven absent; unknown clients/configuration retain coverage. Security/energy remain unavailable placeholders. P07-03 removed disconnected source-link discovery and remote URL metadata. Source paths/excerpts remain readable; optional Git metadata is limited to revision provenance.
+`java`, `java_inputs` and `protobuf` currently have retained evidence/test uses rather than direct pillar readers; preserve them until an explicitly assigned change establishes their disposition. Candidate ingestion acquires version-bounded Feign/Quarkus resilience once. The model-only core check warns only when response timeout and circuit breaker are both proven absent; unknown clients/configuration retain coverage. Security remains unavailable. Energy compares baseline and candidate work using retained model facts. P07-03 removed disconnected source-link discovery and remote URL metadata. Source paths/excerpts remain readable; optional Git metadata is limited to revision provenance.
 
 ApplicationModel copies and freezes source_files, source_hashes, tool_versions and both levels of configuration at construction (P03-02), including dictionaries supplied through caller-owned read-only views. Ingestion supplies source_hashes directly from captured bytes, including inputs without usable text excerpts; hashes do not imply complete analysis. Ingestion owns candidate/baseline contract acquisition coverage; contract_facts forwards the selected stored tuple without synthesizing or deduplicating generation issues (P03-03). Declared-preferred evolution and generated-preferred supported REST keep independent source origins. Baseline ingestion retains independently qualified contracts and Buf descriptors through a private projection (P03-04); Semgrep, application topology and persistence run for the candidate only. Keep canonical JSON strings and independent decode copies; introduce no schema engine or mutable model graph. Pillars and renderers consume finalized facts without discovering files or consulting host environment.
 

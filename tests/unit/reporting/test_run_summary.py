@@ -135,7 +135,7 @@ class RunSummaryTests(unittest.TestCase):
         self.assertIn("Blocked", text)
         self.assertIn("Off", text)
         self.assertIn("report mode", text)
-        self.assertIn("NOT_IMPLEMENTED", text)
+        self.assertRegex(text, r"Security\s+Unavailable")
         self.assertEqual(text.count("Generation unavailable"), 1)
         self.assertLess(text.index("Generation unavailable"), text.index("Basis"))
         self.assertIn("/tmp/reports", text)
@@ -268,8 +268,11 @@ class RunSummaryTests(unittest.TestCase):
                             f"Run: **{'Completed' if complete else 'Incomplete'}**", markdown
                         )
                         self.assertIn("Coverage: **Partial**", markdown)
-                        for report in payload["reports"]:
-                            self.assertIn(f"| {report['pillar']} | {report['status']} |", markdown)
+                        security_status = (
+                            "Incomplete" if name == "incomplete-peer" else "Unavailable"
+                        )
+                        self.assertIn(f"| Security | {security_status} |", markdown)
+                        self.assertIn("| Energy | Unavailable |", markdown)
                         for report in payload["reports"][1:]:
                             self.assertIsNone(report["metrics"])
                             self.assertEqual(report["results"], [])

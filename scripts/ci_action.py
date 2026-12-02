@@ -28,6 +28,7 @@ def arguments(directory: Path) -> list[str]:
     args = ["run", "--target", str(target), "--output", str(directory / "reports")]
     for variable, option in (
         ("MAZE_BASELINE_PATH", "--baseline"),
+        ("MAZE_ENERGY_CALIBRATION", "--energy-calibration"),
         ("MAZE_DEPLOYMENT_CONTEXT", "--deployment-context"),
     ):
         selected = selected_path(

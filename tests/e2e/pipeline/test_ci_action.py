@@ -177,3 +177,50 @@ class ConsumerActionTests(unittest.TestCase):
             )
             self.assertEqual(values["analysis-complete"], "false")
             self.assertEqual(values["gate-allowed"], "false")
+
+    def test_missing_energy_calibration_falls_back_gracefully_in_action(self):
+        with tempfile.TemporaryDirectory(prefix="maze-action-cal-fallback-") as temporary:
+            root = Path(temporary)
+            target = root / "candidate"
+            baseline = root / "baseline"
+            shutil.copytree(FIXTURES / "energy/candidate", target)
+            shutil.copytree(FIXTURES / "energy/baseline", baseline)
+            directory = root / "invocation"
+            environment = tool_environment() | {
+                "GITHUB_WORKSPACE": str(root),
+                "MAZE_TARGET": "candidate",
+                "MAZE_BASELINE_PATH": "baseline",
+                "MAZE_ENERGY_CALIBRATION": "missing-calibration.json",
+                "GITHUB_OUTPUT": str(root / "outputs"),
+                "GITHUB_STEP_SUMMARY": str(root / "step-summary"),
+            }
+            scanned = subprocess.run(
+                [sys.executable, "-m", "scripts.ci_action", "run", str(directory)],
+                cwd=PROJECT_ROOT,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(scanned.returncode, 0, scanned.stdout + scanned.stderr)
+            published = subprocess.run(
+                [sys.executable, "-m", "scripts.ci_action", "publish", str(directory)],
+                cwd=PROJECT_ROOT,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(published.returncode, 0, published.stderr)
+            report = json.loads((directory / "reports/report.json").read_text())
+            energy = next(row for row in report["reports"] if row["pillar"] == "energy")
+            self.assertEqual(energy["status"], "INCOMPLETE")
+            self.assertIsNone(energy["metrics"])
+            self.assertIn("Calibration profile ignored", energy["reason"] or "")
+            self.assertTrue([v for res in energy["results"] for v in res["violations"]])
+            values = dict(
+                line.split("=", 1) for line in (root / "outputs").read_text().splitlines()
+            )
+            self.assertEqual(values["analysis-complete"], "true")
+            self.assertEqual(values["gate-allowed"], "true")
+            self.assertIn("Energy note:", (root / "step-summary").read_text())

@@ -12,7 +12,9 @@ Install MAZE's locked analyzer tooling with `make setup`. Setup compiles MAZE's
 Java helper and AutoOAS itself; it never compiles a target application.
 Analyzer versions/checksums live in `toolchain.lock.json`. Missing tools, malformed
 output, timeouts, and cancellation remain failures or explicit incomplete evidence.
-Security and energy remain unimplemented with null metrics.
+Security analysis is unavailable. MAZE's separate advisory energy report
+compares work per request against a baseline and can apply optional benchmark
+calibration. See [energy report semantics](../reporting/README.md#energy-and-security).
 
 Run independently labeled static fragments through the same model pipeline:
 
@@ -46,12 +48,11 @@ scanning; MAZE does not fetch those repositories or start trace collection.
 
 ## Supporting declaration and size checks
 
-Every run selects all 28 checks: the 13 core cross-service/infrastructure checks,
-the four OpenAPI/protobuf/validation/layering checks, the declaration, observability
-and size checks below, and six catalog-smell review checks (ESB usage, too many
-standards, wrong cuts, service intimacy, manual configuration, multiple instances per
-host). There is no check-selection switch. All use ingestion facts and never
-reopen target files.
+The default [logical check inventory](../../orchestrator/core/analysis/checks.py)
+contains 13 core checks and 20 supporting checks. The core covers contracts,
+service dependencies and infrastructure. Supporting checks cover declarations,
+observability, service size and architectural smell candidates. Every check uses
+facts captured during ingestion. Reports explain any checks the scan had to skip.
 
 | Check | Source evidence and unit | Bounds |
 | --- | --- | --- |

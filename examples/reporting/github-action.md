@@ -26,6 +26,7 @@ Enforcement is enabled by default. Logical errors and failed/incomplete analysis
 | --- | --- | --- |
 | `target` | `.` | Application directory relative to the workspace |
 | `baseline-path` | empty | Existing baseline directory relative to the workspace |
+| `energy-calibration` | empty | Existing benchmark calibration profile relative to the workspace |
 | `deployment-context` | empty | One selected context relative to the target |
 | `view` | `overview` | `overview`, `detailed` or `debug` |
 | `chain-length` | `4` | Minimum dependency-chain threshold, at least 2 |
@@ -35,8 +36,8 @@ Enforcement is enabled by default. Logical errors and failed/incomplete analysis
 | `cache` | `true` | Reuse verified analyzer downloads and analyzer compilation |
 
 To compare a pull request with its base, check both out side by side so neither tree contains
-the other, and pass the base as `baseline-path`. On pushes there is no base; the energy pillar is
-then `INCOMPLETE`.
+the other, and pass the base as `baseline-path`. This example supplies a baseline
+only on pull requests. The energy comparison is `INCOMPLETE` without it.
 
 ```yaml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -55,14 +56,17 @@ then `INCOMPLETE`.
           baseline-path: ${{ github.event_name == 'pull_request' && 'base' || '' }}
 ```
 
-The default pull request checkout is the merge commit with `base.sha`, so the deltas are exactly
-what merging the pull request changes.
+On pull requests this workflow compares the checked-out test merge commit with
+the event's base SHA.
 
 Baseline comparison uses a checkout supplied by the calling workflow. MAZE does not fetch revisions or create baseline worktrees. Candidate and baseline inputs are captured separately. Optional deployment input selects one context; alternative deployments are not merged silently.
 
-Outputs are `reports-path`, `artifact-id`, `source-revision`, `analysis-complete`, `coverage-complete` and `gate-allowed`. Completion, coverage and acceptance are separate: a completed analysis may have partial coverage or block the change. Security remains `NOT_IMPLEMENTED` with null metrics. Energy is report-only: it lists per-service work deltas against the baseline, keeps null metrics and never blocks.
+Outputs are `reports-path`, `artifact-id`, `source-revision`, `analysis-complete`, `coverage-complete` and `gate-allowed`. Completion, coverage and acceptance are separate: a completed analysis may have partial coverage or block the change. Security remains `NOT_IMPLEMENTED` with null metrics. Energy is advisory. Add
+`energy-calibration` alongside `baseline-path` to request relative CPU estimates
+from a compatible profile. Profiles fitted with metered energy can also estimate
+relative energy changes.
 
 [Report details](README.md) explains the views and their coverage limits.
 
-All 28 logical checks run on every scan; there is no check-selection input. Supporting
-checks report warnings, and warnings alone do not fail the job.
+The Action selects the full [logical check inventory](../../orchestrator/core/analysis/checks.py).
+Reports explain any checks the scan had to skip. Warnings alone do not fail the job.

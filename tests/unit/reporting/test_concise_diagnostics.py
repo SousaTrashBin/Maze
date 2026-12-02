@@ -138,7 +138,7 @@ class ConciseDiagnosticTests(unittest.TestCase):
                     output = (directory / name).read_text()
                     self.assertIn("Scanner failed", output)
                     self.assertIn("No baseline supplied", output)
-                    self.assertIn("NOT_IMPLEMENTED", output)
+                    self.assertRegex(output, r"Security[\s|]+Unavailable")
                     self.assertIn("Unresolved payload, media or routing evidence", output)
                 for pillar in saved["reports"]:
                     if pillar["pillar"] != Pillar.LOGICAL:

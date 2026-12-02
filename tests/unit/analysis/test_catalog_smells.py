@@ -207,7 +207,7 @@ class CatalogSmellTests(unittest.IsolatedAsyncioTestCase):
         )
         result = await LocalLoggingValidator().validate(model)
         self.assertEqual([v.file for v in result.violations], ["."])
-        self.assertIn("all 2 services", result.violations[0].issue)
+        self.assertIn("all 2 checked services", result.violations[0].issue)
         self.assertIn("a/application.yml:3", " ".join(result.violations[0].details))
         shipped = replace(
             model,
