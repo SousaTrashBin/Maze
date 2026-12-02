@@ -1,8 +1,8 @@
 # Reports
 
-MAZE publishes one unified result in three files:
-
 `--output` is optional. Omit it to create a unique `maze-reports-*` folder in system temporary storage; MAZE prints the folder's location and keeps it after exit. The operating system may later clean it up. Use `--output PATH` for a permanent location outside candidate/baseline sources; existing completed reports are rejected rather than overwritten.
+
+MAZE publishes three report files.
 
 | File | Contents |
 | --- | --- |
@@ -25,9 +25,27 @@ uv run --locked --no-sync python -m orchestrator.pipeline run \
   --target /path/to/application --output /tmp/maze-reports --view detailed
 ```
 
-Errors block CI by default. Warnings ask for review and do not block alone. Failed or incomplete analysis always returns failure. `--policy-mode report` records the same decision while allowing completed scans with findings to return success; it does not hide analyzer or ingestion failures. `--require-complete-coverage` also blocks on recorded logical gaps and skips.
+Logical errors block CI by default. Warnings call for review. In report mode,
+MAZE records the same decision and allows a completed logical scan with findings
+to exit successfully. Operational failures still return a failure. Use
+`--require-complete-coverage` to also block on logical gaps and skipped checks.
 
-Security and energy currently report `NOT_IMPLEMENTED`, empty findings and null metrics. They are not successful analyses and do not establish security or energy efficiency. The default CI decision concerns the implemented logical detector.
+## Energy and security
+
+Supply an existing `--baseline` checkout to compare static work per request, such
+as cross-service requests, data operations and code statements. The energy
+comparison is advisory. Missing baselines or call traces can leave it incomplete.
+
+With `--energy-calibration PATH`, a compatible benchmark profile can turn those
+work changes into relative CPU estimates for the benchmark traffic mix. A profile
+fitted with metered energy can also estimate relative energy changes. Read the
+route coverage and calibration status alongside the estimate. Per-service energy
+percentages come from attribution of hardware readings. A run without usable
+calibration can still report structural work deltas and leaves the calibrated JSON
+metrics null.
+
+Security analysis is unavailable. The JSON status is `NOT_IMPLEMENTED`, with
+empty findings and null metrics.
 
 Source locations and excerpts come from the captured input. Rendering does not reopen the target checkout. Configuration secrets are not published. A clean scan applies only to its recorded coverage; unresolved ownership, unsupported source and ambiguous deployment remain visible.
 

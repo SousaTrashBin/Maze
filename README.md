@@ -89,7 +89,7 @@ review warnings and never block on their own.
 | Contracts | REST compatibility, OpenAPI diff against a baseline, gRPC compatibility, provider spec drift, API versioning | OpenAPI tooling, protobuf declarations, JSON validation, controller layering |
 | Communication graph | Cyclic dependencies, message chains, hub-like services, chatty calls | ESB usage |
 | Infrastructure | Hard-coded endpoints, shared persistence, shared libraries, client resilience | CI, gateway, health and observability declarations; service size; too many standards; wrong cuts; service intimacy; manual configuration; multiple instances per host; no health check; local logging; insufficient monitoring; timeouts; microservice greedy |
-| Energy (report-only) | — | Per-request work deltas against `--baseline`: requests, data accesses and statements per service for each entry endpoint; no energy is estimated |
+| Energy (report-only) | — | Per-request work deltas against `--baseline`: requests, data accesses and statements per service for each entry endpoint, with optional calibrated CPU and energy estimates |
 
 Together they cover the smell catalogs of [MSANose](https://doi.org/10.3390/app10217800) and
 [MARS](https://doi.org/10.1016/j.jss.2023.111755). Some are approximations: health, logging,
@@ -121,9 +121,10 @@ MAZE captures and fingerprints the inputs once, so every analyzer sees the same 
 extractors feed one application model, and oasdiff and Buf compare captured contracts with a
 baseline. The energy pillar compares, per entry endpoint, how many requests, data accesses and
 statements each service runs for one request in the baseline and the candidate, and warns when
-work rises. It is report-only: it never blocks, its metrics stay null, and without a baseline or
-with coverage gaps it is `INCOMPLETE`. The security pillar is planned; until it exists it reports
-`NOT_IMPLEMENTED` with null metrics and is never counted as passed.
+work rises. Pass a benchmark calibration profile to estimate relative CPU change for the recorded
+traffic mix. Profiles fitted with metered energy can also estimate relative energy change.
+The energy check is advisory and stays incomplete when the baseline or call coverage is missing.
+The security pillar reports `NOT_IMPLEMENTED` with null metrics.
 
 ## Options
 
@@ -131,6 +132,7 @@ with coverage gaps it is `INCOMPLETE`. The security pillar is planned; until it 
 | --- | --- | --- |
 | `--target PATH` | required | Application checkout to analyze |
 | `--baseline PATH` | none | Existing baseline checkout for evolution checks |
+| `--energy-calibration PATH` | none | Benchmark calibration profile for relative impact estimates |
 | `--deployment-context PATH` | auto | Select one deployment context when several exist |
 | `--output PATH` | temporary folder | Fresh report folder outside both checkouts |
 | `--view` | `overview` | `overview`, `detailed` or `debug` |
