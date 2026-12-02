@@ -1,21 +1,28 @@
-"""Energy pillar, slice 1: per-operation static work deltas between baseline and candidate.
+"""Energy pillar: per-operation static work deltas and optional calibrated impact estimates.
 
-No energy is estimated: findings report how much remote, database and in-service work each
-entry endpoint adds or removes per service. Later slices weigh these deltas by measured costs.
+Without a calibration profile, findings report exact per-request structural work deltas
+(requests received, data accesses and executed statements per service) and flag loop-amplified
+growth. With a Schema v1 calibration profile, deltas are additionally weighted by observed
+workload traffic, separated into app vs database costs, and checked against noise bands.
 """
 
 from __future__ import annotations
-
-from collections import Counter
 
 from orchestrator.core.analysis.base_validator import BaseValidator
 from orchestrator.core.analysis.checks import EnergyCheckId
 from orchestrator.core.application import ApplicationModel
 from orchestrator.core.communication.operation_flow import FlowFacts
+from orchestrator.core.energy.calibration import (
+    CalibrationProfile,
+    EnergyAssessment,
+    assess_energy_deltas,
+    check_profile_compatibility,
+    demand_deltas,
+    max_loop_degree,
+)
 from orchestrator.core.energy.endpoints import energy_endpoints
 from orchestrator.core.energy.profile import (
     Demand,
-    minus,
     operation_profiles,
     render,
     rises,
@@ -42,20 +49,182 @@ def candidate_flow(model: ApplicationModel) -> FlowFacts:
     return FlowFacts(model.services, model.java, model.rest, endpoints, remote=remote)
 
 
-def _deltas(before: Demand, after: Demand) -> dict[str, Counter[int]]:
-    deltas = {
-        f"requests {label}": minus(
-            after.requests.get(label, Counter()), before.requests.get(label, Counter())
+def _evaluate_deltas(
+    model: ApplicationModel,
+    calibration: CalibrationProfile | None = None,
+    calibration_error: str | None = None,
+) -> tuple[
+    ValidationResult,
+    EnergyAssessment | None,
+    str | None,
+    tuple[tuple[str, str, str], ...],
+]:
+    """Compare baseline and candidate operation work and optionally assess calibrated impact."""
+    if model.baseline_flow is None:
+        return (
+            ValidationResult(
+                validator_name="Operation work deltas",
+                check_id=EnergyCheckId.OPERATION_DELTAS,
+                skipped_reason="No baseline flow facts; work deltas need a baseline revision.",
+            ),
+            None,
+            calibration_error,
+            (),
         )
-        for label in sorted(before.requests.keys() | after.requests.keys())
-    }
-    deltas["data accesses"] = minus(after.data_accesses, before.data_accesses)
-    deltas["statements"] = minus(after.work, before.work)
-    return {name: delta for name, delta in deltas.items() if delta}
+    flows = (model.baseline_flow, candidate_flow(model))
+    before, after = (operation_profiles(flow) for flow in flows)
+    route_inventory = tuple(sorted(before.keys() | after.keys()))
+    fallback_reason = calibration_error
+    assessment: EnergyAssessment | None = None
+    if calibration is not None and fallback_reason is None:
+        try:
+            fallback_reason = check_profile_compatibility(
+                before, after, tuple(s.name for s in model.services), calibration
+            )
+            if fallback_reason is None:
+                assessment = assess_energy_deltas(before, after, calibration)
+        except ValueError as exc:
+            fallback_reason = f"Calibration profile could not be applied: {exc}"
+    violations = []
+    # A service without source endpoints only matters when a profiled call reaches it; the
+    # walk records that as an unresolved handler. The rest are counted in a note.
+    coverage: dict = {}
+    unprofiled = sorted({i.file for flow in flows for i in unprofiled_services(flow)})
+    for entry in sorted(before.keys() & after.keys()):
+        old, new = before[entry], after[entry]
+        coverage.update(dict.fromkeys((*old.coverage, *new.coverage)))
+        for service in sorted(old.demand.keys() | new.demand.keys()):
+            deltas = demand_deltas(
+                old.demand.get(service, Demand()), new.demand.get(service, Demand())
+            )
+            if not deltas:
+                continue
+            any_rises = any(rises(d) for d in deltas.values())
+            loop_amplified = any(rises(d) and max_loop_degree(d) >= 1 for d in deltas.values())
+            if not any_rises:
+                severity = Severity.INFO
+            elif assessment is not None:
+                status, _ = assessment.key_statuses.get(
+                    (*entry, service), ("uncalibrated", "medium")
+                )
+                severity = (
+                    Severity.INFO
+                    if status == "within_noise" and not loop_amplified
+                    else Severity.WARNING
+                )
+            else:
+                severity = Severity.WARNING
+            operation = f"{entry[1]} {entry[2]}"
+            summary = "; ".join(f"{name} {render(delta)}" for name, delta in deltas.items())
+            issue = f"{operation} ({entry[0]}) changes {service} work per request: {summary}."
+            if loop_amplified:
+                issue += " [loop-amplified]"
+            violations.append(
+                Violation(
+                    severity=severity,
+                    file=new.file,
+                    line_number=new.line,
+                    line_content="",
+                    issue=issue,
+                    rule_id=RuleId.OPERATION_WORK_DELTA,
+                    presentation=FindingPresentation(
+                        identity=(*entry, service),
+                        title=issue,
+                        category=RuleId.OPERATION_WORK_DELTA,
+                        entities=(
+                            ReportEntity("Entry endpoint", f"{entry[0]} {operation}"),
+                            ReportEntity("Service", service),
+                            *(ReportEntity(n, render(d)) for n, d in deltas.items()),
+                        ),
+                    ),
+                )
+            )
+    added = sorted(after.keys() - before.keys())
+    removed = sorted(before.keys() - after.keys())
+    notes = [NOTE]
+    if fallback_reason is not None:
+        notes.append(f"WARNING: {fallback_reason}")
+    elif assessment is not None:
+        notes.append(
+            f"Calibrated using {assessment.metric_basis} profile "
+            f"(revision {assessment.profile_revision}, n={assessment.n:g}, "
+            f"n_range={assessment.n_range[0]:g}..{assessment.n_range[1]:g})."
+        )
+        if assessment.stale:
+            notes.append(
+                f"WARNING: Calibration profile is {assessment.age_days:.1f} days old "
+                f"(exceeds max_age_days={assessment.max_age_days}); rerun weekly calibration."
+            )
+        if assessment.recalibration_needed:
+            notes.append("WARNING: Week-over-week drift check flagged recalibration_needed.")
+        if not assessment.held_out_validated:
+            notes.append(
+                "WARNING: Calibration profile lacks passed held-out revision validation; "
+                "rising work findings are kept at WARNING."
+            )
+        elif not assessment.suppression_allowed:
+            notes.append(
+                "WARNING: Noise-band warning suppression disabled "
+                "(stale or recalibration-flagged profile)."
+            )
+        if assessment.drift_reason:
+            notes.append(f"Drift detail ({assessment.drift_status}): {assessment.drift_reason}")
+        notes.append(
+            "Confidence status across changed endpoints: "
+            f"{assessment.status_counts['calibrated']} calibrated, "
+            f"{assessment.status_counts['within_noise']} within noise, "
+            f"{assessment.status_counts['uncalibrated']} uncalibrated, "
+            f"{assessment.status_counts['incomplete']} incomplete, "
+            f"{assessment.status_counts['unassessed']} unassessed."
+        )
+    if unprofiled:
+        notes.append(
+            f"{len(unprofiled)} services have no source endpoints and receive no profiled call: "
+            + ", ".join(unprofiled)
+            + "."
+        )
+    if added or removed:
+        notes.append(
+            f"Entry endpoints without a counterpart: {len(added)} added, {len(removed)} removed; "
+            "their work is not compared."
+        )
+    return (
+        ValidationResult(
+            validator_name="Operation work deltas",
+            check_id=EnergyCheckId.OPERATION_DELTAS,
+            violations=tuple(violations),
+            notes=tuple(notes),
+            coverage=tuple(coverage),
+        ),
+        assessment,
+        fallback_reason,
+        route_inventory,
+    )
+
+
+def analyze_deltas(
+    model: ApplicationModel,
+    calibration: CalibrationProfile | None = None,
+    calibration_error: str | None = None,
+) -> tuple[ValidationResult, EnergyAssessment | None]:
+    """Compare baseline and candidate operation work and optionally assess calibrated impact."""
+    result, assessment, _, _ = _evaluate_deltas(model, calibration, calibration_error)
+    return result, assessment
 
 
 class OperationDeltaValidator(BaseValidator):
     check_id = EnergyCheckId.OPERATION_DELTAS
+
+    def __init__(
+        self,
+        calibration: CalibrationProfile | None = None,
+        calibration_error: str | None = None,
+    ) -> None:
+        self.calibration = calibration
+        self.calibration_error = calibration_error
+        self.last_assessment: EnergyAssessment | None = None
+        self.last_fallback_reason: str | None = None
+        self.last_route_inventory: tuple[tuple[str, str, str], ...] = ()
 
     @property
     def name(self) -> str:
@@ -66,71 +235,10 @@ class OperationDeltaValidator(BaseValidator):
         return "Compares per-service work of each entry endpoint between baseline and candidate."
 
     async def validate(self, model: ApplicationModel) -> ValidationResult:
-        if model.baseline_flow is None:
-            return ValidationResult(
-                validator_name=self.name,
-                check_id=self.check_id,
-                skipped_reason="No baseline flow facts; work deltas need a baseline revision.",
-            )
-        flows = (model.baseline_flow, candidate_flow(model))
-        before, after = (operation_profiles(flow) for flow in flows)
-        violations = []
-        # A service without source endpoints only matters when a profiled call reaches it; the
-        # walk records that as an unresolved handler. The rest are counted in a note.
-        coverage: dict = {}
-        unprofiled = sorted({i.file for flow in flows for i in unprofiled_services(flow)})
-        for entry in sorted(before.keys() & after.keys()):
-            old, new = before[entry], after[entry]
-            coverage.update(dict.fromkeys((*old.coverage, *new.coverage)))
-            for service in sorted(old.demand.keys() | new.demand.keys()):
-                deltas = _deltas(
-                    old.demand.get(service, Demand()), new.demand.get(service, Demand())
-                )
-                if not deltas:
-                    continue
-                operation = f"{entry[1]} {entry[2]}"
-                summary = "; ".join(f"{name} {render(delta)}" for name, delta in deltas.items())
-                issue = f"{operation} ({entry[0]}) changes {service} work per request: {summary}."
-                violations.append(
-                    Violation(
-                        severity=Severity.WARNING
-                        if any(rises(d) for d in deltas.values())
-                        else Severity.INFO,
-                        file=new.file,
-                        line_number=new.line,
-                        line_content="",
-                        issue=issue,
-                        rule_id=RuleId.OPERATION_WORK_DELTA,
-                        presentation=FindingPresentation(
-                            identity=(*entry, service),
-                            title=issue,
-                            category=RuleId.OPERATION_WORK_DELTA,
-                            entities=(
-                                ReportEntity("Entry endpoint", f"{entry[0]} {operation}"),
-                                ReportEntity("Service", service),
-                                *(ReportEntity(n, render(d)) for n, d in deltas.items()),
-                            ),
-                        ),
-                    )
-                )
-        added = sorted(after.keys() - before.keys())
-        removed = sorted(before.keys() - after.keys())
-        notes = [NOTE]
-        if unprofiled:
-            notes.append(
-                f"{len(unprofiled)} services have no source endpoints and receive no profiled call: "
-                + ", ".join(unprofiled)
-                + "."
-            )
-        if added or removed:
-            notes.append(
-                f"Entry endpoints without a counterpart: {len(added)} added, {len(removed)} removed; "
-                "their work is not compared."
-            )
-        return ValidationResult(
-            validator_name=self.name,
-            check_id=self.check_id,
-            violations=tuple(violations),
-            notes=tuple(notes),
-            coverage=tuple(coverage),
+        result, assessment, fallback_reason, route_inventory = _evaluate_deltas(
+            model, self.calibration, self.calibration_error
         )
+        self.last_assessment = assessment
+        self.last_fallback_reason = fallback_reason
+        self.last_route_inventory = route_inventory
+        return result

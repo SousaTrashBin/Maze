@@ -65,7 +65,7 @@ def path_matches(call: str, declared: str) -> bool:
     )
 
 
-def _specificity(call: str, declared: str) -> int:
+def path_specificity(call: str, declared: str) -> int:
     """How loosely a matching route fits the call; Spring routes to the most specific one.
 
     A literal call segment fits a literal route segment exactly and a variable one loosely. An
@@ -160,7 +160,7 @@ class OperationFlow:
         if not path:
             return []
         scored = [
-            (min(_specificity(path, d) for d in e.paths if path_matches(path, d)), e)
+            (min(path_specificity(path, d) for d in e.paths if path_matches(path, d)), e)
             for e in self._endpoints.get(service, ())
             if (e.methods is None or operation.method in e.methods)
             and any(path_matches(path, declared) for declared in e.paths)

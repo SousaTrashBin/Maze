@@ -12,6 +12,7 @@ from pathlib import Path
 from orchestrator.core.analysis.checks import required_check_ids
 from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.application import ApplicationModel
+from orchestrator.core.energy.calibration import CalibrationProfile, load_calibration_profile
 from orchestrator.core.results import AnalysisReport, LogicalScope, ValidationResult
 from orchestrator.core.tooling.execution import (
     Execution,
@@ -39,6 +40,7 @@ def parser() -> argparse.ArgumentParser:
         help="Report directory (default: a fresh maze-reports-* directory in system temporary storage)",
     )
     run.add_argument("--baseline", type=Path)
+    run.add_argument("--energy-calibration", type=Path)
     run.add_argument("--deployment-context", type=Path)
     run.add_argument(
         "--view", type=ReportView, choices=list(ReportView), default=ReportView.OVERVIEW
@@ -103,6 +105,16 @@ async def execute(args: argparse.Namespace) -> int:
         )
     if args.output is not None:
         require_fresh_output(output)
+    energy_calibration: CalibrationProfile | None = None
+    energy_calibration_error: str | None = None
+    if args.energy_calibration is not None:
+        try:
+            energy_calibration = load_calibration_profile(args.energy_calibration.resolve())
+        except (OSError, ValueError) as exc:
+            energy_calibration_error = (
+                f"Calibration profile ignored ({type(exc).__name__}): {exc}; "
+                "falling back to structural diff."
+            )
     settings = LogicalAnalysisSettings(
         args.chain_length,
         args.hub_degree,
@@ -138,6 +150,8 @@ async def execute(args: argparse.Namespace) -> int:
                             pillar,
                             settings.chain_length,
                             settings.hub_degree,
+                            energy_calibration=energy_calibration,
+                            energy_calibration_error=energy_calibration_error,
                         )
                         for pillar in Pillar
                     ]

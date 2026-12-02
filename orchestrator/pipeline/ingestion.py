@@ -766,6 +766,7 @@ async def build_application_model(
                 model,
                 baseline_present=True,
                 baseline_fingerprint=previous.fingerprint,
+                baseline_revision=previous.revision,
                 baseline_contracts=old.contracts,
                 baseline_generated_contracts=old.generated_contracts,
                 baseline_contract_coverage=old.contract_coverage,
