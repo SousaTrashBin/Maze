@@ -1,5 +1,6 @@
 """Typed reports from one captured application and their CI decision."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -30,9 +31,12 @@ class PillarReport:
     analysis: AnalysisReport | None = None
     reason: str | None = None
     baseline_fingerprint: str | None = None
+    baseline_revision: str | None = None
     source_revision: str = "unavailable"
     analysis_settings: LogicalAnalysisSettings | None = None
     application_inventory: tuple[str, ...] = ()
+    route_inventory: tuple[tuple[str, str, str], ...] = ()
+    metrics: Mapping[str, Any] | None = None
 
     @property
     def analysis_complete(self) -> bool:
@@ -48,19 +52,20 @@ class PillarReport:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "pillar": self.pillar.value,
             "status": self.status.value,
             "source_fingerprint": self.source_fingerprint,
             "rule_fingerprint": self.rule_fingerprint,
             "baseline_fingerprint": self.baseline_fingerprint,
+            "baseline_revision": self.baseline_revision,
             "source_revision": self.source_revision,
             "application_inventory": list(self.application_inventory),
             "reason": self.reason,
             "errors": self.analysis.error_count if self.analysis else None,
             "warnings": self.analysis.warning_count if self.analysis else None,
             "results": [r.to_dict() for r in self.analysis.results] if self.analysis else [],
-            "metrics": None,
+            "metrics": dict(self.metrics) if self.metrics is not None else None,
             "analysis_settings": self.analysis_settings.to_dict()
             if self.analysis_settings
             else None,
@@ -69,6 +74,9 @@ class PillarReport:
             else None,
             "coverage_complete": self.coverage_complete,
         }
+        if self.route_inventory:
+            payload["route_inventory"] = [list(entry) for entry in self.route_inventory]
+        return payload
 
 
 @dataclass(frozen=True, slots=True)

@@ -24,7 +24,13 @@ class DecisionPolicy:
         if len(reports) != len(Pillar) or {r.pillar for r in reports} != set(Pillar):
             return GateDecision(False, (), ("Exactly one report per pillar is required.",), True)
         identities = {
-            (r.source_fingerprint, r.rule_fingerprint, r.baseline_fingerprint, r.source_revision)
+            (
+                r.source_fingerprint,
+                r.rule_fingerprint,
+                r.baseline_fingerprint,
+                r.baseline_revision,
+                r.source_revision,
+            )
             for r in reports
         }
         if len(identities) != 1:
