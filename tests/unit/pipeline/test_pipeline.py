@@ -129,15 +129,10 @@ class UnifiedReportTests(unittest.TestCase):
                     "logical_scope",
                 ):
                     self.assertIsNone(security[field])
-                self.assertRegex(
-                    (directory / "report.txt").read_text(), r"security\s+NOT_IMPLEMENTED"
-                )
-                self.assertIn(
-                    "| security | NOT_IMPLEMENTED |", (directory / "summary.md").read_text()
-                )
+                self.assertRegex((directory / "report.txt").read_text(), r"Security\s+Unavailable")
+                self.assertIn("| Security | Unavailable |", (directory / "summary.md").read_text())
                 self.assertTrue(payload["analysis_complete"])
                 self.assertFalse(payload["decision"]["allowed"])
-                self.assertIn("NOT_IMPLEMENTED", (directory / "summary.md").read_text())
                 self.assertIn("Contract mismatch", (directory / "report.txt").read_text())
         self.assertEqual(saved[0], saved[1])
         self.assertEqual(saved[1], saved[2])

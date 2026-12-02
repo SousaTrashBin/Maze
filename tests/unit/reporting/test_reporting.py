@@ -379,8 +379,8 @@ class EnergyHeuristicReportTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIsNone(energy[field])
                     text = (directory / "report.txt").read_text()
                     markdown = (directory / "summary.md").read_text()
-                    self.assertRegex(text, r"energy\s+INCOMPLETE")
-                    self.assertIn("| energy | INCOMPLETE |", markdown)
+                    self.assertRegex(text, r"Energy\s+Incomplete")
+                    self.assertIn("| Energy | Incomplete |", markdown)
                     self.assertEqual(payload["decision"], decision.to_dict())
                     self.assertNotRegex(
                         json.dumps(payload) + text + markdown,

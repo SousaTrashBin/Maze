@@ -374,7 +374,7 @@ class ReportViewTests(unittest.TestCase):
                 )
                 self.assertIsNone(report.to_dict()["metrics"])
                 self.assertIn(
-                    "NOT_IMPLEMENTED",
+                    f"| {unimplemented.value.title()} | Unavailable |",
                     (Path(temporary) / unimplemented.value / "summary.md").read_text(),
                 )
 
