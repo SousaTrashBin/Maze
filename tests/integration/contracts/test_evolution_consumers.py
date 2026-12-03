@@ -16,6 +16,14 @@ class EvolutionConsumerTests(unittest.IsolatedAsyncioTestCase):
             "paths": {"/items/{id}": {"get": {"responses": {"200": {"description": "OK"}}}}},
         }
 
+    async def test_contract_without_info_is_compared_and_can_be_removed(self):
+        spec = {
+            "openapi": "3.0.3",
+            "paths": {"/orders": {"get": {"responses": {"200": {"description": "ok"}}}}},
+        }
+        self.assertEqual(await compare_openapi({"orders": spec}, {"orders": spec}), ())
+        self.assertTrue(await compare_openapi({"orders": spec}, {}))
+
     async def test_removed_operation_keeps_generic_finding_and_adds_source_context(self):
         previous = {
             "openapi": "3.0.3",

@@ -1,0 +1,7 @@
+{
+  "file": "core/dfd_extraction.py",
+  "before_sha256": "164bd9c517fd9f5e620214f61ce9b8a146bc536a28914c28119a009cac6312a1",
+  "after_sha256": "b0f0fcebdcafaa07ade742fb212671ce3b49fc5e168ecf577af1f0ba3c1a11ca",
+  "original": "            elif survivor[field] != value:\n                raise ValueError(",
+  "replacement": "            elif survivor[field] != value:\n                if field == \"image\":\n                    # Deployment alternatives can name different images for one node.\n                    survivor[field] = None\n                    unknown = survivor.setdefault(\"unknown_metadata\", [])\n                    if field not in unknown:\n                        unknown.append(field)\n                    continue\n                raise ValueError("
+}

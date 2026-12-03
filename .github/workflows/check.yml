@@ -1,0 +1,49 @@
+name: MAZE check
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: Application directory relative to the repository root.
+        type: string
+        default: '.'
+      policy-mode:
+        description: report never fails on findings; enforce fails on logical errors.
+        type: string
+        default: report
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+          persist-credentials: false
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      # The action must come from the same MAZE commit as this workflow.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: maze
+          persist-credentials: false
+      - name: Select the baseline
+        id: baseline
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          # A new application has no baseline to compare with.
+          if [[ -d "base/$TARGET" ]]; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: ./maze
+        with:
+          target: app/${{ inputs.target }}
+          baseline-path: ${{ steps.baseline.outputs.found == 'true' && format('base/{0}', inputs.target) || '' }}
+          policy-mode: ${{ inputs.policy-mode }}

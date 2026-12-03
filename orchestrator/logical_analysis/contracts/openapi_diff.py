@@ -38,8 +38,13 @@ class OpenApiDiffValidator(ContractAnalysisValidator):
             for issue in baseline_facts.coverage
         )
         if not baseline_facts.specs:
-            # Swagger 2 baselines are a known unsupported format, not a failed acquisition.
-            failed = any(issue != swagger_gap(issue.file) for issue in baseline_facts.coverage)
+            # Only an unusable contract file is a failed acquisition. Swagger 2 is a known unsupported
+            # format, and gaps in deriving contracts from source leave nothing to compare.
+            failed = any(
+                issue.file.lower().endswith((".json", ".yaml", ".yml"))
+                and issue != swagger_gap(issue.file)
+                for issue in baseline_facts.coverage
+            )
             return ValidationResult(
                 validator_name=self.name,
                 check_id=self.check_id,

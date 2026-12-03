@@ -23,6 +23,18 @@ from tests.support.environment import require_semgrep, tool_environment
 
 
 class Code2DFDIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_one_server_with_different_deployment_images_does_not_stop_extraction(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            for name, text in (
+                ("docker/prometheus/Dockerfile", "FROM prom/prometheus:v3.16.0\n"),
+                ("charts/app/values.yaml", "image: docker.io/prom/prometheus:v3.1.0\n"),
+            ):
+                (root / name).parent.mkdir(parents=True)
+                (root / name).write_text(text)
+            payload = json.loads(await run_tool("code2dfd", "--target", str(root), cwd=root.parent))
+            self.assertEqual([n["name"] for n in payload["nodes"]].count("prometheus_server"), 1)
+
     async def test_database_flow_removal_preserves_direction_and_source_witness(self):
         script = """
 import json, sys

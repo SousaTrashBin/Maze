@@ -61,25 +61,30 @@ application, change `--target`. See [Options](guides/options.md).
 
 ## Use in GitHub Actions
 
+Add this file to your project as `.github/workflows/maze.yml`:
+
 ```yaml
+name: MAZE
+on: pull_request
+permissions:
+  contents: read
 jobs:
   maze:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: SousaTrashBin/Maze@<commit-sha>
-        with:
-          target: .
+    uses: SousaTrashBin/Maze/.github/workflows/check.yml@main
 ```
 
-The action installs pinned analyzers, runs the same command and uploads the reports as an
-artifact, also when analysis fails. To check a pull request against its base, check the base out
-next to it and pass `baseline-path`. See [GitHub Action](guides/github-action.md)
-for every input and output.
+MAZE compares each pull request with its base branch and uploads a report. It does not fail the
+pull request because of findings. Incomplete analysis still fails.
+
+To block on logical errors, add:
+
+```yaml
+    with:
+      policy-mode: enforce
+```
+
+There is no release yet, so `@main` uses the newest MAZE. Use a full commit SHA instead to keep one
+version. For your own jobs and every option, see [GitHub Action](guides/github-action.md).
 
 ## What it checks
 

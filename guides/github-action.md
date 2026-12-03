@@ -1,5 +1,13 @@
 # GitHub Action
 
+## Ready-made workflow
+
+`check.yml` needs no settings; the [README](../README.md#use-in-github-actions) shows the file to
+copy. It checks out your project, and on pull requests also its base branch. It accepts `target`
+(default `.`) and `policy-mode` (default `report`).
+
+## Your own workflow
+
 Check out the application, then invoke MAZE. Pin the Action to a reviewed commit.
 
 ```yaml
