@@ -623,6 +623,103 @@ class CalibrationUnitTests(unittest.TestCase):
         self.assertEqual(param_ep.status, "uncalibrated")
         self.assertIsNone(assessment.overall_cpu_change_percent_range)
 
+    def test_unmatched_positive_traffic_is_reported_as_partial(self):
+        baseline = OperationProfile("a", "GET", "/hot", "a/Ctrl.java", 1, {"a": Demand()}, ())
+        candidate = replace(baseline, demand={"a": Demand(work=Counter({0: 1}))})
+        doc = _sample_profile_dict()
+        doc["workload_mix"] = {
+            "requests": {"a GET /hot": 600, "a GET /missing": 17, "a POST /unused": 0},
+            "databases": {},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "profile.json"
+            path.write_text(json.dumps(doc))
+            profile = load_calibration_profile(path)
+            before, after = {baseline.entry: baseline}, {candidate.entry: candidate}
+            assessment = assess_energy_deltas(before, after, profile)
+            self.assertTrue(assessment.partial_assessment)
+            self.assertEqual(assessment.overall_cpu_change_percent_range, (0.6, 0.6))
+            payload = assessment.to_dict()
+            self.assertEqual(payload["overall"]["unmatched_mix_requests"], 17)
+            logical, security, energy = base_reports()
+            energy = replace(energy, status=PillarStatus.PASSED, metrics=payload, reason=None)
+            pillars = (logical, security, energy)
+            out_dir = root / "reports"
+            write_report(pillars, DecisionPolicy().evaluate(pillars), out_dir, target_name="mix")
+            for name in ("report.txt", "summary.md"):
+                with self.subTest(report=name):
+                    report = (out_dir / name).read_text()
+                    self.assertIn("Unmatched workload mix: 17 requests", report)
+                    self.assertIn("This estimate covers only the routes MAZE could assess.", report)
+
+            matched_profile = replace(
+                profile, workload_mix=WorkloadMix({"a GET /hot": 600, "a POST /unused": 0}, {})
+            )
+            self.assertFalse(
+                assess_energy_deltas(before, after, matched_profile).partial_assessment
+            )
+
+    def test_cpu_improvement_has_info_severity_despite_structural_growth(self):
+        baseline = OperationProfile(
+            "a", "GET", "/hot", "a/Ctrl.java", 1, {"a": Demand(data_accesses=Counter({0: 1}))}, ()
+        )
+        candidate = replace(baseline, demand={"a": Demand(work=Counter({0: 1}))})
+        doc = _sample_profile_dict()
+        doc["workload_mix"] = {"requests": {"a GET /hot": 600}, "databases": {}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "profile.json"
+            path.write_text(json.dumps(doc))
+            profile = load_calibration_profile(path)
+        assessment = assess_energy_deltas(
+            {baseline.entry: baseline}, {candidate.entry: candidate}, profile
+        )
+        service = assessment.services[0]
+        self.assertAlmostEqual(service.cpu_change_percent_range[1], -28.5)
+        self.assertEqual(service.severity, "info")
+        self.assertEqual(assessment.endpoints[0].severity, "info")
+
+    def test_weighted_cpu_growth_is_high_despite_structural_decline(self):
+        hot = OperationProfile("a", "GET", "/hot", "a/Ctrl.java", 1, {"a": Demand()}, ())
+        cold = replace(hot, path="/cold", demand={"a": Demand(work=Counter({0: 20}))})
+        doc = _sample_profile_dict()
+        doc["workload_mix"] = {"requests": {"a GET /hot": 600, "a GET /cold": 6}, "databases": {}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "profile.json"
+            path.write_text(json.dumps(doc))
+            profile = load_calibration_profile(path)
+        assessment = assess_energy_deltas(
+            {hot.entry: hot, cold.entry: cold},
+            {
+                hot.entry: replace(hot, demand={"a": Demand(work=Counter({0: 10}))}),
+                cold.entry: replace(cold, demand={"a": Demand()}),
+            },
+            profile,
+        )
+        service = assessment.services[0]
+        self.assertEqual(service.structural_deltas, {"statements": "-10"})
+        self.assertAlmostEqual(service.cpu_change_percent_range[1], 14.7)
+        self.assertEqual(service.severity, "high")
+
+    def test_unchecked_drift_is_labelled_in_human_reports(self):
+        doc = _sample_profile_dict()
+        doc["drift"].update(status="unchecked", reason="No baseline measurement")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "profile.json"
+            path.write_text(json.dumps(doc))
+            assessment = assess_energy_deltas({}, {}, load_calibration_profile(path))
+            logical, security, energy = base_reports()
+            energy = replace(
+                energy, status=PillarStatus.PASSED, metrics=assessment.to_dict(), reason=None
+            )
+            pillars = (logical, security, energy)
+            out_dir = root / "reports"
+            write_report(pillars, DecisionPolicy().evaluate(pillars), out_dir, target_name="drift")
+            for name in ("report.txt", "summary.md"):
+                with self.subTest(report=name):
+                    self.assertIn("Drift check (Not checked)", (out_dir / name).read_text())
+
     def test_added_removed_routes_reported_unassessed_and_overall_scoped(self):
         before = {
             ("a", "GET", "/hot"): OperationProfile(

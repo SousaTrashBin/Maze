@@ -47,8 +47,13 @@ or call traces are missing.
 With `--energy-calibration`, a compatible benchmark profile turns those differences into relative
 CPU estimates for the benchmark's traffic mix. A profile fitted with metered energy can also
 estimate relative energy changes. Check the route coverage and calibration status with each
-estimate. Per-service energy percentages come from attribution of hardware readings. Without a
-usable profile, work differences can still be reported, but the calibrated metrics are null.
+estimate. If workload requests match no captured route, MAZE reports the unmatched request
+count and marks the estimate as partial. Per-service energy percentages come from attribution
+of hardware readings. Without a usable profile, MAZE reports work differences and leaves
+calibrated metrics null.
+
+Kafka senders and receivers are matched by topic name. Services that use the same topic name on
+different brokers are counted as connected.
 
 Security analysis is not available. Its status is `NOT_IMPLEMENTED` with null metrics.
 

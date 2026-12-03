@@ -113,6 +113,10 @@ class _Walk:
         key = (service, method.key)
         return not (method.statements or method.calls or self.operations[key] or self.accesses[key])
 
+    def _http_methods(self, service: str, handler: JavaSourceMethod) -> list[JavaSourceMethod]:
+        # Spring MVC runs the controller's @ModelAttribute methods before this handler.
+        return [*self.flow.model_attributes(service, handler.declaring_type), handler]
+
     def profile(
         self, service: str, endpoint: JavaEndpoint, verb: str, path: str
     ) -> OperationProfile:
@@ -132,10 +136,7 @@ class _Walk:
                 f"{service}: handler method of {verb} {path} has no source method fact",
             )
         else:
-            # Spring MVC runs the controller's @ModelAttribute methods before this handler.
-            for prepare in self.flow.model_attributes(service, handler.declaring_type):
-                self._visit(service, prepare, ONE, frozenset({(service, prepare.key)}))
-            self._visit(service, handler, ONE, frozenset({(service, handler.key)}))
+            self._enter(service, handler, self._http_methods(service, handler), ONE, frozenset())
         return OperationProfile(
             service,
             verb,
@@ -238,7 +239,10 @@ class _Walk:
                     operation.line,
                     f"{destination}: {operation.method} {operation.path} matches {len(handlers)} handlers; all are counted",
                 )
-            self._enter(destination, method, handlers, amount, stack)
+            for handler in handlers:
+                self._enter(
+                    destination, method, self._http_methods(destination, handler), amount, stack
+                )
         for remote in self.remote[service, method.key]:
             amount = times(
                 multiplicity,
