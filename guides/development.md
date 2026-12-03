@@ -13,6 +13,7 @@ MAZE captures a checkout once and finalizes an `ApplicationModel` before running
 | pipeline/ingestion | Source extraction and immutable model assembly |
 | pipeline | Three pillar reports, typed decision and single run command |
 | reporting | Shared terminal/Markdown presentation and retained source evidence |
+| energy-test | Measures a running application and fits calibration profiles; never used by a scan |
 | evaluation/static | Fixed-stack labeled finding and topology evaluation |
 
 Add facts to the existing application model and populate them during ingestion. Add checks to the logical registry and independent expected-check inventory. Keep errors, cancellation and coverage explicit. Parse untyped dictionaries only at external boundaries; internal results remain typed.

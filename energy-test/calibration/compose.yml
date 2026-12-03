@@ -1,0 +1,21 @@
+# Calibration stack: each kind loads one resource so the energy fit can separate its terms.
+x-tool: &tool
+  build: .
+  image: maze-energy-calibration:local
+  init: true
+services:
+  cpu:
+    <<: *tool
+    command: [sleep, infinity]
+  net-server:
+    <<: *tool
+    command: [iperf3, --server]
+  net-client:
+    <<: *tool
+    command: [sleep, infinity]
+  disk:
+    <<: *tool
+    command: [sleep, infinity]
+    volumes: [disk:/data]
+volumes:
+  disk:

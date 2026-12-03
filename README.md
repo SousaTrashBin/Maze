@@ -144,6 +144,8 @@ and `summary.md`. See [Reports](guides/reports.md).
 | GitHub Action | [guides/github-action.md](guides/github-action.md) |
 | Reports, views and the CI decision | [guides/reports.md](guides/reports.md) |
 | Analyzers, checks and labeled evaluation | [guides/analyzers.md](guides/analyzers.md) |
+| Calibration (experimental) | [guides/calibration.md](guides/calibration.md) |
+| Measuring energy (experimental) | [energy-test](energy-test/README.md) |
 | Deployment contexts | [guides/deployment.md](guides/deployment.md) |
 | Performance and caches | [guides/performance.md](guides/performance.md) |
 | Architecture | [guides/development.md](guides/development.md) |

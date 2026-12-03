@@ -1,0 +1,90 @@
+name: Energy test
+description: >
+  Run an existing test suite as a fixed workload against a baseline and a candidate on fresh
+  stacks, then report per-service CPU and, where a meter exists, idle-subtracted energy.
+inputs:
+  setup:
+    description: Build or pull images for one side (runs once per side with SIDE set)
+    required: true
+  up:
+    description: Start a fresh stack for SIDE
+    required: true
+  prepare:
+    description: Unmeasured readiness, seeding and warm-up
+    default: 'true'
+  workload:
+    description: The measured test command; it must do the same work on both sides and exit 0
+    required: true
+  down:
+    description: Stop the stack and remove its state
+    required: true
+  compose-project:
+    description: Docker Compose project whose containers get per-service CPU accounting
+    required: true
+  pairs:
+    description: Number of baseline/candidate pairs, alternating order
+    default: '1'
+  first-pair:
+    description: Number of the first pair; odd pairs run baseline first, so campaigns can continue numbering across runs
+    default: '1'
+  meter:
+    description: none (per-service CPU only) or rapl (CPU package RAPL on a native Linux runner)
+    default: none
+  idle-seconds:
+    description: Idle window length in seconds; empty means the workload's length (the qualified setup). Shorter saves time but makes energy above idle and the idle-power guard noisier
+    default: ''
+  cooldown-seconds:
+    description: Optional unmeasured cooldown in seconds between the workload and the idle window (lets thermal and GC tail settle on native Linux)
+    default: '0'
+  perf:
+    description: Path of a perf binary that may count system-wide; empty skips per-container instruction and cycle counts
+    default: ''
+  sample-resources:
+    description: Sample Docker memory/network/block-I/O counters every 5 s (true/false); off by default to avoid polling noise in weekly calibration
+    default: 'false'
+  harness-cpus:
+    description: CPU list (taskset) for the harness's own processes, kept off the measured stack's cores; empty leaves them unpinned
+    default: ''
+  baseline-revision:
+    description: Optional 40-char git revision SHA recorded for the baseline side
+    default: ''
+  candidate-revision:
+    description: Optional 40-char git revision SHA recorded for the candidate side
+    default: ''
+  threshold:
+    description: Report-only percentage above which a median change is flagged
+    default: '5'
+  evidence:
+    description: Absolute directory for the evidence and report.json
+    required: true
+outputs:
+  report:
+    description: Path of report.json
+    value: ${{ inputs.evidence }}/report.json
+runs:
+  using: composite
+  steps:
+    - name: Run paired energy-test legs
+      shell: bash
+      env:
+        ENERGY_SETUP: ${{ inputs.setup }}
+        ENERGY_UP: ${{ inputs.up }}
+        ENERGY_PREPARE: ${{ inputs.prepare }}
+        ENERGY_WORKLOAD: ${{ inputs.workload }}
+        ENERGY_DOWN: ${{ inputs.down }}
+        ENERGY_PROJECT: ${{ inputs.compose-project }}
+        ENERGY_PAIRS: ${{ inputs.pairs }}
+        ENERGY_FIRST_PAIR: ${{ inputs.first-pair }}
+        ENERGY_METER: ${{ inputs.meter }}
+        ENERGY_PERF: ${{ inputs.perf }}
+        ENERGY_SAMPLE_RESOURCES: ${{ inputs.sample-resources }}
+        ENERGY_HARNESS_CPUS: ${{ inputs.harness-cpus }}
+        ENERGY_THRESHOLD: ${{ inputs.threshold }}
+        ENERGY_IDLE_SECONDS: ${{ inputs.idle-seconds }}
+        ENERGY_COOLDOWN_SECONDS: ${{ inputs.cooldown-seconds }}
+        ENERGY_BASELINE_REVISION: ${{ inputs.baseline-revision }}
+        ENERGY_CANDIDATE_REVISION: ${{ inputs.candidate-revision }}
+        ENERGY_EVIDENCE: ${{ inputs.evidence }}
+      run: |
+        "$GITHUB_ACTION_PATH/run.sh"
+        python3 "$GITHUB_ACTION_PATH/report.py" "$ENERGY_EVIDENCE" --threshold "$ENERGY_THRESHOLD" --markdown >> "$GITHUB_STEP_SUMMARY"

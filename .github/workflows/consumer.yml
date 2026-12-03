@@ -103,3 +103,24 @@ jobs:
     uses: ./.github/workflows/check.yml
     with:
       target: tests/fixtures/labeled/rest-broken
+  energy-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure a known CPU increase in one container
+        uses: ./energy-test
+        with:
+          setup: docker compose -f energy-test/fixture/compose.yml pull
+          up: docker compose -p energy-fixture -f energy-test/fixture/compose.yml up -d --wait
+          workload: energy-test/fixture/workload.sh
+          down: docker compose -p energy-fixture -f energy-test/fixture/compose.yml down -v
+          compose-project: energy-fixture
+          idle-seconds: 10
+          evidence: ${{ runner.temp }}/energy
+      - name: Require the increase in the right container
+        shell: bash
+        run: |
+          python3 -I -c 'import json, sys; r = json.load(open(sys.argv[1])); s = r["median_service_cpu_change_percent"]; sys.exit(not (s["worker"] > 25 and r["services_exceeding_threshold"] == ["worker"]))' "$RUNNER_TEMP/energy/report.json"
