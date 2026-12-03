@@ -59,6 +59,12 @@ Legacy ISO-8859-1 `.properties` files are supported. Recognized binary documents
 database dumps and archives are skipped. Files an analyzer cannot read are failures. Other
 undecodable files and Swagger 2 documents are coverage gaps.
 
+Each checkout is limited to 100,000 input files and 512 MiB of captured bytes. A file over
+16 MiB fails the scan when it is an analyzer input. Oversized non-analyzed assets count toward
+the file limit and are excluded from captured bytes with a coverage gap. Capture fails if the
+file-count or total-byte limit is exceeded. Recursive YAML aliases and alias expansions over
+100,000 nodes fail the scan.
+
 ## Labeled evaluation
 
 ```bash
@@ -67,7 +73,8 @@ uv run --locked --no-sync python -m orchestrator.evaluation \
   --output /tmp/maze-cross-service.json
 ```
 
-The output must be outside the dataset. The command fails when findings, coverage or topology
+The output must be outside the dataset. This example writes the report and exits with status 1
+because some cases are unscored. The command also fails when findings, coverage or topology
 differ from the labels. Analyzer failures are incomplete cases, and partial coverage suppresses
 aggregate precision and recall. These handwritten cases are regression tests; they do not
 measure accuracy on real projects.

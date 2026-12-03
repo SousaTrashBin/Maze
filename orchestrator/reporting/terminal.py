@@ -25,7 +25,7 @@ from orchestrator.reporting.explanations import (
     finding_scope,
 )
 from orchestrator.reporting.grouping import ReportView, overview_category
-from orchestrator.reporting.safety import terminal_text
+from orchestrator.reporting.safety import redact, terminal_text
 from orchestrator.reporting.snippets import (
     SourceFrame,
     concise_issue,
@@ -106,7 +106,7 @@ class TextReporter:
     def _line(self, text: str | Text, stream: TextIO, *, indent: str = "", style: str = "") -> None:
         console = self._console(stream)
         value = Text(text, style=style) if isinstance(text, str) else text.copy()
-        safe = terminal_text(value.plain)
+        safe = terminal_text(redact(value.plain))
         if safe != value.plain:
             value = Text(safe, style=value.style)
         if self._ascii(stream):
@@ -280,15 +280,6 @@ class TextReporter:
             source_context=violation.line_number > 0,
             sources=sources,
         )
-
-    def render_unimplemented(
-        self, outcome: str, reason: str, *, stream: TextIO | None = None
-    ) -> None:
-        stream = sys.stdout if stream is None else stream
-        self._rule(self.heading, stream)
-        self._line(outcome, stream, style="bold yellow")
-        self._line(reason, stream)
-        self._line("Analysis completeness: unimplemented; metrics: null.", stream, style="dim")
 
     def render(
         self,
@@ -472,7 +463,7 @@ class TextReporter:
 
     def _cell(self, value: str | Text, stream: TextIO) -> Text:
         rendered = value.copy() if isinstance(value, Text) else Text(value)
-        safe = terminal_text(rendered.plain)
+        safe = terminal_text(redact(rendered.plain))
         if safe != rendered.plain:
             rendered = Text(safe)
         if self._ascii(stream):

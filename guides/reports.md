@@ -22,7 +22,7 @@ completed report.
 | View | Shows |
 | --- | --- |
 | `overview` | Related findings grouped together, with up to three source locations each |
-| `detailed` | Individual findings, source excerpts and coverage details |
+| `detailed` | Individual findings, finding lines or explicit source spans, and coverage details |
 | `debug` | Everything in `detailed`, plus check statuses and analyzer diagnostics |
 
 The view changes only `report.txt` and `summary.md`. The JSON and the CI decision stay the same.
@@ -33,10 +33,11 @@ Group IDs such as `G001` are local to one report and view.
 - Logical errors block by default. Warnings do not.
 - Failed or incomplete analysis always returns a failure, even with `--policy-mode report`.
 - `--policy-mode report` records the decision without failing on findings.
-- `--require-complete-coverage` also blocks on coverage gaps and skipped checks.
+- `--require-complete-coverage` fails on coverage gaps and skipped checks in both policy modes.
 
 A clean result covers only what was analyzed. Unsupported source, unclear ownership and ambiguous
-deployments are listed as coverage gaps. Configuration secrets are not published.
+deployments are listed as coverage gaps. Reports use pattern-based masking for credentials in
+source evidence and tool messages.
 
 ## Energy and security
 

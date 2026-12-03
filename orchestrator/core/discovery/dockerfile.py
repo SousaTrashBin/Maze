@@ -149,24 +149,23 @@ def read_dockerfile(
             if len(tokens) == 3 and tokens[1].upper() == "AS":
                 alias = tokens[2].lower()
         elif instruction == "ARG":
-            key, separator, content = value.partition("=")
-            key = key.strip()
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-                raise ValueError("Invalid Dockerfile build argument")
             arguments = stage.arguments if stage else global_arguments
-            if key in (build_args or {}):
-                arguments[key] = (build_args or {})[key]
-            elif separator:
-                tokens = shlex.split(content)
-                arguments[key] = (
-                    interpolate(tokens[0], arguments | (stage.environment if stage else {}))
-                    if len(tokens) == 1 and "\\" not in content
-                    else ""
-                    if not tokens
-                    else None
-                )
-            else:
-                arguments[key] = arguments.get(key, global_arguments.get(key))
+            declarations = shlex.split(value) or [""]
+            for declaration in declarations:
+                key, separator, content = declaration.partition("=")
+                key = key.strip()
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+                    raise ValueError("Invalid Dockerfile build argument")
+                if key in build_args:
+                    arguments[key] = build_args[key]
+                elif separator:
+                    arguments[key] = (
+                        interpolate(content, arguments | (stage.environment if stage else {}))
+                        if "\\" not in value
+                        else None
+                    )
+                else:
+                    arguments[key] = arguments.get(key, global_arguments.get(key))
         elif instruction == "WORKDIR" and stage is not None:
             tokens = shlex.split(value)
             expanded = (
@@ -302,7 +301,7 @@ def read_dockerfile(
         if alias is not None and stage is not None:
             stages[alias] = stage
     if stage is None:
-        raise ValueError("Dockerfile has no FROM declaration")
+        return DockerfileFacts((), ("dockerfile_no_from",))
     return DockerfileFacts(
         tuple(sorted(stage.environment.items())),
         tuple(

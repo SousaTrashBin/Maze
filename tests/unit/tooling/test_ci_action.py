@@ -1,9 +1,13 @@
 """The Action forwards the public CLI and publishes failures without accepting them."""
 
+import hashlib
 import json
 import os
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -88,6 +92,42 @@ class ActionTests(unittest.TestCase):
                 forwarded_missing[forwarded_missing.index("--energy-calibration") + 1],
                 str(missing_calibration.resolve()),
             )
+
+    def test_action_prints_safe_input_validation_message(self):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.dict(os.environ, {"GITHUB_WORKSPACE": temporary, "MAZE_VIEW": "private-value"}),
+            patch("sys.argv", ["ci_action", "run", str(Path(temporary) / "invocation")]),
+            redirect_stderr(StringIO()) as errors,
+        ):
+            self.assertEqual(ci_action.main(), 1)
+        self.assertEqual(
+            errors.getvalue(), "MAZE: MAZE_VIEW must be one of overview, detailed, debug.\n"
+        )
+
+    def test_digest_step_ignores_the_caller_hashlib_module(self):
+        import yaml
+
+        action = yaml.safe_load((ci_action.ROOT / "action.yml").read_text())
+        step = next(step for step in action["runs"]["steps"] if step.get("id") == "caches")
+        digest = next(line for line in step["run"].splitlines() if line.startswith("digest="))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "hashlib.py").write_text(
+                'raise RuntimeError("The caller module must not load")'
+            )
+            result = subprocess.run(
+                ["bash", "-ec", digest + '\nprintf "%s" "$digest"'],
+                cwd=root,
+                env={**os.environ, "MAZE_ACTION_PATH": str(ci_action.ROOT)},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        self.assertEqual(
+            result.stdout,
+            hashlib.sha256((ci_action.ROOT / "toolchain.lock.json").read_bytes()).hexdigest(),
+        )
 
     def test_publication_preserves_complete_blocked_and_partial_outcomes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -174,7 +214,7 @@ class ActionTests(unittest.TestCase):
                 )
                 for flag in ("analysis-complete", "coverage-complete", "gate-allowed"):
                     self.assertEqual(values[flag], "false")
-                self.assertEqual(values["source-revision"], "")
+                self.assertEqual(values["source-revision"], "unavailable")
                 self.assertIn("incomplete", (root / "step-summary").read_text().lower())
 
     def test_summary_io_failure_keeps_false_outputs_and_operational_failure(self):
@@ -283,8 +323,6 @@ class ActionTests(unittest.TestCase):
             )
 
     def test_evaluation_output_is_initialized_before_setup_and_upload_is_bounded(self):
-        import subprocess
-
         import yaml
 
         workflow = yaml.safe_load((ci_action.ROOT / ".github/workflows/evaluation.yml").read_text())

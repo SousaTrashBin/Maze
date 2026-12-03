@@ -15,6 +15,7 @@ from orchestrator.core.discovery.config import read_config
 from orchestrator.core.discovery.deployment import current_context
 from orchestrator.core.discovery.resolution import ServiceResolver
 from orchestrator.core.discovery.services import Service, discover_services, owner, service_aliases
+from orchestrator.core.yaml_input import BoundedYamlLoader
 
 NAMES = {
     f"{name}.{extension}"
@@ -25,7 +26,7 @@ _GENERATED = re.compile(r"^(.+)[_-](?:openapi|swagger)\.(?:json|ya?ml)$", re.IGN
 _IGNORED = {".git", ".github", "node_modules", ".venv", "tests", "test"}
 
 
-class _OpenApiLoader(yaml.SafeLoader):
+class _OpenApiLoader(BoundedYamlLoader):
     """OpenAPI date examples are JSON strings, not Python datetime objects."""
 
     def timestamp(self, node: yaml.ScalarNode) -> str:

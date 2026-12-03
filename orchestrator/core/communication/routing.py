@@ -20,6 +20,7 @@ from orchestrator.core.discovery.kubernetes import KubernetesInventory, read_kub
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.presentation import SourceExcerpt
 from orchestrator.core.source import source_excerpt
+from orchestrator.core.yaml_input import BoundedYamlLoader
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,7 +209,7 @@ def _witness(
                 else:
                     visit(value, path)
 
-    for document in yaml.compose_all(text, Loader=yaml.SafeLoader):
+    for document in yaml.compose_all(text, Loader=BoundedYamlLoader):
         if document is not None:
             visit(document)
     return tuple(snippets)
@@ -323,7 +324,7 @@ def _resource_witnesses(
 
         collect(document)
 
-    for document in yaml.compose_all(files.get(file, ""), Loader=yaml.SafeLoader):
+    for document in yaml.compose_all(files.get(file, ""), Loader=BoundedYamlLoader):
         if document is not None:
             visit(document)
     return tuple(

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.capture import layout_parts
+from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.compose import read_compose
 from orchestrator.core.discovery.dockerfile import read_dockerfile
 
@@ -81,11 +82,24 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
                 continue
             directory = path.parent
             if marker == "pyproject.toml":
-                metadata = tomllib.loads(path.read_text(encoding="utf-8"))
-                packaging = isinstance(metadata.get("project"), dict) or isinstance(
-                    metadata.get("tool", {}).get("poetry"), dict
-                )
-                if packaging:
+                try:
+                    metadata = tomllib.loads(path.read_text(encoding="utf-8"))
+                    project = metadata.get("project", {})
+                    tool = metadata.get("tool", {})
+                    if (
+                        not isinstance(project, dict)
+                        or not isinstance(tool, dict)
+                        or not isinstance(tool.get("poetry", {}), dict)
+                    ):
+                        raise ValueError("Invalid Python project table")
+                except ValueError:
+                    if cache is not None and same_root:
+                        file = path.relative_to(target).as_posix()
+                        cache.discovery_coverage[file] = CoverageIssue(
+                            CoverageReason.UNSUPPORTED, file, 1, "Invalid Python project metadata."
+                        )
+                    continue
+                if "project" in metadata or "poetry" in tool:
                     roots.add(directory)
             elif marker == "requirements.txt" and any(
                 (directory / entry).is_file() for entry in ("main.py", "app.py", "server.py")
@@ -98,6 +112,11 @@ def discover_services(target: Path, *, cache: ExtractionCache | None = None) -> 
                     or any(directory.glob("*.go"))
                 )
                 recipe = read_dockerfile(target, path)
+                if "dockerfile_no_from" in recipe.limits and cache is not None and same_root:
+                    file = path.relative_to(target).as_posix()
+                    cache.discovery_coverage[file] = CoverageIssue(
+                        CoverageReason.UNSUPPORTED, file, 1, "Dockerfile has no FROM declaration."
+                    )
                 configuration_backed = any(
                     copy.source.endswith(".conf") and (target / copy.source).is_file()
                     for copy in recipe.copies

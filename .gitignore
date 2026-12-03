@@ -21,3 +21,4 @@ reports/
 
 # Finder metadata
 .DS_Store
+/code2DFD_output/

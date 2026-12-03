@@ -41,6 +41,7 @@ from orchestrator.core.discovery.kubernetes_ports import (
 )
 from orchestrator.core.discovery.quarkus_images import quarkus_images
 from orchestrator.core.source import contained
+from orchestrator.core.yaml_input import BoundedYamlLoader
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,7 +280,7 @@ def read_kubernetes(
             raw_bytes = path.read_bytes()
             if hashlib.sha256(raw_bytes).hexdigest() != source.sha256:
                 raise ValueError("Kubernetes scenario input changed; rediscover deployment inputs")
-            documents = yaml.safe_load_all(raw_bytes.decode("utf-8"))
+            documents = yaml.load_all(raw_bytes.decode("utf-8"), Loader=BoundedYamlLoader)
             for ordinal, document in enumerate(d for raw in documents for d in _documents(raw)):
                 metadata = _mapping(document.get("metadata"))
                 resources.append(

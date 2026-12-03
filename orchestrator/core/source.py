@@ -46,54 +46,32 @@ def source_excerpt(
     *,
     end_line: int | None = None,
 ) -> tuple[SourceExcerpt, ...]:
-    """Retain an exact known span, or a source line with bounded neighboring context."""
+    """Retain the finding line or an explicit source span."""
+    stop = line if end_line is None else end_line
+    if line < 1 or stop < line:
+        return ()
     if isinstance(target, Mapping):
-        if line < 1 or (end_line is not None and end_line < line):
-            return ()
         content = target.get(file)
         if content is None:
             return ()
-        context = (
-            2
-            if end_line is None
-            and Path(file).suffix in {".java", ".py", ".proto", ".kt", ".js", ".ts"}
-            else 0
-        )
-        start = max(1, line - context)
-        stop = end_line if end_line is not None else line + context
-        lines = content.splitlines()[start - 1 : stop]
-        if end_line is not None and len(lines) != end_line - start + 1:
+        lines = content.splitlines()[line - 1 : stop]
+    else:
+        root = target.resolve()
+        path = (root / file).resolve()
+        if not path.is_relative_to(root):
             return ()
-        if len(lines) > line - start and lines[line - start].strip():
-            return (SourceExcerpt(file, start, "\n".join(lines), label, line),)
-        return ()
-    root = target.resolve()
-    path = (root / file).resolve()
-    if line < 1 or not path.is_relative_to(root):
-        return ()
-    if end_line is not None and end_line < line:
-        return ()
-    context = (
-        2
-        if end_line is None and path.suffix in {".java", ".py", ".proto", ".kt", ".js", ".ts"}
-        else 0
-    )
-    start = max(1, line - context)
-    stop = end_line if end_line is not None else line + context
-    lines = []
-    try:
-        with path.open(encoding="utf-8") as stream:
-            for number, content in enumerate(stream, 1):
-                if number >= start:
-                    lines.append(content.rstrip("\r\n"))
-                if number >= stop:
-                    break
-        if end_line is not None and len(lines) != end_line - start + 1:
+        lines = []
+        try:
+            with path.open(encoding="utf-8") as stream:
+                for number, content in enumerate(stream, 1):
+                    if number >= line:
+                        lines.append(content.rstrip("\r\n"))
+                    if number >= stop:
+                        break
+        except (OSError, UnicodeError):
             return ()
-        if len(lines) > line - start and lines[line - start].strip():
-            return (SourceExcerpt(file, start, "\n".join(lines), label, line),)
-    except (OSError, UnicodeError):
-        pass
+    if len(lines) == stop - line + 1 and lines[0].strip():
+        return (SourceExcerpt(file, line, "\n".join(lines), label, line),)
     return ()
 
 

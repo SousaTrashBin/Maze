@@ -19,7 +19,7 @@ from orchestrator.core.application import (
     MavenModule,
     ProtoDeclarationFact,
 )
-from orchestrator.core.capture import CapturedInputs, _inventory, capture
+from orchestrator.core.capture import CapturedInputs, _inventory, _read_input, capture
 from orchestrator.core.communication.http import RestExtraction, extract_rest, with_java_facts
 from orchestrator.core.communication.operation_flow import FlowFacts
 from orchestrator.core.communication.python_http import python_http
@@ -72,7 +72,7 @@ from orchestrator.core.presentation import FindingPresentation, ReportEntity
 from orchestrator.core.results import Severity, Violation
 from orchestrator.core.rules import RuleId
 from orchestrator.core.source import rule_path, source_excerpt
-from orchestrator.core.tooling.errors import failure_reason
+from orchestrator.core.tooling.errors import ScanError, failure_reason
 from orchestrator.core.tooling.execution import (
     CURRENT_EXECUTION,
     Execution,
@@ -276,6 +276,12 @@ def _source_context(
                 ),
             )
     services = discover_services(root, cache=cache)
+    for path, project in projects(root, cache=cache):
+        if not project.artifact_id or not project.packaging:
+            file = path.relative_to(root).as_posix()
+            cache.discovery_coverage[file] = CoverageIssue(
+                CoverageReason.UNSUPPORTED, file, 1, "Maven artifactId or packaging is empty."
+            )
     cache.java_services = services
     cache.java_inputs = source_inputs(
         root, services, inventory=inventory, file_hashes=captured.file_hashes
@@ -339,11 +345,16 @@ class _BaselineFacts:
     ingestion_failures: tuple[str, ...] = ()
     buf_failure: str | None = None
     flow: FlowFacts | None = None
+    discovery_coverage: tuple[CoverageIssue, ...] = ()
 
 
-async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFacts:
+async def _extract_baseline(
+    root: Path, captured: CapturedInputs, deployment: str | None = None
+) -> _BaselineFacts:
     try:
-        cache, inventory, services, _ = _source_context(root, captured)
+        if deployment is not None and deployment not in captured.text:
+            raise ScanError("Selected deployment context is unavailable in the baseline.")
+        cache, inventory, services, _ = _source_context(root, captured, deployment)
         with execution_scope(cache.execution):
             with timed("pipeline.java"):
                 java = await extract_java(root, services, cache=cache)
@@ -375,6 +386,7 @@ async def _extract_baseline(root: Path, captured: CapturedInputs) -> _BaselineFa
                 ),
                 remote=remote_calls(services, java, configuration, captured.text),
             ),
+            tuple(cache.discovery_coverage.values()),
         )
     except Exception as exc:
         failure = failure_reason("Extraction", exc)
@@ -624,6 +636,7 @@ async def _extract_facts(
     coverage = (
         *graph.graph.get("coverage", ()),
         *deployment_coverage,
+        *cache.discovery_coverage.values(),
         *(context_coverage(cache.deployment_context) if cache.deployment_context else ()),
     )
     return ApplicationModel(
@@ -719,7 +732,7 @@ def _verify_capture(root: Path, captured: CapturedInputs) -> None:
     if (
         before.keys() != captured.file_hashes.keys()
         or any(
-            hashlib.sha256((root / name).read_bytes()).hexdigest() != expected
+            hashlib.sha256(_read_input(root / name, before[name][2])).hexdigest() != expected
             for name, expected in captured.file_hashes.items()
         )
         or _inventory(root) != before
@@ -733,6 +746,9 @@ async def build_application_model(
     target = target.resolve()
     verify_timing_location(target)
     if baseline is not None:
+        baseline = baseline.resolve()
+        if target.is_relative_to(baseline) or baseline.is_relative_to(target):
+            raise ScanError("Target and baseline directories must not overlap.")
         verify_timing_location(baseline)
     selected = None
     if deployment_context is not None:
@@ -761,7 +777,7 @@ async def build_application_model(
             with timed("pipeline.materialize"):
                 previous.materialize(old_root)
             with timed("pipeline.baseline"):
-                old = await _extract_baseline(old_root, previous)
+                old = await _extract_baseline(old_root, previous, selected)
             model = replace(
                 model,
                 baseline_present=True,
@@ -771,6 +787,10 @@ async def build_application_model(
                 baseline_generated_contracts=old.generated_contracts,
                 baseline_contract_coverage=old.contract_coverage,
                 baseline_flow=old.flow,
+                coverage=(
+                    *model.coverage,
+                    *(replace(i, detail="Baseline: " + i.detail) for i in old.discovery_coverage),
+                ),
                 buf=replace(
                     model.buf,
                     baseline_images=old.buf.images,

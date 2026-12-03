@@ -18,7 +18,6 @@ class ResolvedProperty:
     status: ResolutionStatus
     dependencies: tuple[str, ...] = ()
     origins: tuple[str, ...] = ()
-    reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,35 +45,6 @@ class ResolvedConfiguration:
         return result
 
 
-@dataclass(frozen=True, slots=True)
-class PropertyDiagnostic:
-    key: str
-    status: ResolutionStatus
-    dependencies: tuple[str, ...]
-    origins: tuple[str, ...]
-    reason: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class ConfigurationDiagnostic:
-    application: str
-    properties: tuple[PropertyDiagnostic, ...]
-    unknown_sources: bool
-
-
-def configuration_diagnostic(
-    application: str, result: ResolvedConfiguration
-) -> ConfigurationDiagnostic:
-    return ConfigurationDiagnostic(
-        application,
-        tuple(
-            PropertyDiagnostic(p.key, p.status, p.dependencies, p.origins, p.reason)
-            for p in result.properties
-        ),
-        result.unknown_sources,
-    )
-
-
 def configuration_barrier(config: dict[str, str]) -> bool:
     return "maze.unsupported-config" in config and "maze.property-resolution" not in config
 
@@ -100,17 +70,12 @@ def resolve_properties(
         if key in resolved:
             return resolved[key]
         if key in chain or len(chain) >= 32:
-            return ResolvedProperty(
-                key, None, ResolutionStatus.UNRESOLVED, reason="property_cycle_or_depth"
-            )
+            return ResolvedProperty(key, None, ResolutionStatus.UNRESOLVED)
         value = values.get(key)
         dependencies: set[str] = set()
-        reason = None
 
         def expand(text: str, depth: int = 0) -> str | None:
-            nonlocal reason
             if depth > 32 or len(text) > 1048576:
-                reason = "property_expansion_limit"
                 return None
             result = []
             size = 0
@@ -128,7 +93,6 @@ def resolve_properties(
                     nesting += (text[end] == "{") - (text[end] == "}")
                     end += 1
                 if nesting:
-                    reason = "property_expression_unsupported"
                     return None
                 reference, separator, fallback = text[start + 2 : end - 1].partition(":")
                 dependencies.add(reference)
@@ -139,18 +103,15 @@ def resolve_properties(
                         if selected.status is ResolutionStatus.ABSENT and separator
                         else selected.value
                     )
-                    reason = reason or selected.reason
                 elif separator and not unknown_sources and missing_is_absent:
                     replacement = expand(fallback, depth + 1)
                 else:
                     replacement = None
-                    reason = "property_source_unresolved" if unknown_sources else "property_missing"
                 if replacement is None:
                     return None
                 result.append(replacement)
                 size += len(replacement)
                 if size > 1048576:
-                    reason = "property_expansion_limit"
                     return None
                 cursor = end
             return "".join(result) if size <= 1048576 else None
@@ -158,7 +119,7 @@ def resolve_properties(
         absent = value == "\0MAZE_ABSENT"
         expanded = expand(value) if value is not None and not absent else None
         if expanded is not None and ("#{" in expanded or "${" in expanded):
-            expanded, reason = None, "property_expression_unsupported"
+            expanded = None
         result = ResolvedProperty(
             key,
             expanded,
@@ -169,7 +130,6 @@ def resolve_properties(
             else ResolutionStatus.UNRESOLVED,
             tuple(sorted(dependencies)),
             (origins or {}).get(key, ()),
-            reason or ("property_source_unresolved" if value is None else None),
         )
         resolved[key] = result
         return result

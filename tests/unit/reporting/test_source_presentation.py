@@ -150,8 +150,8 @@ class SourcePresentationTests(unittest.TestCase):
                 self.assertIn("retained-end", plain)
                 self.assertNotIn("changed", plain)
                 snippet_lines = plain.split("╭─ Client.java:2\n")[1].split("╰─")[0].splitlines()
-                self.assertIn("1 │ // header", snippet_lines[0])
-                self.assertTrue(any("2 │" in line for line in snippet_lines))
+                self.assertNotIn("// header", plain)
+                self.assertIn("2 │", snippet_lines[0])
                 self.assertTrue(all("│" in line for line in snippet_lines if line.strip()))
                 self.assertNotIn("3 │", plain)
                 self.assertLessEqual(max(map(len, plain.splitlines())), 48)
@@ -204,3 +204,15 @@ class SourcePresentationTests(unittest.TestCase):
             FindingPresentation(
                 identity=None, title="Title", category="source", sources=("source.py",)
             )  # type: ignore[arg-type]
+
+    def test_default_excerpt_keeps_only_the_finding_line(self):
+        text = "before\ncall()\nafter\n"
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "app.py").write_text(text)
+            for source in (root, {"app.py": text}):
+                with self.subTest(source=source):
+                    (excerpt,) = source_excerpt(source, "app.py", 2)
+                    self.assertEqual((excerpt.line, excerpt.content), (2, "call()"))
+                    (span,) = source_excerpt(source, "app.py", 2, end_line=3)
+                    self.assertEqual((span.line, span.content), (2, "call()\nafter"))
