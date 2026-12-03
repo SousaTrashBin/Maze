@@ -28,7 +28,6 @@ class RuleId(StrEnum):
     FAN_OUT = "maze:service-fan-out"
     LOOP_CALL = "maze:remote-calls-outside-loops"
     API_VERSIONING = "maze:api-version-routing"
-    OPENAPI_COMPATIBILITY = "maze:openapi-schema-compatible"
     OPENAPI_TOOLING = "maze:openapi-tooling-declared"
     CI_DECLARATION = "maze:ci-declaration-review"
     GATEWAY_DECLARATION = "maze:gateway-declaration-review"
@@ -258,11 +257,6 @@ RULES: dict[str, RuleDefinition] = {
         "API routes should declare a versioning strategy",
         "Check URI, header, media-type or gateway versioning against the intended policy.",
         30,
-    ),
-    RuleId.OPENAPI_COMPATIBILITY: RuleDefinition(
-        "OpenAPI schemas should remain compatible",
-        "Compare the directional request/response schemas and affected consumers.",
-        10,
     ),
     RuleId.OPENAPI_TOOLING: RuleDefinition(
         "Web modules should declare OpenAPI tooling",

@@ -118,10 +118,10 @@ def load_project(
             "project.groupId": group,
             "pom.groupId": group,
             "project.version": version,
-            "project.artifactId": project.get("artifactId", ""),
-            "project.parent.groupId": parent.get("groupId", ""),
-            "project.parent.artifactId": parent.get("artifactId", ""),
-            "project.parent.version": parent.get("version", ""),
+            "project.artifactId": project.get("artifactId") or "",
+            "project.parent.groupId": parent.get("groupId") or "",
+            "project.parent.artifactId": parent.get("artifactId") or "",
+            "project.parent.version": parent.get("version") or "",
         }
     )
     managed = {d.coordinates: d for d in inherited.managed_dependencies} if inherited else {}
@@ -150,14 +150,14 @@ def load_project(
         dependencies[parsed.coordinates] = parsed
     plugins = list(inherited.plugins) if inherited else []
     for plugin in _items(((project.get("build") or {}).get("plugins") or {}).get("plugin")):
-        plugins.append(MavenPlugin(plugin.get("artifactId", "")))
+        plugins.append(MavenPlugin(plugin.get("artifactId") or ""))
     return MavenProject(
         group_id=_expand(group, properties),
         artifact_id=_expand(project.get("artifactId"), properties),
         properties=MappingProxyType(properties),
         dependencies=tuple(dependencies.values()),
         plugins=tuple(plugins),
-        packaging=project.get("packaging", "jar"),
+        packaging=project.get("packaging", "jar") or "",
         managed_dependencies=tuple(managed.values()),
         modules=_modules(project),
     )

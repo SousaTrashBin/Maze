@@ -22,19 +22,20 @@ The Action installs pinned analyzers, scans the source and uploads `report.json`
 `summary.md`. It never builds or runs the application.
 
 Logical errors and incomplete analysis fail the job; warnings do not. With `policy-mode: report`,
-findings do not fail the job, but incomplete analysis still does. Available reports are published
-even when analysis fails.
+findings do not fail the job. Incomplete analysis always fails, and `require-complete-coverage: true`
+also fails on gaps and skipped checks in either policy mode. Available reports are published even
+when analysis fails.
 
 | Input | Default | Purpose |
 | --- | --- | --- |
 | `target` | `.` | Application directory relative to the workspace |
 | `baseline-path` | empty | Existing baseline directory relative to the workspace |
 | `energy-calibration` | empty | Existing benchmark calibration profile relative to the workspace |
-| `deployment-context` | empty | One selected context relative to the target |
+| `deployment-context` | empty | One selected context relative to the target, with the same relative path in the baseline |
 | `view` | `overview` | `overview`, `detailed` or `debug` |
 | `chain-length` | `4` | Minimum dependency-chain threshold, at least 2 |
 | `hub-degree` | `5` | Hub threshold, at least 1 |
-| `require-complete-coverage` | `false` | Block on logical coverage gaps and skips |
+| `require-complete-coverage` | `false` | Fail on logical coverage gaps and skips in either policy mode |
 | `policy-mode` | `enforce` | `enforce` or `report` |
 | `cache` | `true` | Reuse verified analyzer downloads and analyzer compilation |
 
@@ -70,7 +71,7 @@ MAZE does not fetch the baseline itself. It captures both folders separately.
 | --- | --- |
 | `reports-path` | Folder with the reports |
 | `artifact-id` | Uploaded report artifact |
-| `source-revision` | Git revision, when available |
+| `source-revision` | Git revision or `unavailable` |
 | `analysis-complete` | Whether logical analysis completed |
 | `coverage-complete` | Whether the logical checks had no gaps or skips |
 | `gate-allowed` | Whether the CI decision allows the change |

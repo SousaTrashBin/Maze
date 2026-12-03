@@ -33,6 +33,7 @@ class ExtractionCache:
     scans: dict[str, SemgrepScan] = field(default_factory=dict)
     maven: dict[Path, tuple[tuple[Path, MavenProject], ...]] = field(default_factory=dict)
     inventories: dict[Path, ProjectInventory] = field(default_factory=dict)
+    discovery_coverage: dict[str, CoverageIssue] = field(default_factory=dict)
     # Only ingestion enables reuse for its immutable captured root.
     configurations: dict[tuple[str, DeploymentContext | None], Mapping[str, str]] | None = field(
         default=None, kw_only=True

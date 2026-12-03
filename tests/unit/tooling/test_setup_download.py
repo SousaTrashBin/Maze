@@ -37,3 +37,19 @@ class DownloadRetryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "checksum mismatch"):
             self.download(b"wrong")
         self.assertEqual(self.calls, 1)
+
+    def test_platform_validation_precedes_downloads(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+
+        with (
+            patch("sys.argv", ["setup_tools"]),
+            patch("scripts.setup_tools.platform.system", return_value="Unsupported"),
+            patch("scripts.setup_tools.download") as download,
+            redirect_stderr(StringIO()) as errors,
+            self.assertRaises(SystemExit) as result,
+        ):
+            setup_tools.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("require macOS or Linux on arm64 or x86_64", errors.getvalue())
+        download.assert_not_called()

@@ -109,15 +109,15 @@ class HumanReportTests(unittest.TestCase):
         )
         self.assertEqual(issue_groups(report), issue_groups(reverse))
 
-    def test_source_context_is_retained_with_real_focus(self) -> None:
+    def test_source_finding_line_is_retained_with_real_focus(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             path = root / "Client.java"
             path.write_text("one\ntwo\ncall();\nfour\nfive\nsix\n")
             excerpts = source_excerpt(root, "Client.java", 3)
-            self.assertEqual(excerpts[0].line, 1)
+            self.assertEqual(excerpts[0].line, 3)
             self.assertEqual(excerpts[0].highlight_line, 3)
-            self.assertEqual(excerpts[0].content, "one\ntwo\ncall();\nfour\nfive")
+            self.assertEqual(excerpts[0].content, "call();")
             self.assertEqual(source_excerpt(root, "../outside", 1), ())
             path.write_text("changed\n")
             report = AnalysisReport(

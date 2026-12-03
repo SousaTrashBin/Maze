@@ -53,3 +53,49 @@ jobs:
           test "$MISSING_OUTCOME" = failure
           test "$MISSING_COMPLETE" = false
           test "$MISSING_ALLOWED" = false
+  sibling-checkout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: maze
+          persist-credentials: false
+      - name: Prepare the caller workspace
+        shell: bash
+        run: |
+          cp -R maze/tests/fixtures/labeled/integrations/spring-aligned-clean application
+          printf 'raise RuntimeError("The caller hashlib module must never be imported")\n' > hashlib.py
+      - name: Analyze the sibling application
+        id: source
+        uses: ./maze
+        with:
+          target: application
+          deployment-context: context.json
+      - name: Check published outputs
+        shell: bash
+        env:
+          REPORTS: ${{ steps.source.outputs.reports-path }}
+          ARTIFACT_ID: ${{ steps.source.outputs.artifact-id }}
+          REVISION: ${{ steps.source.outputs.source-revision }}
+          COMPLETE: ${{ steps.source.outputs.analysis-complete }}
+          COVERAGE: ${{ steps.source.outputs.coverage-complete }}
+          ALLOWED: ${{ steps.source.outputs.gate-allowed }}
+        run: |
+          test "$COMPLETE" = true
+          test "$ALLOWED" = true
+          test "$REVISION" = unavailable
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          test -s "$REPORTS/report.txt"
+          test -s "$REPORTS/summary.md"
+          python3 -I - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          report = json.loads((Path(os.environ["REPORTS"]) / "report.json").read_text())
+          assert report["target"] == "application"
+          assert report["analysis_complete"]
+          assert str(report["coverage_complete"]).lower() == os.environ["COVERAGE"]
+          assert report["decision"]["allowed"]
+          assert all(row["source_revision"] == os.environ["REVISION"] for row in report["reports"])
+          PY

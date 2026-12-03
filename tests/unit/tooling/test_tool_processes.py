@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -105,6 +106,34 @@ class ToolProcessTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(asyncio.CancelledError if cancel else TimeoutError):
                     await task
             self.assertIsNotNone(children[0].returncode)
+
+    @unittest.skipUnless(os.name == "posix", "process groups require POSIX")
+    async def test_timeout_and_cancellation_kill_a_descendant_holding_the_pipe(self):
+        from orchestrator.core.tooling.process import capture
+
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel), tempfile.TemporaryDirectory() as temporary:
+                ready = Path(temporary) / "ready"
+                command = (
+                    sys.executable,
+                    "-c",
+                    "import pathlib, subprocess, sys; "
+                    "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3)']); "
+                    "pathlib.Path(sys.argv[1]).touch()",
+                    str(ready),
+                )
+                task = asyncio.create_task(capture(*command, timeout=10 if cancel else 0.3))
+                try:
+                    if cancel:
+                        async with asyncio.timeout(2):
+                            while not ready.exists():
+                                await asyncio.sleep(0.01)
+                        task.cancel()
+                    done, _ = await asyncio.wait({task}, timeout=1.5)
+                    self.assertIn(task, done)
+                finally:
+                    with self.assertRaises(asyncio.CancelledError if cancel else TimeoutError):
+                        await task
 
     async def test_cancellation_during_creation_reaps_the_child(self):
         create = asyncio.create_subprocess_exec

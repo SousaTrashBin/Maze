@@ -1,17 +1,19 @@
 """A captured input is stable and never rereads the original checkout."""
 
 import hashlib
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from orchestrator.core.capture import capture
+from orchestrator.core.capture import _read_input, capture
+from orchestrator.core.tooling.errors import ScanError
 
 
 class CaptureTests(unittest.TestCase):
-    def test_legacy_properties_are_decoded_without_changing_captured_bytes(self):
+    def test_legacy_properties_are_captured_as_utf8_without_changing_the_source(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "source"
             root.mkdir()
@@ -20,17 +22,19 @@ class CaptureTests(unittest.TestCase):
             (root / "binary.properties").write_bytes(b"\xff\x81\x01")
             (root / "Broken.java").write_bytes(b"// \xff")
             captured = capture(root)
+            expected = content.decode("iso-8859-1").encode()
             self.assertEqual(captured.text["messages_de.properties"], "welcome=Grüß Gott\r\n")
-            self.assertEqual(captured.files["messages_de.properties"], content)
+            self.assertEqual(captured.files["messages_de.properties"], expected)
             self.assertEqual(
-                captured.file_hashes["messages_de.properties"], hashlib.sha256(content).hexdigest()
+                captured.file_hashes["messages_de.properties"], hashlib.sha256(expected).hexdigest()
             )
             self.assertEqual(
                 {issue.file for issue in captured.coverage}, {"binary.properties", "Broken.java"}
             )
             destination = Path(temporary) / "captured"
             captured.materialize(destination)
-            self.assertEqual((destination / "messages_de.properties").read_bytes(), content)
+            self.assertEqual((destination / "messages_de.properties").read_bytes(), expected)
+            self.assertEqual((root / "messages_de.properties").read_bytes(), content)
 
     def test_known_binary_benchmark_resources_are_not_source_inputs(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -57,14 +61,13 @@ class CaptureTests(unittest.TestCase):
             source.write_text("public.setting=original\n")
             (root / "target").mkdir()
             (root / "target/Generated.java").write_text("generated input must be ignored")
-            original = Path.read_bytes
             reads = []
 
-            def read(path):
+            def read(path, size):
                 reads.append(path)
-                return original(path)
+                return _read_input(path, size)
 
-            with patch.object(Path, "read_bytes", read):
+            with patch("orchestrator.core.capture._read_input", read):
                 captured = capture(root)
             self.assertEqual(reads, [source])
             source.write_text("public.setting=changed\n")
@@ -117,14 +120,13 @@ class CaptureTests(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"unrelated\n" * 100_000 if name == "large.LOG" else b"unrelated")
-            original = Path.read_bytes
             reads = []
 
-            def read(path):
+            def read(path, size):
                 reads.append(path)
-                return original(path)
+                return _read_input(path, size)
 
-            with patch.object(Path, "read_bytes", read):
+            with patch("orchestrator.core.capture._read_input", read):
                 captured = capture(root)
                 destination = Path(temporary) / "captured"
                 captured.materialize(destination)
@@ -183,19 +185,22 @@ class CaptureTests(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(content)
-            original_read, original_write = Path.read_bytes, Path.write_bytes
+            original_write = Path.write_bytes
             reads, writes = [], []
 
-            def read(path):
+            def read(path, size):
                 reads.append(path.relative_to(root).as_posix())
-                return original_read(path)
+                return _read_input(path, size)
 
             def write(path, content):
                 writes.append((path.relative_to(destination).as_posix(), content))
                 return original_write(path, content)
 
             destination = Path(temporary) / "captured"
-            with patch.object(Path, "read_bytes", read), patch.object(Path, "write_bytes", write):
+            with (
+                patch("orchestrator.core.capture._read_input", read),
+                patch.object(Path, "write_bytes", write),
+            ):
                 captured = capture(root)
                 captured.materialize(destination)
             self.assertEqual(sorted(reads), sorted(inputs))
@@ -216,14 +221,13 @@ class CaptureTests(unittest.TestCase):
             root = Path(temporary).resolve()
             source = root / "application.properties"
             source.write_text("before\n")
-            original = Path.read_bytes
 
-            def changing_read(path):
-                content = original(path)
+            def changing_read(path, size):
+                content = _read_input(path, size)
                 path.write_text("after\n")
                 return content
 
-            with patch.object(Path, "read_bytes", changing_read):
+            with patch("orchestrator.core.capture._read_input", changing_read):
                 with self.assertRaisesRegex(ValueError, "changed while capturing"):
                     capture(root)
 
@@ -256,7 +260,7 @@ class CaptureTests(unittest.TestCase):
                 with self.subTest(name=name):
                     path = root / name
                     path.symlink_to(root.parent / "outside")
-                    with patch.object(Path, "read_bytes", side_effect=AssertionError("No reads")):
+                    with patch.object(Path, "open", side_effect=AssertionError("No reads")):
                         with self.assertRaisesRegex(ValueError, "Symbolic links"):
                             capture(root)
                     path.unlink()
@@ -278,7 +282,7 @@ class CaptureTests(unittest.TestCase):
                     patch("orchestrator.core.capture.subprocess.run", side_effect=failure) as probe,
                 ):
                     captured = capture(root)
-                    self.assertEqual(captured.revision, "unknown")
+                    self.assertEqual(captured.revision, "unavailable")
                     self.assertEqual(captured.text["application.properties"], "setting=valid")
                     self.assertFalse(captured.coverage)
                     probe.assert_called_once()
@@ -289,7 +293,7 @@ class CaptureTests(unittest.TestCase):
                 "orchestrator.core.capture.subprocess.run",
                 return_value=subprocess.CompletedProcess("git", 1, "", "secret"),
             ):
-                self.assertEqual(capture(root).revision, "unknown")
+                self.assertEqual(capture(root).revision, "unavailable")
             revision = "a" * 40
             with patch(
                 "orchestrator.core.capture.subprocess.run",
@@ -355,8 +359,51 @@ class CaptureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "Client.java").write_text("class Client {}")
-            with patch.object(
-                Path, "read_bytes", side_effect=PermissionError("source unavailable")
-            ):
+            with patch.object(Path, "open", side_effect=PermissionError("source unavailable")):
                 with self.assertRaises(PermissionError):
                     capture(root)
+
+    def test_walk_errors_are_fatal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with (
+                patch.object(os, "scandir", side_effect=PermissionError("directory unavailable")),
+                self.assertRaises(PermissionError),
+            ):
+                capture(Path(temporary))
+
+    def test_capture_limits_are_checked_before_reading(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "asset").write_bytes(b"12345")
+            source = root / "app.py"
+            source.write_bytes(b"1234")
+            with patch("orchestrator.core.capture.MAX_FILE_BYTES", 4):
+                captured = capture(root)
+                self.assertEqual(captured.files, {"app.py": b"1234"})
+                self.assertEqual([issue.file for issue in captured.excluded], ["asset"])
+                source.write_bytes(b"12345")
+                with self.assertRaisesRegex(ScanError, "16 MiB per-file limit"):
+                    capture(root)
+            for limit, message in (
+                ("MAX_TOTAL_BYTES", "512 MiB total input limit"),
+                ("MAX_FILES", "100000-file input limit"),
+            ):
+                with (
+                    self.subTest(limit=limit),
+                    patch(f"orchestrator.core.capture.{limit}", 1),
+                    patch.object(Path, "open", side_effect=AssertionError("No reads")),
+                    self.assertRaisesRegex(ScanError, message),
+                ):
+                    capture(root)
+
+    def test_excessive_yaml_aliases_fail_capture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "settings.yaml").write_text(
+                "settings: &settings {path: /items}\ncopy: *settings\n"
+            )
+            with (
+                patch("orchestrator.core.yaml_input.MAX_ALIAS_NODES", 2),
+                self.assertRaisesRegex(ScanError, "YAML alias expansion"),
+            ):
+                capture(root)

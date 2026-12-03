@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
+from orchestrator.core.yaml_input import BoundedYamlLoader
+
 
 def _literal_syslog_address(value: str) -> bool:
     if not re.fullmatch(
@@ -55,7 +57,7 @@ def _probe_and_syslog_scalars(relative_path: str, content: str) -> list[ScalarNo
     if path.suffix not in {".yaml", ".yml"}:
         return []
     try:
-        root = yaml.compose(content, Loader=yaml.SafeLoader)
+        root = yaml.compose(content, Loader=BoundedYamlLoader)
     except yaml.YAMLError:
         return []
 
@@ -167,16 +169,11 @@ def _probe_and_syslog_scalars(relative_path: str, content: str) -> list[ScalarNo
     return exclusions
 
 
-def container_image_lines(relative_path: str, content: str) -> frozenset[int]:
-    """Ignore only container image scalars; keep endpoint siblings on flow-mapping lines."""
-    return _masked_endpoint_lines(content, _container_image_scalars(relative_path, content))
-
-
 def _container_image_scalars(relative_path: str, content: str) -> list[ScalarNode]:
     if Path(relative_path).suffix not in {".yaml", ".yml"}:
         return []
     try:
-        documents = tuple(yaml.compose_all(content, Loader=yaml.SafeLoader))
+        documents = tuple(yaml.compose_all(content, Loader=BoundedYamlLoader))
     except yaml.YAMLError:
         return []
 

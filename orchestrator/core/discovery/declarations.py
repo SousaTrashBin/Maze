@@ -18,6 +18,7 @@ from orchestrator.core.discovery.deployment_relationships import (
 )
 from orchestrator.core.discovery.gateway import configured_routes
 from orchestrator.core.discovery.services import Service
+from orchestrator.core.yaml_input import BoundedYamlLoader
 
 
 class DeclarationKind(StrEnum):
@@ -112,7 +113,7 @@ def _hosted_key(file: str) -> str | None:
 def _hosted_ci(file: str, text: str) -> tuple[bool, bool, int]:
     """Return (known pipeline, externally composed, witness line) for a hosted CI file."""
     kind, commands, imports = _HOSTED_CI[_hosted_key(file) or file]
-    root = yaml.compose(text, Loader=yaml.SafeLoader)
+    root = yaml.compose(text, Loader=BoundedYamlLoader)
     top = _mapping(root)
     keys = [
         key
@@ -171,7 +172,7 @@ def _ci(files: Mapping[str, str]) -> DeclarationFact:
                 external = bool(re.search(r"\b(?:library|load|evaluate)\b|@Library", code))
                 line = code.count("\n", 0, match.start()) + 1 if match else 1
             else:
-                top = _mapping(yaml.compose(text, Loader=yaml.SafeLoader))
+                top = _mapping(yaml.compose(text, Loader=BoundedYamlLoader))
                 jobs = _mapping(top.get("jobs")) if github else top
                 external = not github and "include" in top
                 for key, job in jobs.items():
@@ -319,7 +320,7 @@ def declaration_facts(
             continue
         try:
             resources: list[Node | None] = []
-            for node in yaml.compose_all(text, Loader=yaml.SafeLoader):
+            for node in yaml.compose_all(text, Loader=BoundedYamlLoader):
                 top = _mapping(node)
                 kind = top.get("kind")
                 if isinstance(kind, ScalarNode) and kind.value == "List":

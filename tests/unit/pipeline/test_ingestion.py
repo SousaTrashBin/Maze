@@ -1,6 +1,7 @@
 """Fatal extraction preserves evidence without accepting checks over empty facts."""
 
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -115,3 +116,105 @@ class ExtractionFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             any(row.status is AnalysisStatus.INCOMPLETE for row in report.analysis.results)
         )
+
+    async def test_overlapping_checkouts_are_rejected_before_capture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            child = root / "nested"
+            child.mkdir()
+            for target, baseline in ((root, root), (root, child), (child, root)):
+                with (
+                    self.subTest(target=target, baseline=baseline),
+                    patch("orchestrator.pipeline.ingestion.capture") as capture,
+                    self.assertRaisesRegex(
+                        ScanError, "^Target and baseline directories must not overlap[.]$"
+                    ),
+                ):
+                    await build_application_model(target, baseline)
+                capture.assert_not_called()
+
+    async def test_selected_context_is_applied_to_the_baseline(self):
+        from orchestrator.core.contracts.buf import BufFacts
+        from orchestrator.core.java.models import JavaFacts
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate, baseline = root / "candidate", root / "baseline"
+            for tree in (candidate, baseline):
+                app = tree / "app"
+                app.mkdir(parents=True)
+                (app / "pom.xml").write_text("<project><artifactId>app</artifactId></project>")
+                (app / "application-prod.properties").write_text(
+                    f"server.servlet.context-path=/{tree.name}\n"
+                )
+                (tree / "selected.json").write_text(
+                    json.dumps(
+                        {
+                            "schema_version": 1,
+                            "name": "selected",
+                            "sources": ["app/pom.xml"],
+                            "routes": [],
+                            "services": [
+                                {
+                                    "root": "app",
+                                    "framework": "spring",
+                                    "profile": "prod",
+                                    "config_files": ["app/application-prod.properties"],
+                                    "environment": {},
+                                }
+                            ],
+                        }
+                    )
+                )
+            with (
+                patch(
+                    "orchestrator.pipeline.ingestion._extract",
+                    new=AsyncMock(return_value=application_model()),
+                ),
+                patch(
+                    "orchestrator.pipeline.ingestion.extract_java",
+                    new=AsyncMock(return_value=JavaFacts()),
+                ),
+                patch(
+                    "orchestrator.pipeline.ingestion._provider_contracts",
+                    new=AsyncMock(return_value=((), (), None)),
+                ) as providers,
+                patch(
+                    "orchestrator.pipeline.ingestion._buf_facts",
+                    new=AsyncMock(return_value=(BufFacts(), None)),
+                ),
+            ):
+                model = await build_application_model(
+                    candidate, baseline, deployment_context=Path("selected.json")
+                )
+                self.assertEqual(model.ingestion_failures, ())
+                config = providers.await_args.args[4]["app"]
+                self.assertEqual(config["server.servlet.context-path"], "/baseline")
+                (baseline / "selected.json").unlink()
+                model = await build_application_model(
+                    candidate, baseline, deployment_context=Path("selected.json")
+                )
+                self.assertIn(
+                    "Selected deployment context is unavailable in the baseline.",
+                    model.ingestion_failures[0],
+                )
+
+    def test_odd_discovery_files_preserve_healthy_services_and_leave_coverage(self):
+        from orchestrator.core.capture import capture
+        from orchestrator.pipeline.ingestion import _source_context
+
+        for file, text in (
+            ("Dockerfile", "# comment only\n"),
+            ("pyproject.toml", "[invalid\n"),
+            ("pyproject.toml", 'tool = "wrong shape"\n'),
+            ("pom.xml", "<project><artifactId/><packaging/></project>"),
+        ):
+            with self.subTest(file=file, text=text), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                (root / "healthy").mkdir()
+                (root / "healthy/pyproject.toml").write_text('[project]\nname = "healthy"\n')
+                (root / "odd").mkdir()
+                (root / "odd" / file).write_text(text)
+                cache, _, services, _ = _source_context(root, capture(root))
+                self.assertIn("healthy", {service.root for service in services})
+                self.assertIn(f"odd/{file}", cache.discovery_coverage)
