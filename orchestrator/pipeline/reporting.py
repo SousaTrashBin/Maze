@@ -13,7 +13,7 @@ from orchestrator.pipeline.models import GateDecision, Pillar, PillarReport, Pil
 from orchestrator.reporting.explanations import report_summary
 from orchestrator.reporting.grouping import ReportView
 from orchestrator.reporting.markdown import MarkdownReporter, code, prose
-from orchestrator.reporting.safety import redact
+from orchestrator.reporting.safety import redact, redact_json
 from orchestrator.reporting.terminal import TextReporter
 
 
@@ -527,7 +527,8 @@ def render_run(
         style="bold",
     )
     reporter._line(
-        "Enforcement " + ("Off — report mode" if policy_mode == "report" else "On — enforce"),
+        "Findings enforcement "
+        + ("Off — report mode" if policy_mode == "report" else "On — enforce"),
         stream,
     )
     for reason in decision.reasons:
@@ -599,7 +600,7 @@ def write_report(
                 "decision": decision.to_dict(),
                 "reports": [r.to_dict() for r in reports],
             }
-            (staging / "report.json").write_text(redact(json.dumps(payload, indent=2)) + "\n")
+            (staging / "report.json").write_text(json.dumps(redact_json(payload), indent=2) + "\n")
             text = StringIO()
             render_run(
                 reports,
@@ -623,7 +624,7 @@ def write_report(
             energy = next((r for r in reports if r.pillar is Pillar.ENERGY), None)
             summary += (
                 f"Gate: **{'Allowed' if decision.allowed else 'Blocked'}**. "
-                + f"Enforcement: **{'Off (report mode)' if policy_mode == 'report' else 'On'}**.\n\n"
+                + f"Findings enforcement: **{'Off (report mode)' if policy_mode == 'report' else 'On'}**.\n\n"
                 + f"Coverage: **{'No recorded gaps' if all(r.coverage_complete for r in reports) else 'Partial'}**. "
                 + f"Logical coverage: **{'No recorded gaps' if logical and logical.coverage_complete else 'Partial'}**.\n\n"
                 + "Analysis input: captured source. Runtime deployment is unverified.\n\n"

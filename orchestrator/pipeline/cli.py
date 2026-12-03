@@ -15,6 +15,7 @@ from orchestrator.core.analysis.settings import LogicalAnalysisSettings
 from orchestrator.core.application import ApplicationModel
 from orchestrator.core.energy.calibration import CalibrationProfile, load_calibration_profile
 from orchestrator.core.results import AnalysisReport, LogicalScope, ValidationResult
+from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.execution import (
     Execution,
     execution_scope,
@@ -173,7 +174,9 @@ async def execute(args: argparse.Namespace) -> int:
     except Exception as exc:
         # Parser diagnostics can contain raw credentials from configuration files.
         # Folder names stay out of CI logs.
-        if folder_missing(target):
+        if isinstance(exc, ScanError):
+            reason = str(exc)
+        elif folder_missing(target):
             reason = "Target folder not found."
         else:
             reason = f"Analysis failed ({type(exc).__name__})."
@@ -221,7 +224,15 @@ async def execute(args: argparse.Namespace) -> int:
     if cancellation is not None:
         raise cancellation
     return int(
-        decision.operational_failure or (args.policy_mode == "enforce" and not decision.allowed)
+        decision.operational_failure
+        or (
+            args.require_complete_coverage
+            and any(
+                report.pillar is Pillar.LOGICAL and not report.coverage_complete
+                for report in reports
+            )
+        )
+        or (args.policy_mode == "enforce" and not decision.allowed)
     )
 
 

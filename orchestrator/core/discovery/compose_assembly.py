@@ -9,6 +9,7 @@ from yaml.nodes import Node
 
 from orchestrator.core.discovery.compose_environment import interpolate, project_variables
 from orchestrator.core.discovery.dockerfile import build_arguments
+from orchestrator.core.yaml_input import BoundedYamlLoader
 
 OVERRIDE_NAMES = frozenset(
     {
@@ -56,8 +57,8 @@ def load_layers(root: Path, paths: tuple[Path, ...]) -> tuple[ComposeLayer, ...]
             raise ValueError("Compose input escapes source or contains symbolic links")
         text = path.read_text(encoding="utf-8")
         try:
-            data = yaml.safe_load(text)
-            nodes = yaml.compose(text, Loader=yaml.SafeLoader)
+            data = yaml.load(text, Loader=BoundedYamlLoader)
+            nodes = yaml.compose(text, Loader=BoundedYamlLoader)
         except yaml.YAMLError as exc:
             raise ValueError("Malformed Compose assembly input") from exc
         if not isinstance(data, dict):
@@ -169,10 +170,6 @@ def merge_layers(layers: tuple[ComposeLayer, ...]) -> dict[str, Any]:
             }:
                 raise ValueError("Unsupported Compose service override fields")
             merged = base | declaration
-            if isinstance(base.get("healthcheck"), dict) and isinstance(
-                declaration.get("healthcheck"), dict
-            ):
-                merged["healthcheck"] = base["healthcheck"] | declaration["healthcheck"]
             if "environment" in declaration:
                 merged["environment"] = _environment(base.get("environment")) | _environment(
                     declaration["environment"]

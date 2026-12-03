@@ -796,14 +796,14 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
         from pathlib import Path
 
         original_extract = extract_java
-        original_read = Path.read_bytes
+        original_open = Path.open
         with microservices() as target, patch.dict(os.environ, tool_environment()):
             reads, caches = [], []
 
-            def read(path):
-                if path.is_relative_to(target):
+            def open_source(path, mode="r", *args, **kwargs):
+                if mode == "rb" and path.is_relative_to(target):
                     reads.append(path)
-                return original_read(path)
+                return original_open(path, mode, *args, **kwargs)
 
             async def cached_java(root, services, *, cache):
                 facts = await original_extract(root, services, cache=cache)
@@ -827,7 +827,7 @@ class HttpReceiverTests(unittest.IsolatedAsyncioTestCase):
                 return facts
 
             with (
-                patch.object(Path, "read_bytes", read),
+                patch.object(Path, "open", open_source),
                 patch("orchestrator.pipeline.ingestion.extract_java", side_effect=cached_java),
             ):
                 model = await captured_model(target)

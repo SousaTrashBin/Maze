@@ -12,6 +12,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from orchestrator.core.coverage import CoverageIssue, CoverageReason
 from orchestrator.core.discovery.services import Service, ignored, owner
+from orchestrator.core.yaml_input import BoundedYamlLoader
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +99,7 @@ def configuration_destinations(
             continue
         if path.suffix in {".yaml", ".yml"}:
             try:
-                for document in yaml.compose_all(text, Loader=yaml.SafeLoader):
+                for document in yaml.compose_all(text, Loader=BoundedYamlLoader):
                     resource = _mapping(document)
                     if _scalar(resource.get("kind")) == "List":
                         resources.extend(

@@ -5,9 +5,8 @@ from __future__ import annotations
 import json
 import subprocess
 import tempfile
-from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from orchestrator.core.analysis.cache import ExtractionCache
 from orchestrator.core.coverage import CoverageIssue
@@ -18,7 +17,6 @@ from orchestrator.core.java.inputs import (
     verify_inputs,
 )
 from orchestrator.core.java.models import (
-    HttpReceiverKind,
     JavaClient,
     JavaClientMethod,
     JavaController,
@@ -45,9 +43,6 @@ from orchestrator.core.java.serialization import SerializerKind, serializer_cont
 from orchestrator.core.tooling.errors import ScanError
 from orchestrator.core.tooling.execution import execution_scope
 from orchestrator.core.tooling.toolchain import TIMEOUT_SECONDS, run_tool_batch, tool_command
-
-if TYPE_CHECKING:
-    from orchestrator.core.communication.http import RestExtraction
 
 
 def verify_serializers(
@@ -298,24 +293,3 @@ def source_witness_facts(
     )
     cache.witness_java_files = frozenset(parsed_files)
     return cache.witness_java
-
-
-def verify_http_receivers(
-    root: Path, services: tuple[Service, ...], rest: RestExtraction, cache: ExtractionCache
-) -> None:
-    files = frozenset(w.file for w in rest.destination_witnesses)
-    if not files:
-        return
-    facts = source_witness_facts(root, services, files, cache)
-    counts = Counter((c.file, c.line) for c in facts.http_calls)
-    supported = {
-        (c.file, c.line, c.column, c.name)
-        for c in facts.http_calls
-        if c.receiver
-        in {HttpReceiverKind.SUPPORTED, HttpReceiverKind.WEBCLIENT, HttpReceiverKind.RESTCLIENT}
-        and counts[c.file, c.line] == 1
-    }
-    if any((w.file, w.line, w.column, w.name) not in supported for w in rest.destination_witnesses):
-        raise ValueError(
-            "Prepared destination witness disagrees with source HTTP receiver qualification"
-        )

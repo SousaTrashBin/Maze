@@ -66,6 +66,8 @@ def _project_inventory(target: Path, *, cache: ExtractionCache | None = None) ->
     maven = tuple(projects(target, cache=cache))
     coordinates: dict[tuple[str, str], list[str]] = {}
     for path, project in maven:
+        if not project.artifact_id:
+            continue
         coordinates.setdefault(project.coordinates, []).append(
             path.parent.relative_to(target).as_posix()
         )
@@ -145,7 +147,7 @@ def _project_inventory(target: Path, *, cache: ExtractionCache | None = None) ->
                     declared_framework,
                     plugin[2] if plugin else dependency[2] if dependency else None,
                     diagnostics=(
-                        "Gradle effective project dependencies and source sets require isolated build preparation.",
+                        "Effective Gradle project dependencies and source sets are unavailable in source-only analysis.",
                     ),
                 )
             )
@@ -285,7 +287,7 @@ def _project_inventory(target: Path, *, cache: ExtractionCache | None = None) ->
             )
         if framework and role is not ModuleRole.AGGREGATOR:
             diagnostics += (
-                "Effective dependencies are not resolved by read-only discovery; use isolated preparation or --java-dependencies.",
+                "Effective external dependencies are unavailable in source-only analysis.",
             )
         result.append(
             BuildModule(

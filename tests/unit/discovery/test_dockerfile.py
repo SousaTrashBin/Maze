@@ -249,3 +249,14 @@ class DockerfileTests(unittest.TestCase):
             facts = read_dockerfile(root, dockerfile)
             self.assertIsNone(dict(facts.environment)["SPRING_PROFILES_ACTIVE"])
             self.assertTrue(facts.limits)
+
+    def test_one_arg_instruction_can_declare_multiple_names(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "Dockerfile"
+            path.write_text("FROM scratch\nARG FOO BAR\nENV FIRST=${FOO} SECOND=${BAR}\n")
+            facts = read_dockerfile(root, path, build_args={"FOO": "first", "BAR": "second"})
+            self.assertEqual(dict(facts.environment), {"FIRST": "first", "SECOND": "second"})
+            path.write_text("FROM scratch\nARG FOO=1 BAR=2\nENV FIRST=${FOO} SECOND=${BAR}\n")
+            facts = read_dockerfile(root, path)
+            self.assertEqual(dict(facts.environment), {"FIRST": "1", "SECOND": "2"})

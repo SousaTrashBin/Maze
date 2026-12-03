@@ -26,6 +26,7 @@ declares, a breaking contract change, a dependency cycle, two services sharing a
 ## Quick start
 
 Requirements: Python 3.13+, [uv](https://docs.astral.sh/uv/) and JDK 21+.
+The standard setup supports macOS on Apple Silicon and Linux on arm64 or x86_64.
 
 ```bash
 git clone https://github.com/SousaTrashBin/Maze.git && cd Maze
@@ -82,8 +83,9 @@ for every input and output.
 
 ## What it checks
 
-All 33 checks run on every scan. **Core** checks can block a change; **supporting** checks are
-review warnings and never block on their own.
+MAZE runs 33 logical checks. REST compatibility, OpenAPI diff, and gRPC compatibility can
+produce errors that block a change. The other core checks and the supporting checks report
+review warnings.
 
 | Area | Core checks | Supporting checks |
 | --- | --- | --- |

@@ -1,4 +1,4 @@
-"""Private configuration values and framework-neutral redacted summaries."""
+"""Private configuration values from mounted sources."""
 
 import re
 from dataclasses import dataclass, field
@@ -44,26 +44,3 @@ class MountedConfiguration:
     inputs: tuple[ContextInput, ...]
     limits: tuple[str, ...]
     framework: str
-
-
-@dataclass(frozen=True, slots=True)
-class MountedConfigurationSummary:
-    workload_id: str
-    property_keys: tuple[str, ...]
-    unresolved_keys: tuple[str, ...]
-    sources: tuple[str, ...]
-    inputs: tuple[ContextInput, ...]
-    limits: tuple[str, ...]
-    framework: str
-
-
-def mounted_configuration_summary(result: MountedConfiguration) -> MountedConfigurationSummary:
-    return MountedConfigurationSummary(
-        result.workload_id,
-        tuple(k for k, _ in result.properties),
-        tuple(k for k, value in result.properties if value is None),
-        result.sources,
-        result.inputs,
-        result.limits,
-        result.framework,
-    )

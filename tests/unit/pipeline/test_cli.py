@@ -19,6 +19,76 @@ from tests.support.reports import reports
 
 
 class RunTests(unittest.IsolatedAsyncioTestCase):
+    async def test_yaml_alias_limit_is_reported_with_or_without_selected_context(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            (source / "application.yaml").write_text("app: &app {port: 80}\ncopy: *app\n")
+            (source / "selected.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "name": "fixture",
+                        "sources": ["application.yaml"],
+                        "routes": [],
+                        "services": [
+                            {
+                                "root": ".",
+                                "framework": "spring",
+                                "profile": "prod",
+                                "config_files": ["application.yaml"],
+                                "environment": {},
+                            }
+                        ],
+                    }
+                )
+            )
+
+            for selection in ([], ["--deployment-context", "selected.json"]):
+                with (
+                    self.subTest(selection=selection),
+                    patch("orchestrator.core.yaml_input.MAX_ALIAS_NODES", 2),
+                    patch(
+                        "orchestrator.pipeline.ingestion.run_semgrep_many", new_callable=AsyncMock
+                    ) as scan,
+                    redirect_stdout(StringIO()),
+                ):
+                    from orchestrator.core.tooling.semgrep import SemgrepScan
+
+                    async def no_matches(target, rules, *, cache):
+                        cache.scans.update((rule.name, SemgrepScan(())) for rule in rules)
+
+                    scan.side_effect = no_matches
+                    output = root / f"report-{len(selection)}"
+                    args = parser().parse_args(
+                        ["run", "--target", str(source), "--output", str(output), *selection]
+                    )
+                    self.assertEqual(await execute(args), 1)
+                    payload = json.loads((output / "report.json").read_text())
+                    self.assertTrue(payload["decision"]["operational_failure"])
+                    logical = next(r for r in payload["reports"] if r["pillar"] == "logical")
+                    self.assertEqual(logical["status"], "INCOMPLETE")
+                    self.assertFalse(logical["coverage_complete"])
+                    self.assertIn("YAML alias expansion", logical["reason"])
+
+    async def test_oversized_yaml_is_never_reported_as_clean(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            (source / "application.yaml").write_text("port: 8080\n")
+            output = root / "report"
+            args = parser().parse_args(["run", "--target", str(source), "--output", str(output)])
+            with patch("orchestrator.core.capture.MAX_FILE_BYTES", 4), redirect_stdout(StringIO()):
+                self.assertEqual(await execute(args), 1)
+            payload = json.loads((output / "report.json").read_text())
+            self.assertTrue(payload["decision"]["operational_failure"])
+            logical = next(r for r in payload["reports"] if r["pillar"] == "logical")
+            self.assertEqual(logical["status"], "INCOMPLETE")
+            self.assertFalse(logical["coverage_complete"])
+            self.assertIn("16 MiB per-file limit", logical["reason"])
+
     async def test_timing_output_cannot_write_into_candidate_or_baseline_even_on_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -209,6 +279,67 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(saved["decision"]["operational_failure"], failure is not None)
                 self.assertEqual(saved["analysis_complete"], failure is None)
+
+    async def test_required_coverage_fails_in_both_policy_modes(self):
+        for mode, strict, expected in (
+            ("report", False, 0),
+            ("enforce", False, 0),
+            ("report", True, 1),
+            ("enforce", True, 1),
+        ):
+            with self.subTest(mode=mode, strict=strict), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                args = parser().parse_args(
+                    [
+                        "run",
+                        "--target",
+                        str(directory / "source"),
+                        "--output",
+                        str(directory / "reports"),
+                        "--policy-mode",
+                        mode,
+                        *(["--require-complete-coverage"] if strict else []),
+                    ]
+                )
+                with (
+                    patch(
+                        "orchestrator.pipeline.ingestion.build_application_model",
+                        new=AsyncMock(return_value=application_model()),
+                    ),
+                    patch(
+                        "orchestrator.pipeline.cli.analyze",
+                        new=AsyncMock(side_effect=reports(skip="Coverage unavailable")),
+                    ),
+                    redirect_stdout(StringIO()),
+                ):
+                    self.assertEqual(await execute(args), expected)
+                saved = json.loads((directory / "reports/report.json").read_text())
+                self.assertTrue(saved["analysis_complete"])
+                self.assertFalse(saved["coverage_complete"])
+                self.assertEqual(saved["decision"]["allowed"], not strict)
+
+    async def test_capture_limit_message_is_published(self):
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(StringIO()) as terminal:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            (source / "private-name.py").write_text("data")
+            args = parser().parse_args(
+                [
+                    "run",
+                    "--target",
+                    str(source),
+                    "--output",
+                    str(root / "reports"),
+                ]
+            )
+            with patch("orchestrator.core.capture.MAX_TOTAL_BYTES", 1):
+                self.assertEqual(await execute(args), 1)
+            message = "Capture exceeds the 512 MiB total input limit."
+            self.assertIn(message, terminal.getvalue())
+            report = (root / "reports/report.json").read_text()
+            self.assertIn(message, report)
+            self.assertNotIn("private-name.py", report)
 
     async def test_ingestion_failure_publishes_safe_diagnostics_in_report_mode(self):
         with tempfile.TemporaryDirectory() as temporary:

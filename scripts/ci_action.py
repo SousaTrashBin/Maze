@@ -11,13 +11,20 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class InvalidInput(ValueError):
+    """A validation message built only from known input names and expected values."""
+
+
 def selected_path(name: str, workspace: Path, *, required: bool = False) -> Path | None:
     value = os.environ.get(name, "")
     if not value:
         return workspace if required else None
     path = (workspace / value).resolve()
     if not path.is_relative_to(workspace):
-        raise ValueError(f"{name} must be inside GITHUB_WORKSPACE")
+        directory = (
+            "the target directory" if name == "MAZE_DEPLOYMENT_CONTEXT" else "GITHUB_WORKSPACE"
+        )
+        raise InvalidInput(f"{name} must be inside {directory}.")
     return path
 
 
@@ -36,7 +43,7 @@ def arguments(directory: Path) -> list[str]:
         )
         if selected is not None:
             if variable == "MAZE_BASELINE_PATH" and not selected.is_dir():
-                raise ValueError("MAZE_BASELINE_PATH must name an existing source directory")
+                raise InvalidInput("MAZE_BASELINE_PATH must name an existing source directory.")
             args.extend((option, str(selected)))
     for variable, option, default, choices in (
         ("MAZE_VIEW", "--view", "overview", ("overview", "detailed", "debug")),
@@ -44,20 +51,24 @@ def arguments(directory: Path) -> list[str]:
     ):
         value = os.environ.get(variable, default)
         if value not in choices:
-            raise ValueError(f"Invalid {variable}")
+            raise InvalidInput(f"{variable} must be one of {', '.join(choices)}.")
         args.extend((option, value))
     for variable, option, default, minimum in (
         ("MAZE_CHAIN_LENGTH", "--chain-length", "4", 2),
         ("MAZE_HUB_DEGREE", "--hub-degree", "5", 1),
     ):
         value = os.environ.get(variable, default)
-        if not value.isdecimal() or int(value) < minimum:
-            raise ValueError(f"Invalid {variable}")
+        try:
+            valid = value.isdecimal() and int(value) >= minimum
+        except ValueError:
+            valid = False
+        if not valid:
+            raise InvalidInput(f"{variable} must be an integer of at least {minimum}.")
         args.extend((option, value))
     for variable, option in (("MAZE_REQUIRE_COMPLETE_COVERAGE", "--require-complete-coverage"),):
         value = os.environ.get(variable, "false")
         if value not in {"true", "false"}:
-            raise ValueError(f"Invalid {variable}")
+            raise InvalidInput(f"{variable} must be true or false.")
         if value == "true":
             args.append(option)
     args.append("--no-color")
@@ -87,7 +98,7 @@ def publish(directory: Path) -> int:
         "analysis-complete": "false",
         "coverage-complete": "false",
         "gate-allowed": "false",
-        "source-revision": "",
+        "source-revision": "unavailable",
     }
     summary_write_failed = False
     try:
@@ -166,6 +177,9 @@ def main() -> int:
         if args.command == "publish":
             return publish(args.directory.resolve())
         return run(args.directory.resolve())
+    except InvalidInput as exc:
+        print(f"MAZE: {exc}", file=sys.stderr)
+        return 1
     except (OSError, ValueError, KeyError) as exc:
         print(f"MAZE integration failed ({type(exc).__name__}).", file=sys.stderr)
         return 1

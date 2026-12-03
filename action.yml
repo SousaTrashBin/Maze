@@ -23,7 +23,7 @@ inputs:
     description: Positive graph hub threshold.
     default: '5'
   require-complete-coverage:
-    description: Block on logical coverage gaps and skipped checks.
+    description: Fail on logical coverage gaps and skipped checks in either policy mode.
     default: 'false'
   policy-mode:
     description: enforce blocks on logical findings; report records the decision without enforcing findings.
@@ -39,7 +39,7 @@ outputs:
     description: Uploaded report artifact ID.
     value: ${{ steps.upload.outputs.artifact-id }}
   source-revision:
-    description: Git revision associated with the captured source, when available.
+    description: Git revision associated with the captured source, or unavailable.
     value: ${{ steps.publish.outputs.source-revision }}
   analysis-complete:
     description: Whether logical analysis completed.
@@ -72,7 +72,7 @@ runs:
       run: |
         python3 -E "$MAZE_ACTION_PATH/scripts/ci_cache.py" configure --enabled "$MAZE_CACHE" --environment "$MAZE_RUNNER_ENVIRONMENT"
         # hashFiles cannot read the action's own files outside the caller's workspace.
-        digest=$(python3 -E -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$MAZE_ACTION_PATH/toolchain.lock.json")
+        digest=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$MAZE_ACTION_PATH/toolchain.lock.json")
         echo "toolchain=$digest" >> "$GITHUB_OUTPUT"
     - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
       with:

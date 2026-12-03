@@ -14,6 +14,7 @@ import yaml
 from orchestrator.core.discovery.compose import COMPOSE_NAMES, IGNORED
 from orchestrator.core.discovery.compose_assembly import companion_files, load_layers, merge_layers
 from orchestrator.core.discovery.deployment import ContextInput
+from orchestrator.core.yaml_input import BoundedYamlLoader
 
 
 class DeploymentKind(StrEnum):
@@ -242,7 +243,7 @@ def deployment_selections(target: Path) -> tuple[DeploymentSelection, ...]:
         ):
             continue
         try:
-            documents = tuple(yaml.safe_load_all(text))
+            documents = tuple(yaml.load_all(text, Loader=BoundedYamlLoader))
         except yaml.YAMLError as exc:
             raise ValueError(f"Malformed deployment input: {relative}") from exc
         if compose:

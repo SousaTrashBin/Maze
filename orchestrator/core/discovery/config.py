@@ -17,6 +17,7 @@ from orchestrator.core.discovery.deployment import (
     current_context,
 )
 from orchestrator.core.discovery.property_resolution import ResolvedConfiguration
+from orchestrator.core.yaml_input import BoundedYamlLoader
 
 CONFIG_NAMES = frozenset(
     {
@@ -74,7 +75,7 @@ def environment_spellings(key: str, framework: str) -> set[str]:
     return names
 
 
-class _SelectedLoader(yaml.SafeLoader):
+class _SelectedLoader(BoundedYamlLoader):
     """Reject duplicate YAML keys rather than turn a conflict into a known value."""
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
@@ -138,7 +139,7 @@ def _property_pairs(text: str) -> Iterator[tuple[str, str]]:
 
 def _yaml_pairs(text: str) -> Iterator[tuple[str, str]]:
     try:
-        for document in yaml.safe_load_all(text):
+        for document in yaml.load_all(text, Loader=BoundedYamlLoader):
             if document is not None and not isinstance(document, dict):
                 raise ValueError("Runtime YAML configuration must be a mapping")
             entries = dict(_flatten(document))
@@ -213,7 +214,7 @@ def _selected_documents(
     """Keep selected-format parsing separate from profile and tier selection."""
     if path.stat().st_size > 1048576:
         raise ValueError("Selected configuration exceeds supported size")
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     if path.suffix in {".yaml", ".yml"} and any(
         isinstance(token, (yaml.tokens.AliasToken, yaml.tokens.AnchorToken))
         for token in yaml.scan(text)

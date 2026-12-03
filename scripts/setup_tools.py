@@ -201,6 +201,10 @@ def main() -> None:
         platform.machine(), platform.machine()
     )
     key = platform.system() + "-" + architecture
+    if any(key not in lock[name]["platforms"] for name in ("oasdiff", "buf")):
+        parser.error(
+            "Unsupported platform. The pinned Buf and oasdiff binaries require macOS or Linux on arm64 or x86_64."
+        )
     (TOOLS / "bin").mkdir(parents=True, exist_ok=True)
     (TOOLS / "lib").mkdir(exist_ok=True)
     for name in ("oasdiff", "buf"):

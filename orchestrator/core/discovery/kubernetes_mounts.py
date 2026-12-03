@@ -26,31 +26,6 @@ class ConfigurationMount:
     covered_directory: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class ConfigurationMountSummary:
-    volume: str
-    path: str
-    kind: str
-    resource: str | None
-    key: str | None
-    source_file: str | None
-    limits: tuple[str, ...]
-    covered_directory: str | None = None
-
-
-def mount_summary(mount: ConfigurationMount) -> ConfigurationMountSummary:
-    return ConfigurationMountSummary(
-        mount.volume,
-        mount.path,
-        mount.kind,
-        mount.resource,
-        mount.key,
-        mount.source_file,
-        mount.limits,
-        mount.covered_directory,
-    )
-
-
 def _rows(value: Any) -> list[dict[str, Any]]:
     if value is None:
         return []

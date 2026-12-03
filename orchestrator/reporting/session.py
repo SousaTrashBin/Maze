@@ -1,4 +1,4 @@
-"""Console-only lifecycle and preparation guidance; no analyzer or policy state."""
+"""Console-only lifecycle and diagnostics."""
 
 import asyncio
 import os
@@ -6,7 +6,6 @@ import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
 from time import perf_counter
 from typing import TextIO
 
@@ -67,17 +66,3 @@ class ConsoleSession:
 
     def notices(self, notices: Sequence[DiagnosticNotice]) -> None:
         self.reporter.render_notices(notices, self.output)
-
-    def reports(self, output: Path, *, logical: bool = True) -> None:
-        self.reporter._line("Reports     " + str(output.resolve()), self.output)
-        if logical:
-            self.reporter._line(
-                "Evidence    " + str(output.resolve() / "logical/detailed.txt"),
-                self.output,
-                style="dim",
-            )
-            self.reporter._line(
-                "Diagnostics " + str(output.resolve() / "logical/debug.txt"),
-                self.output,
-                style="dim",
-            )

@@ -121,7 +121,7 @@ class ApplicationModel:
     baseline_fingerprint: str | None = None
     baseline_revision: str | None = None
     rule_fingerprint: str = ""
-    source_revision: str = "unknown"
+    source_revision: str = "unavailable"
     target_name: str = "application"
     tool_versions: Mapping[str, str] = field(default_factory=dict)
 

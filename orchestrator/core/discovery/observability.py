@@ -23,6 +23,7 @@ from orchestrator.core.discovery.inventory import BuildModule
 from orchestrator.core.discovery.property_resolution import ResolutionStatus
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.evidence import EvidenceWitness
+from orchestrator.core.yaml_input import BoundedYamlLoader
 
 
 class ObservabilityKind(StrEnum):
@@ -74,7 +75,7 @@ def _logging_lines(text: str, suffix: str, value: str) -> tuple[int, ...]:
     if suffix not in {".yaml", ".yml"}:
         return ()
     try:
-        documents = tuple(yaml.compose_all(text, Loader=yaml.SafeLoader))
+        documents = tuple(yaml.compose_all(text, Loader=BoundedYamlLoader))
         # Profile documents need selection and source-tier provenance.
         if len(documents) != 1:
             return ()
@@ -230,7 +231,7 @@ def _scrapes(
                 for token in yaml.scan(files[file])
             ):
                 raise ValueError("Prometheus aliases or anchors are unsupported")
-            top = _mapping(yaml.compose(files[file], Loader=yaml.SafeLoader))
+            top = _mapping(yaml.compose(files[file], Loader=BoundedYamlLoader))
             jobs = top.get("scrape_configs")
             if not isinstance(jobs, SequenceNode):
                 raise ValueError("Prometheus scrape_configs must be a sequence")

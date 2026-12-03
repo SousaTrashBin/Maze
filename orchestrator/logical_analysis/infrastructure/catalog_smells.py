@@ -25,6 +25,7 @@ from orchestrator.core.discovery.observability import ObservabilityKind
 from orchestrator.core.discovery.services import owner
 from orchestrator.core.results import Severity, ValidationResult, Violation
 from orchestrator.core.rules import RuleId
+from orchestrator.core.yaml_input import BoundedYamlLoader
 from orchestrator.logical_analysis.graph.base import GraphAnalysisValidator
 from orchestrator.logical_analysis.infrastructure.base import InfraAnalysisValidator
 
@@ -321,7 +322,7 @@ def _configmap_services(model: ApplicationModel) -> set[str]:
         if not file.endswith((".yml", ".yaml")) or "configMap" not in text:
             continue
         try:
-            documents = list(yaml.safe_load_all(text))
+            documents = list(yaml.load_all(text, Loader=BoundedYamlLoader))
         except yaml.YAMLError:
             continue  # templated manifests (Helm) are not parsed
         for document in documents:
