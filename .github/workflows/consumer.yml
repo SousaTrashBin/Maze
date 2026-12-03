@@ -99,3 +99,7 @@ jobs:
           assert report["decision"]["allowed"]
           assert all(row["source_revision"] == os.environ["REVISION"] for row in report["reports"])
           PY
+  easy-setup:
+    uses: ./.github/workflows/check.yml
+    with:
+      target: tests/fixtures/labeled/rest-broken
