@@ -42,8 +42,10 @@ async def compare_openapi(
         config = Path(directory) / "config.yaml"
         config.write_text("{}\n")
         for index, (service, previous) in enumerate(sorted(baseline.items())):
+            # A removed service is compared with an empty contract; info is often left out.
+            info = previous.get("info", {"title": service, "version": "0"})
             revision = current.get(
-                service, {"openapi": previous["openapi"], "info": previous["info"], "paths": {}}
+                service, {"openapi": previous["openapi"], "info": info, "paths": {}}
             )
             require_internal_refs(previous)
             require_internal_refs(revision)

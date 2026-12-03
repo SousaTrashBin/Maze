@@ -527,6 +527,24 @@ class EvolutionAvailabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.skipped_reason)
         self.assertEqual(result.coverage[0].file, gap.file)
 
+    async def test_source_gaps_without_contract_files_skip_instead_of_failing(self):
+        from orchestrator.core.coverage import CoverageIssue, CoverageReason
+        from orchestrator.core.results import AnalysisStatus
+        from orchestrator.logical_analysis.contracts.openapi_diff import OpenApiDiffValidator
+
+        gaps = (
+            CoverageIssue(
+                CoverageReason.MISSING_GENERATION_INPUT, "orders", 1, "Prefix unresolved."
+            ),
+            CoverageIssue(CoverageReason.UNSUPPORTED_SOURCE, "orders/Api.java", 1, "Inherited."),
+        )
+        result = await OpenApiDiffValidator().validate(
+            application_model(baseline_present=True, baseline_contract_coverage=gaps)
+        )
+        self.assertIs(result.status, AnalysisStatus.SKIPPED)
+        self.assertIsNone(result.failure_reason)
+        self.assertEqual(len(result.coverage), 2)
+
     async def test_swagger_two_only_baseline_skips_instead_of_failing(self):
         from orchestrator.core.contracts.openapi_repository import swagger_gap
         from orchestrator.core.results import AnalysisStatus
