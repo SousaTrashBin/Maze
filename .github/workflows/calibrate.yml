@@ -1,0 +1,131 @@
+name: MAZE calibrate
+on:
+  workflow_call:
+    inputs:
+      up:
+        description: Command that starts the application.
+        type: string
+        required: true
+      workload:
+        description: Command that sends the test traffic.
+        type: string
+        required: true
+      down:
+        description: Command that stops the application.
+        type: string
+        required: true
+      compose-project:
+        description: Docker Compose project whose containers are measured.
+        type: string
+        required: true
+      setup:
+        description: Command that builds the application once.
+        type: string
+        default: 'true'
+      prepare:
+        description: Unmeasured warm-up command.
+        type: string
+        default: 'true'
+      mix:
+        description: Request counts of the workload, relative to the repository root.
+        type: string
+        default: .maze/workload-mix.json
+      target:
+        description: Application directory relative to the repository root.
+        type: string
+        default: '.'
+      pairs:
+        description: Number of repetitions.
+        type: number
+        default: 3
+      meter:
+        description: none measures CPU time; rapl also measures energy on a suitable runner.
+        type: string
+        default: none
+      runner:
+        description: JSON runner label or list of labels.
+        type: string
+        default: '"ubuntu-latest"'
+permissions:
+  contents: read
+concurrency:
+  group: maze-calibrate-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  calibrate:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tools must come from the same MAZE commit as this workflow.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .maze-tools
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: '0.12.19'
+          python-version: '3.13'
+          enable-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install MAZE
+        run: make -C .maze-tools setup-runtime
+      - name: Export the static work of each route
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/maze-calibrate-XXXXXXXX")
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          # One profile per target folder; check.yml builds the same name.
+          echo "PROFILE_NAME=maze-calibration-profile-$(python3 -I -c 'import hashlib, posixpath, sys; print(hashlib.sha256(posixpath.normpath(sys.argv[1]).encode()).hexdigest()[:12])' "$TARGET")" >> "$GITHUB_ENV"
+          mkdir "$work/source"
+          # Only committed files, so the tools checked out above are not analyzed.
+          git archive HEAD | tar x -C "$work/source"
+          cd .maze-tools
+          uv run --locked --no-sync python -m scripts.energy_profiles "$work/source/$TARGET" "$work/profiles.json"
+      - name: Measure the workload
+        uses: ./.maze-tools/energy-test
+        with:
+          setup: ${{ inputs.setup }}
+          up: ${{ inputs.up }}
+          prepare: ${{ inputs.prepare }}
+          workload: ${{ inputs.workload }}
+          down: ${{ inputs.down }}
+          compose-project: ${{ inputs.compose-project }}
+          pairs: ${{ inputs.pairs }}
+          meter: ${{ inputs.meter }}
+          baseline-revision: ${{ github.sha }}
+          candidate-revision: ${{ github.sha }}
+          evidence: ${{ env.WORK }}/evidence
+      - name: Fit the profile
+        env:
+          MIX: ${{ inputs.mix }}
+          WORKLOAD: ${{ inputs.compose-project }}
+        run: |
+          python3 .maze-tools/energy-test/calibrate.py \
+            --profiles "$WORK/profiles.json" --mix "$MIX" \
+            --runs "$WORK/evidence" --unchanged "$WORK/evidence" \
+            --application "$GITHUB_REPOSITORY" --deployment "$WORKLOAD" --workload "$WORKLOAD" \
+            --revision "$GITHUB_SHA" \
+            --output "$WORK/calibration-profile.json" --markdown-summary "$WORK/summary.md"
+          cat "$WORK/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ env.PROFILE_NAME }}
+          path: ${{ env.WORK }}/calibration-profile.json
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && env.WORK != ''
+        with:
+          name: maze-calibration-evidence
+          path: ${{ env.WORK }}/evidence
+          if-no-files-found: ignore
+          retention-days: 14

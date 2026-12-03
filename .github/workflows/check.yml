@@ -10,8 +10,7 @@ on:
         description: report never fails on findings; enforce fails on logical errors.
         type: string
         default: report
-permissions:
-  contents: read
+# No permissions here: the caller's apply. Reading a calibration profile needs actions: read.
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -42,8 +41,28 @@ jobs:
         run: |
           # A new application has no baseline to compare with.
           if [[ -d "base/$TARGET" ]]; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Find the newest calibration profile
+        id: profile
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          # Optional: without a profile or the permission, checks run uncalibrated.
+          # Only this repository's default branch counts; pull requests could upload their own.
+          name="maze-calibration-profile-$(python3 -I -c 'import hashlib, posixpath, sys; print(hashlib.sha256(posixpath.normpath(sys.argv[1]).encode()).hexdigest()[:12])' "$TARGET")"
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" \
+            --jq "[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == \"$BRANCH\" and .workflow_run.head_repository_id == $REPOSITORY_ID)] | sort_by(.created_at) | reverse | .[:10][].workflow_run.id" 2>/dev/null) || runs=
+          for run in $runs; do
+            [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion) == success ]] || continue
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" --dir calibration && break
+          done
+          if [[ -f calibration/calibration-profile.json ]]; then echo "path=calibration/calibration-profile.json" >> "$GITHUB_OUTPUT"; fi
       - uses: ./maze
         with:
+          energy-calibration: ${{ steps.profile.outputs.path }}
           target: app/${{ inputs.target }}
           baseline-path: ${{ steps.baseline.outputs.found == 'true' && format('base/{0}', inputs.target) || '' }}
           policy-mode: ${{ inputs.policy-mode }}
