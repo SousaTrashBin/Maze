@@ -19,13 +19,13 @@ def terminal_text(value: str) -> str:
 
 # Findings quote configuration lines verbatim; published reports must not carry their credentials.
 _URL_USERINFO = re.compile(
-    r"(?i)\b([a-z][a-z0-9+.-]*://[^/\s:@\"'\\]*:)(?!\$\{[\w.-]+\}@)(?:\$\{[^}]*\}|[^@\s/\"'\\])+@"
+    r"(?i)\b([a-z][a-z0-9+.-]{0,40}://[^/\s:@\"'\\]*:)(?!\$\{[\w.-]+\}@)(?:\$\{[^}\r\n]{0,200}\}|[^@\s/\"'\\])++@"
 )
 
 _SECRET_KEY = r"[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)"
 _SECRET_VALUE = re.compile(
     rf"""(?ix)
-    (?: (?<![\w.\-\\]) | (?<=\\[nrt]) )
+    (?<![\w.\-])
     (?P<key>
         (?P<key_quote>\\["]|["']|)
         {_SECRET_KEY}
@@ -35,7 +35,7 @@ _SECRET_VALUE = re.compile(
         (?P<encoded>\\") (?P<encoded_body>(?:[^"\\\r\n]|\\{{4}}|\\{{3}}"|\\{{1,2}}[^"\\\r\n])*+) \\"
         | (?P<double>") (?P<double_body>(?:[^"\\\r\n]|\\[^\r\n])*+) "
         | (?P<single>') (?P<single_body>(?:[^'\\\r\n]|''|\\[^\r\n])*+) '
-        | (?P<plain>(?:\$\{{[^}}\r\n]*\}}|[^\s"'\\,;}}])+)
+        | (?P<plain>(?:\$\{{[^}}\r\n]{{0,200}}\}}|[^\s"'\\,;}}])++)
     )
     """
 )

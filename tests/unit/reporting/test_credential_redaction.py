@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -29,6 +30,14 @@ class CredentialRedactionTests(unittest.TestCase):
         for password in ("${CONFIG:secret}", "${CONFIG:secret@with/slash}"):
             with self.subTest(password=password):
                 self.assertEqual(redact(f"https://user:{password}@host"), "https://user:***@host")
+
+    def test_masks_a_secret_key_after_a_backslash(self):
+        self.assertEqual(redact(r"dir\password=hunter2"), r"dir\password=***")
+
+    def test_crafted_url_does_not_stall_masking(self):
+        started = time.monotonic()
+        redact("x://user:" + "${a}" * 5000)
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_masks_credentials_in_json_keys(self):
         masked = redact('{"https://user:s3cr3t@db.internal": {"pool": 5}}')
