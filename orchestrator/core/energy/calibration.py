@@ -1,9 +1,8 @@
 """Calibrated relative energy & CPU impact assessment over static MAZE work deltas.
 
-Consumes a Schema v1 ``calibration-profile.json`` produced by ``energy-test/calibrate.py``
-and projects MAZE's symbolic work polynomials into workload-weighted relative percentage
-changes, ranked by service/database impact and guarded by noise bands, held-out validation,
-and coverage gaps. Absolute joules/watts/kWh are never emitted in PR reports.
+Consumes a Schema v1 ``calibration-profile.json`` and projects MAZE's symbolic work polynomials
+into workload-weighted relative percentage changes, ranked by service/database impact and
+guarded by noise bands, held-out validation, and coverage gaps. PR reports use relative estimates.
 """
 
 from __future__ import annotations
@@ -312,6 +311,7 @@ class EnergyAssessment:
     overall_cpu_change_percent_range: tuple[float, float] | None
     overall_energy_change_percent_range: tuple[float, float] | None
     partial_assessment: bool
+    unmatched_mix_requests: int
     added_endpoints: int
     removed_endpoints: int
     services: tuple[ServiceImpact, ...]
@@ -348,6 +348,7 @@ class EnergyAssessment:
             "overall": {
                 "scope": "covered_traffic_only",
                 "partial_assessment": self.partial_assessment,
+                "unmatched_mix_requests": self.unmatched_mix_requests,
                 "added_endpoints": self.added_endpoints,
                 "removed_endpoints": self.removed_endpoints,
                 "unassessed_endpoints": self.added_endpoints + self.removed_endpoints,
@@ -741,17 +742,17 @@ def _classify_cpu(
     if not in_mix or not has_baseline or zero_unit_cost:
         severity = "high" if loop_amplified else ("medium" if any_rises else "info")
         return "uncalibrated", severity
-    magnitude = _max_abs(cpu_pct)
-    if not any_rises:
-        if suppression_allowed and noise_band is not None and magnitude <= noise_band:
-            return "within_noise", "info"
-        return "calibrated", "info"
-    if loop_amplified:
+    if loop_amplified and (any_rises or (cpu_pct is not None and cpu_pct[1] > 0)):
         return "calibrated", "high"
-    if suppression_allowed and noise_band is not None and magnitude <= noise_band:
+    if suppression_allowed and noise_band is not None and _max_abs(cpu_pct) <= noise_band:
         return "within_noise", "info"
-    if magnitude >= 10.0 or (
-        noise_band is not None and noise_band > 0 and magnitude >= 2.0 * noise_band
+    if cpu_pct is None:
+        return "calibrated", "medium" if any_rises else "info"
+    increase = cpu_pct[1]
+    if increase <= 0:
+        return "calibrated", "info"
+    if increase >= 10.0 or (
+        noise_band is not None and noise_band > 0 and increase >= 2.0 * noise_band
     ):
         return "calibrated", "high"
     return "calibrated", "medium"
@@ -786,7 +787,8 @@ def assess_energy_deltas(
     common_entries = set(before.keys()) & set(after.keys())
     added_entries = sorted(set(after.keys()) - set(before.keys()))
     removed_entries = sorted(set(before.keys()) - set(after.keys()))
-    resolved_counts, _ = resolve_mix_counts(profile.workload_mix, all_entries)
+    resolved_counts, unmatched = resolve_mix_counts(profile.workload_mix, all_entries)
+    unmatched_mix_requests = sum(profile.workload_mix.requests[key] for key in unmatched)
     low_n, high_n = profile.n_range
 
     reference_now = now or datetime.now(UTC)
@@ -1158,7 +1160,8 @@ def assess_energy_deltas(
         status_counts.setdefault(st, 0)
 
     partial_assessment = bool(
-        added_entries
+        unmatched_mix_requests
+        or added_entries
         or removed_entries
         or status_counts["uncalibrated"]
         or status_counts["incomplete"]
@@ -1188,6 +1191,7 @@ def assess_energy_deltas(
         overall_cpu_change_percent_range=overall_cpu_pct,
         overall_energy_change_percent_range=overall_energy_pct,
         partial_assessment=partial_assessment,
+        unmatched_mix_requests=unmatched_mix_requests,
         added_endpoints=len(added_entries),
         removed_endpoints=len(removed_entries),
         services=tuple(service_rows),

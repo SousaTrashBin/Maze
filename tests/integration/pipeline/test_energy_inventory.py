@@ -72,7 +72,9 @@ def application(root: Path) -> Path:
                 '  @ModelAttribute("count")\n  long count() {\n    return items.count();\n  }\n'
                 '  @GetMapping("/items.html")\n  String page(List<Item> added) {\n    items.findAll();\n'
                 "    added.forEach(item -> items.save(item));\n"
-                '    return "items";\n  }\n}\n'
+                '    return "items";\n  }\n'
+                '  @ModelAttribute("all")\n  @GetMapping("/all.html")\n'
+                "  List<Item> all() {\n    return items.findAll();\n  }\n}\n"
             ),
             java + "Ledger.java": (
                 "package shop;\nimport java.sql.Connection;\nimport java.util.HashMap;\n"

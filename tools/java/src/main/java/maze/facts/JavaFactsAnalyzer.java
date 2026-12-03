@@ -78,7 +78,11 @@ public final class JavaFactsAnalyzer {
             owner.get(), method.getNameAsString(), method.getParameters().size(), signature,
             calls, loopCalls, statements,
             supertypes.computeIfAbsent(declaring, JavaFactsAnalyzer::ancestors),
-            method.getAnnotations().stream().anyMatch(a -> a.getName().getIdentifier().equals("ModelAttribute"))));
+            method.getAnnotations().stream().anyMatch(a -> a.getName().getIdentifier().equals("ModelAttribute"))
+                // Spring MVC does not run a mapped handler as preparation for other handlers.
+                && method.getAnnotations().stream().noneMatch(a -> java.util.Set.of(
+                    "RequestMapping", "GetMapping", "PostMapping", "PutMapping", "PatchMapping", "DeleteMapping")
+                    .contains(a.getName().getIdentifier()))));
       }
       DataAccessExtractor.extract(unit, file, facts, List.copyOf(units.values()));
       MessagingExtractor.messaging(unit, file, facts.messages);

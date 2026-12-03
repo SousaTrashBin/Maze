@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import replace
 
 from orchestrator.core.communication.http import RestExtraction, RestOperation
-from orchestrator.core.communication.operation_flow import FlowFacts
+from orchestrator.core.communication.operation_flow import FlowFacts, OperationFlow
 from orchestrator.core.coverage import CoverageReason
 from orchestrator.core.discovery.services import Service
 from orchestrator.core.energy.profile import minus, operation_profiles, render, rises
@@ -77,6 +77,26 @@ def facts(*, work_calls=("a.Svc#work/0", "a.Svc#work/0"), extra_methods=(), extr
 
 
 class OperationProfileTests(unittest.TestCase):
+    def test_downstream_http_counts_model_attributes_with_request_multiplicity(self):
+        prepare = replace(
+            method("b", "Controller", "prepare", 15, 20, statements=2), model_attribute=True
+        )
+        flow = facts(extra_methods=(prepare,))
+        java = replace(
+            flow.java,
+            data_access=(
+                *flow.java.data_access,
+                JavaDataAccess("b", "b/Controller.java", 16, 9, "repository", "b.Repo"),
+            ),
+        )
+        profiles = operation_profiles(replace(flow, java=java))
+        entry = profiles["b", "GET", "/b/items"].demand["b"]
+        self.assertEqual(entry.work, Counter({0: 6}))
+        self.assertEqual(entry.data_accesses, Counter({0: 2}))
+        downstream = profiles["a", "GET", "/a/run"].demand["b"]
+        self.assertEqual(downstream.work, Counter({0: 12, 1: 6}))
+        self.assertEqual(downstream.data_accesses, Counter({0: 4, 1: 2}))
+
     def test_multiplicity_loops_and_remote_handlers_compose(self):
         profile = operation_profiles(facts())["a", "GET", "/a/run"]
         a, b = profile.demand["a"], profile.demand["b"]
@@ -189,7 +209,6 @@ class OperationDeltaTests(unittest.IsolatedAsyncioTestCase):
 
 class RouteSpecificityTests(unittest.TestCase):
     def test_unknown_segments_prefer_variable_routes_and_literals_prefer_literal_routes(self):
-        from orchestrator.core.communication.operation_flow import OperationFlow
 
         services = (Service("a", "a"), Service("b", "b"))
         routes = (

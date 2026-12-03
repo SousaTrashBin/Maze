@@ -103,12 +103,16 @@ def _evaluate_deltas(
             if not any_rises:
                 severity = Severity.INFO
             elif assessment is not None:
-                status, _ = assessment.key_statuses.get(
+                status, calibrated = assessment.key_statuses.get(
                     (*entry, service), ("uncalibrated", "medium")
                 )
                 severity = (
                     Severity.INFO
-                    if status == "within_noise" and not loop_amplified
+                    if not loop_amplified
+                    and (
+                        status == "within_noise"
+                        or (assessment.suppression_allowed and calibrated == "info")
+                    )
                     else Severity.WARNING
                 )
             else:

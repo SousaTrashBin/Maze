@@ -66,8 +66,7 @@ _DRIFT_STATUS_LABELS = {
     "ok": "Passed",
     "drift_detected": "Drift detected",
     "incompatible": "Baseline mismatch",
-    "unverified": "Not checked",
-    "disabled": "Disabled",
+    "unchecked": "Not checked",
 }
 
 _POLY_TERM_RE = re.compile(r"^([+-])(?:(\d+))?(?:n(?:\^(\d+))?)?$")
@@ -253,6 +252,11 @@ def _group_endpoint_reasons(
     return [(status, reason, labels) for (status, reason), labels in grouped.items()]
 
 
+def _unmatched_mix_label(overall: Mapping[str, Any]) -> str | None:
+    count = overall.get("unmatched_mix_requests", 0)
+    return f"Unmatched workload mix: {count} request{'s' if count != 1 else ''}" if count else None
+
+
 def _has_energy_attr(metrics: Mapping[str, Any]) -> bool:
     profile = metrics["profile"]
     overall = metrics["overall"]
@@ -363,6 +367,8 @@ def _render_energy_text(
         stream,
         indent="      ",
     )
+    if unmatched := _unmatched_mix_label(overall):
+        reporter._line(unmatched, stream, indent="      ")
     for warning in _confidence_warnings(profile):
         reporter._line(f"WARNING: {warning}", stream, indent="      ")
     if profile.get("drift_reason"):
@@ -460,6 +466,8 @@ def _render_energy_markdown(reports: Sequence[PillarReport], energy: PillarRepor
         f"**{counts['incomplete']}** missing traces · "
         f"**{counts.get('unassessed', 0)}** added/removed (not compared)\n\n"
     )
+    if unmatched := _unmatched_mix_label(overall):
+        lines.append(f"- {unmatched}\n")
     for warning in _confidence_warnings(profile):
         lines.append(f"- **WARNING:** {warning}\n")
     if profile.get("drift_reason"):
