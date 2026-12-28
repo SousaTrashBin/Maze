@@ -1,5 +1,8 @@
 # Calibration (experimental)
 
+This guide belongs to the earlier energy experiment. The newer approach is described in
+[Energy (planned)](../README.md#energy-planned).
+
 Without calibration, MAZE reports how much work a change adds. A calibration profile lets it also
 estimate the CPU change and, when a power sensor was used, the energy change.
 
