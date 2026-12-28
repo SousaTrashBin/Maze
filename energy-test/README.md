@@ -1,5 +1,8 @@
 # Energy test (experimental)
 
+These tools belong to the earlier energy experiment. The newer approach is described in
+[Energy (planned)](../README.md#energy-planned).
+
 Runs your own tests against a running application and measures CPU time and, on Linux computers
 with a supported sensor, CPU energy. MAZE's normal checks never run your code; these tools do.
 

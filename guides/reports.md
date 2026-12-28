@@ -41,6 +41,9 @@ source evidence and tool messages.
 
 ## Energy and security
 
+The current energy result comes from an earlier experiment. The newer approach is described in
+[Energy (planned)](../README.md#energy-planned).
+
 With `--baseline`, MAZE compares the work done per request: requests between services, data
 operations and code statements. This result is advisory. It can be incomplete when the baseline
 or call traces are missing.
